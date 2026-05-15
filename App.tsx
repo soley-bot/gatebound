@@ -1,20 +1,2776 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { useFonts } from 'expo-font';
+import {
+  ChakraPetch_400Regular,
+  ChakraPetch_500Medium,
+  ChakraPetch_600SemiBold,
+  ChakraPetch_700Bold,
+} from '@expo-google-fonts/chakra-petch';
+import {
+  JetBrainsMono_400Regular,
+  JetBrainsMono_500Medium,
+  JetBrainsMono_600SemiBold,
+  JetBrainsMono_700Bold,
+} from '@expo-google-fonts/jetbrains-mono';
+import {
+  ActivityIndicator,
+  Animated,
+  Easing,
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+
+import { clearSavedState, loadSavedState, saveState } from './src/storage';
+import {
+  GameState,
+  Profile,
+  Quest,
+  TabKey,
+  completeQuest,
+  createEmptyState,
+  initializeProfile,
+  normalizeSavedState,
+  updateActiveTab,
+} from './src/system';
+
+const tabs: TabKey[] = ['Status', 'Quests', 'Skills', 'Log'];
+
+const routeTitles: Record<TabKey, string> = {
+  Status: 'STATUS / WINDOW',
+  Quests: 'QUEST / LOG',
+  Skills: 'ABILITIES / INDEX',
+  Log: 'MESSAGE / ARCHIVE',
+};
+
+const navGlyphs: Record<TabKey, string> = {
+  Status: '◆',
+  Quests: '□',
+  Skills: '✦',
+  Log: '◷',
+};
+
+const fonts = {
+  displayRegular: 'ChakraPetch_400Regular',
+  displayMedium: 'ChakraPetch_500Medium',
+  displaySemi: 'ChakraPetch_600SemiBold',
+  displayBold: 'ChakraPetch_700Bold',
+  monoRegular: 'JetBrainsMono_400Regular',
+  monoMedium: 'JetBrainsMono_500Medium',
+  monoSemi: 'JetBrainsMono_600SemiBold',
+  monoBold: 'JetBrainsMono_700Bold',
+};
+
+const particleSeeds = [
+  { left: '7%', size: 2, delay: 0, duration: 6800, dx: 18, opacity: 0.6 },
+  { left: '14%', size: 1, delay: 900, duration: 8200, dx: -12, opacity: 0.45 },
+  { left: '21%', size: 2, delay: 1700, duration: 7400, dx: 24, opacity: 0.55 },
+  { left: '28%', size: 1, delay: 400, duration: 9000, dx: -20, opacity: 0.42 },
+  { left: '35%', size: 3, delay: 2200, duration: 7600, dx: 16, opacity: 0.5 },
+  { left: '43%', size: 1, delay: 1200, duration: 8600, dx: -18, opacity: 0.48 },
+  { left: '51%', size: 2, delay: 2800, duration: 7200, dx: 14, opacity: 0.6 },
+  { left: '59%', size: 1, delay: 600, duration: 9400, dx: -24, opacity: 0.38 },
+  { left: '66%', size: 2, delay: 2000, duration: 7900, dx: 20, opacity: 0.54 },
+  { left: '74%', size: 1, delay: 1400, duration: 8800, dx: -16, opacity: 0.46 },
+  { left: '83%', size: 2, delay: 3200, duration: 7000, dx: 22, opacity: 0.52 },
+  { left: '91%', size: 1, delay: 500, duration: 9100, dx: -14, opacity: 0.4 },
+];
 
 export default function App() {
+  const [game, setGame] = useState<GameState>(() => createEmptyState());
+  const [isHydrated, setIsHydrated] = useState(false);
+  const [fontsLoaded] = useFonts({
+    ChakraPetch_400Regular,
+    ChakraPetch_500Medium,
+    ChakraPetch_600SemiBold,
+    ChakraPetch_700Bold,
+    JetBrainsMono_400Regular,
+    JetBrainsMono_500Medium,
+    JetBrainsMono_600SemiBold,
+    JetBrainsMono_700Bold,
+  });
+
+  useEffect(() => {
+    let isMounted = true;
+
+    loadSavedState().then((savedState) => {
+      if (!isMounted) {
+        return;
+      }
+
+      if (savedState) {
+        setGame(normalizeSavedState(savedState));
+      }
+
+      setIsHydrated(true);
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isHydrated) {
+      saveState(game);
+    }
+  }, [game, isHydrated]);
+
+  async function resetPrototype() {
+    await clearSavedState();
+    setGame(createEmptyState());
+  }
+
   return (
-    <View style={styles.container}>
-      <Text>Open up App.tsx to start working on your app!</Text>
-      <StatusBar style="auto" />
+    <LinearGradient colors={['#020617', '#0F1E4D', '#07111F']} style={styles.appShell}>
+      <SystemBackground />
+      <StatusBar style="light" />
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.phone}>
+          {!isHydrated || !fontsLoaded ? (
+            <LoadingScreen />
+          ) : !game.scanComplete || !game.profile ? (
+            <QuickScanScreen onComplete={(profile) => setGame(initializeProfile(profile))} />
+          ) : (
+            <MainApp
+              game={game}
+              onSetTab={(tab) => setGame((state) => updateActiveTab(state, tab))}
+              onCompleteQuest={(questId) => setGame((state) => completeQuest(state, questId))}
+              onReset={resetPrototype}
+            />
+          )}
+        </View>
+      </SafeAreaView>
+    </LinearGradient>
+  );
+}
+
+function LoadingScreen() {
+  return (
+    <View style={styles.centerScreen}>
+      <ActivityIndicator color="#7DD3FC" />
+      <Text style={styles.loadingText}>LOADING SYSTEM CACHE</Text>
     </View>
   );
 }
 
+function usePanelIn(delay = 0, duration = 380) {
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    progress.setValue(0);
+    Animated.timing(progress, {
+      toValue: 1,
+      duration,
+      delay,
+      easing: Easing.bezier(0.2, 0.8, 0.2, 1),
+      useNativeDriver: true,
+    }).start();
+  }, [delay, duration, progress]);
+
+  return {
+    opacity: progress,
+    transform: [
+      {
+        translateY: progress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [8, 0],
+        }),
+      },
+      {
+        scale: progress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0.98, 1],
+        }),
+      },
+    ],
+  };
+}
+
+function PanelIn({
+  children,
+  delay = 0,
+  style,
+}: {
+  children: React.ReactNode;
+  delay?: number;
+  style?: object;
+}) {
+  const animatedStyle = usePanelIn(delay);
+
+  return <Animated.View style={[animatedStyle, style]}>{children}</Animated.View>;
+}
+
+function FlickerText({
+  children,
+  style,
+}: {
+  children: React.ReactNode;
+  style?: object;
+}) {
+  const opacity = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.delay(1900),
+        Animated.timing(opacity, { toValue: 0.42, duration: 40, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 40, useNativeDriver: true }),
+        Animated.delay(120),
+        Animated.timing(opacity, { toValue: 0.62, duration: 35, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 35, useNativeDriver: true }),
+        Animated.delay(1830),
+      ]),
+    );
+
+    animation.start();
+    return () => animation.stop();
+  }, [opacity]);
+
+  return <Animated.Text style={[style, { opacity }]}>{children}</Animated.Text>;
+}
+
+function TypedLine({
+  text,
+  style,
+  speed = 28,
+}: {
+  text: string;
+  style?: object;
+  speed?: number;
+}) {
+  const [shown, setShown] = useState('');
+  const [cursorOn, setCursorOn] = useState(true);
+
+  useEffect(() => {
+    setShown('');
+    let index = 0;
+    const timer = setInterval(() => {
+      index += 1;
+      setShown(text.slice(0, index));
+      if (index >= text.length) {
+        clearInterval(timer);
+      }
+    }, speed);
+
+    return () => clearInterval(timer);
+  }, [speed, text]);
+
+  useEffect(() => {
+    const blink = setInterval(() => setCursorOn((value) => !value), 450);
+    return () => clearInterval(blink);
+  }, []);
+
+  return (
+    <Text style={style}>
+      {shown}
+      <Text style={[style, !cursorOn && styles.cursorHidden]}>|</Text>
+    </Text>
+  );
+}
+
+function Particle({ seed }: { seed: (typeof particleSeeds)[number] }) {
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.delay(seed.delay),
+        Animated.timing(progress, {
+          toValue: 1,
+          duration: seed.duration,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        }),
+      ]),
+      { resetBeforeIteration: true },
+    );
+
+    animation.start();
+    return () => animation.stop();
+  }, [progress, seed.delay, seed.duration]);
+
+  const translateY = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -920],
+  });
+  const translateX = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, seed.dx],
+  });
+  const opacity = progress.interpolate({
+    inputRange: [0, 0.1, 0.9, 1],
+    outputRange: [0, seed.opacity, seed.opacity * 0.75, 0],
+  });
+
+  return (
+    <Animated.View
+      style={[
+        styles.particle,
+        {
+          left: seed.left as `${number}%`,
+          width: seed.size,
+          height: seed.size * 5,
+          opacity,
+          transform: [{ translateY }, { translateX }],
+        },
+      ]}
+    />
+  );
+}
+
+function SystemBackground() {
+  return (
+    <View pointerEvents="none" style={styles.backgroundLayers}>
+      <View style={styles.halo} />
+      <View style={styles.particleLayer}>
+        {particleSeeds.map((seed) => (
+          <Particle key={`${seed.left}-${seed.duration}`} seed={seed} />
+        ))}
+      </View>
+      <View style={styles.gridLayer}>
+        {Array.from({ length: 18 }).map((_, index) => (
+          <View key={`v-${index}`} style={[styles.gridLineVertical, { left: `${index * 6}%` }]} />
+        ))}
+        {Array.from({ length: 28 }).map((_, index) => (
+          <View key={`h-${index}`} style={[styles.gridLineHorizontal, { top: `${index * 4}%` }]} />
+        ))}
+      </View>
+      <View style={styles.scanlineLayer}>
+        {Array.from({ length: 80 }).map((_, index) => (
+          <View key={index} style={[styles.scanline, { top: index * 6 }]} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function QuickScanScreen({ onComplete }: { onComplete: (profile: Profile) => void }) {
+  const [name, setName] = useState('');
+  const [focus, setFocus] = useState('');
+  const [goalOne, setGoalOne] = useState('');
+  const [goalTwo, setGoalTwo] = useState('');
+  const [goalThree, setGoalThree] = useState('');
+
+  const canSubmit = name.trim().length > 0 && focus.trim().length > 0;
+
+  function submitProfile() {
+    if (!canSubmit) {
+      return;
+    }
+
+    onComplete({
+      name: name.trim(),
+      focus: focus.trim(),
+      goals: [goalOne.trim(), goalTwo.trim(), goalThree.trim()].filter(Boolean),
+    });
+  }
+
+  return (
+    <ScrollView contentContainerStyle={styles.scanContent} showsVerticalScrollIndicator={false}>
+      <SystemHeader eyebrow="SYSTEM INITIALIZATION" title="Profile Scan" subtitle="User parameters are required before quest generation." />
+
+      <Panel>
+        <Text style={styles.panelTitle}>INPUT REQUIRED</Text>
+        <Text style={styles.bodyText}>
+          USER. The System will generate a simulated quest cycle from these fields.
+          Precision improves pressure.
+        </Text>
+
+        <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Dara" />
+        <Field label="Main focus area" value={focus} onChangeText={setFocus} placeholder="e.g. build my mobile app" />
+        <Field label="Goal 1" value={goalOne} onChangeText={setGoalOne} placeholder="Most important 6 month goal" />
+        <Field label="Goal 2" value={goalTwo} onChangeText={setGoalTwo} placeholder="Second objective" />
+        <Field label="Goal 3" value={goalThree} onChangeText={setGoalThree} placeholder="Third objective" />
+
+        <SystemButton label="Complete scan" onPress={submitProfile} disabled={!canSubmit} />
+      </Panel>
+    </ScrollView>
+  );
+}
+
+function MainApp({
+  game,
+  onSetTab,
+  onCompleteQuest,
+  onReset,
+}: {
+  game: GameState;
+  onSetTab: (tab: TabKey) => void;
+  onCompleteQuest: (questId: string) => void;
+  onReset: () => void;
+}) {
+  const [openQuest, setOpenQuest] = useState<Quest | null>(null);
+  const [levelUp, setLevelUp] = useState(false);
+  const [penalty, setPenalty] = useState(false);
+  const [booting, setBooting] = useState(true);
+  const [floatingText, setFloatingText] = useState<string | null>(null);
+
+  function completeFromModal(quest: Quest) {
+    const nextLevel = Math.floor((game.xp + quest.xpReward) / 200) + 1;
+    onCompleteQuest(quest.id);
+    setOpenQuest(null);
+    setFloatingText(`+${quest.xpReward} EXP`);
+
+    if (nextLevel > game.level) {
+      setTimeout(() => setLevelUp(true), 520);
+    }
+
+    setTimeout(() => setFloatingText(null), 1400);
+  }
+
+  return (
+    <View style={styles.mainApp}>
+      <View style={styles.topBar}>
+        <View style={styles.topTitleRow}>
+          <View style={styles.topDiamond} />
+          <Text style={styles.systemMark}>THE SYSTEM</Text>
+          <Text style={styles.systemSubcopy}>/ {routeTitles[game.activeTab]}</Text>
+        </View>
+        <View style={styles.rankPill}>
+          <Text style={styles.rankPillText}>◇ {game.rank}-RANK</Text>
+        </View>
+      </View>
+
+      <View style={styles.contentFrame}>
+        {game.activeTab === 'Status' ? <StatusScreen game={game} /> : null}
+        {game.activeTab === 'Quests' ? (
+          <QuestsScreen
+            game={game}
+            onOpenQuest={setOpenQuest}
+          />
+        ) : null}
+        {game.activeTab === 'Skills' ? <SkillsScreen /> : null}
+        {game.activeTab === 'Log' ? (
+          <LogScreen
+            game={game}
+            onTriggerPenalty={() => setPenalty(true)}
+          />
+        ) : null}
+      </View>
+
+      <View style={styles.bottomTabs}>
+        {tabs.map((tab) => {
+          const selected = game.activeTab === tab;
+
+          return (
+            <Pressable
+              key={tab}
+              onPress={() => onSetTab(tab)}
+              style={[styles.tabButton, selected && styles.tabButtonActive]}
+            >
+              <Text style={[styles.tabGlyph, selected && styles.tabGlyphActive]}>{navGlyphs[tab]}</Text>
+              <Text style={[styles.tabLabel, selected && styles.tabLabelActive]}>{tab}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {floatingText ? <FloatNotice text={floatingText} /> : null}
+      {openQuest ? (
+        <QuestDetailModal
+          quest={openQuest}
+          onClose={() => setOpenQuest(null)}
+          onVerify={() => completeFromModal(openQuest)}
+        />
+      ) : null}
+      {levelUp ? <LevelUpModal level={game.level} onClose={() => setLevelUp(false)} /> : null}
+      {penalty ? <PenaltyModal onClose={() => setPenalty(false)} /> : null}
+      {booting ? <BootSequence onDone={() => setBooting(false)} /> : null}
+    </View>
+  );
+}
+
+function StatusScreen({ game }: { game: GameState }) {
+  const xpProgress = (game.xp % 200) / 200;
+  const profile = game.profile;
+  const statPointTotal = game.stats.reduce((sum, stat) => sum + stat.value, 0);
+
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
+      <Panel>
+        <View style={styles.identityHeader}>
+          <BracketLabel>STATUS / WINDOW</BracketLabel>
+          <Text style={styles.idText}>ID / 0028-{String(game.questCycle).padStart(3, '0')}</Text>
+        </View>
+        <View style={styles.identityBody}>
+          <RankDiamond rank={game.rank} />
+          <View style={styles.identityNameBlock}>
+            <Text style={styles.identityLabel}>USER / NAME</Text>
+            <Text style={styles.identityName}>{profile?.name}</Text>
+            <Text style={styles.identityTitle}>“ {profile?.focus} ”</Text>
+          </View>
+          <View style={styles.levelBlock}>
+            <Text style={styles.identityLabel}>LV</Text>
+            <Text style={styles.levelNumber}>{String(game.level).padStart(2, '0')}</Text>
+          </View>
+        </View>
+      </Panel>
+
+      <Panel>
+        <ResourceBar label="HP" value={game.hp} max={100} color="#FF5C72" />
+        <ResourceBar label="MP" value={game.mp} max={100} color="#6BDBFF" />
+        <ResourceBar label="EXP" value={Math.round(xpProgress * 100)} max={100} color="#FFD24D" suffix={`NEXT LV / ${200 - (game.xp % 200)}`} />
+      </Panel>
+
+      <Panel>
+        <View style={styles.identityHeader}>
+          <BracketLabel>ATTRIBUTES</BracketLabel>
+          <Text style={styles.idText}>POINTS / {statPointTotal}</Text>
+        </View>
+        {game.stats.map((stat, index) => (
+          <StatRow key={stat.key} label={`${stat.key} / ${stat.label}`} value={stat.value} last={index === game.stats.length - 1} />
+        ))}
+      </Panel>
+
+      <Panel>
+        <BracketLabel>SYSTEM / DIRECTIVE</BracketLabel>
+        <View style={styles.directiveBlock}>
+          <Text style={styles.directiveLine}>› COMPLETION REQUIRED / {game.quests.filter((quest) => quest.status === 'complete').length} OF {game.quests.length} QUESTS</Text>
+          <Text style={styles.directiveLine}>› PENALTY PREVIEW ACTIVE IN SIMULATION MODE</Text>
+          <Text style={styles.directiveLine}>› FAILURE WILL TRIGGER STAT DECAY</Text>
+        </View>
+        <TraitRow title="Prototype Hunter" body="User is validating the loop before native Android investment." />
+        <TraitRow title="Manual Evidence" body="Quest verification is simulated. Native proof systems are locked." />
+      </Panel>
+    </ScrollView>
+  );
+}
+
+function QuestsScreen({
+  game,
+  onOpenQuest,
+}: {
+  game: GameState;
+  onOpenQuest: (quest: Quest) => void;
+}) {
+  const pendingCount = game.quests.filter((quest) => quest.status === 'pending').length;
+
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
+      <Panel>
+        <View style={styles.questHeader}>
+          <View>
+            <BracketLabel>DAILY · QUEST · LOG</BracketLabel>
+            <Text style={styles.questCycleTitle}>CYCLE RESET IN</Text>
+          </View>
+          <View style={styles.timerBlock}>
+            <Text style={styles.timerText}>06:14:32</Text>
+            <Text style={styles.timerWarn}>FAILURE WINDOW</Text>
+          </View>
+        </View>
+        <StripeDivider />
+        <View style={styles.questProgressRow}>
+          <Text style={styles.questProgressLabel}>COMPLETED</Text>
+          <View style={styles.questProgressTrack}>
+            <View style={[styles.questProgressFill, { width: `${((game.quests.length - pendingCount) / game.quests.length) * 100}%` }]} />
+          </View>
+          <Text style={styles.questProgressCount}>{game.quests.length - pendingCount}/{game.quests.length}</Text>
+        </View>
+      </Panel>
+
+      <Panel>
+        <View style={styles.objectivesPanelInner}>
+          <BracketLabel>ACTIVE · OBJECTIVES</BracketLabel>
+          <View style={styles.questList}>
+            {game.quests.map((quest) => (
+              <QuestRow
+                key={quest.id}
+                quest={quest}
+                onOpen={() => onOpenQuest(quest)}
+              />
+            ))}
+          </View>
+        </View>
+      </Panel>
+
+      <Panel>
+        <View style={styles.hiddenObjectiveRow}>
+          <View style={styles.hiddenBox}>
+            <Text style={styles.hiddenQuestion}>?</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.hiddenTitle}>HIDDEN OBJECTIVE DETECTED</Text>
+            <Text style={styles.hiddenCopy}>REQUIREMENTS UNKNOWN / OBSERVATION ONGOING</Text>
+          </View>
+        </View>
+      </Panel>
+    </ScrollView>
+  );
+}
+
+function QuestRow({
+  quest,
+  onOpen,
+}: {
+  quest: Quest;
+  onOpen: () => void;
+}) {
+  const locked = quest.status !== 'pending';
+  const progress = quest.status === 'complete' ? 1 : quest.status === 'failed' ? 0 : 0;
+  const goal = 1;
+
+  return (
+    <Pressable
+      onPress={onOpen}
+      disabled={locked}
+      style={[styles.questRow, quest.status === 'complete' && styles.questRowDone]}
+    >
+      <View style={styles.questTopRow}>
+        <Pressable
+          onPress={(event) => {
+            event.stopPropagation();
+            if (quest.status === 'pending') {
+              onOpen();
+            }
+          }}
+          disabled={locked}
+          style={[styles.questCheckBox, quest.status === 'complete' && styles.questCheckBoxDone]}
+        >
+          <Text style={styles.questCheckText}>{quest.status === 'complete' ? '✓' : ''}</Text>
+        </Pressable>
+        <View style={styles.questTitleBlock}>
+          <Text style={styles.questTitle}>{quest.title}</Text>
+          <View style={styles.questMetaRow}>
+            <Text style={styles.questTarget}>{quest.statKey} / {quest.reasoning.split('.')[0].toUpperCase()}</Text>
+            <Text style={styles.questProgressText}>[{progress}/{goal}]</Text>
+          </View>
+        </View>
+        <View style={styles.rewardBlock}>
+          <Text style={styles.rewardMiniLabel}>REWARD</Text>
+          <Text style={styles.rewardMiniValue}>+{quest.xpReward} EXP</Text>
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+const passiveSkills = [
+  { name: 'IRON WILL', icon: '✦', level: 4, desc: 'Reduces discipline decay during long quests by 15%.' },
+  { name: 'STEADY HEART', icon: '◆', level: 3, desc: 'Physical quests grant 10% extra EXP.' },
+  { name: 'CLEAR MIND', icon: '✧', level: 2, desc: 'Focus blocks count 1.2x toward deep work.' },
+  { name: 'NIGHT HUNTER', icon: '◇', level: 1, desc: 'LOCKED / REACH HUNTER RANK D.', locked: true },
+];
+
+const activeSkills = [
+  { name: 'OVERDRIVE', icon: '⚡', cost: 20, cd: '24h', desc: 'Double EXP on the next completed quest.' },
+  { name: 'TIME EXTEND', icon: '⌛', cost: 40, cd: '48h', desc: 'Add 2 hours to cycle reset timer.' },
+  { name: 'REROLL', icon: '↻', cost: 15, cd: '12h', desc: 'Regenerate one daily objective.' },
+];
+
+function SkillsScreen() {
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
+      <Panel>
+        <View style={styles.skillPanelHeader}>
+          <BracketLabel>PASSIVE · ABILITIES</BracketLabel>
+        </View>
+        <View style={styles.skillPanelBody}>
+          <View style={styles.skillGrid}>
+            {passiveSkills.map((skill) => (
+              <View key={skill.name} style={[styles.skillCard, skill.locked && styles.skillCardLocked]}>
+                <View style={styles.skillIconRow}>
+                  <View style={[styles.skillIconDiamond, skill.locked && styles.skillIconDiamondLocked]}>
+                    <Text style={[styles.skillIconText, skill.locked && styles.skillIconTextLocked]}>{skill.icon}</Text>
+                  </View>
+                  <Text style={styles.skillLevel}>LV.{skill.level}</Text>
+                </View>
+                <Text style={styles.skillName}>{skill.name}</Text>
+                <Text style={styles.skillDesc}>{skill.desc}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      </Panel>
+
+      <Panel>
+        <View style={styles.skillPanelHeader}>
+          <BracketLabel>ACTIVE · TECHNIQUES</BracketLabel>
+        </View>
+        <View style={styles.skillPanelBody}>
+          <View style={styles.activeSkillList}>
+            {activeSkills.map((skill) => (
+              <View key={skill.name} style={styles.activeSkillRow}>
+                <View style={styles.activeSkillIcon}>
+                  <Text style={styles.activeSkillIconText}>{skill.icon}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.skillName}>{skill.name}</Text>
+                  <Text style={styles.skillDesc}>{skill.desc}</Text>
+                </View>
+                <View style={styles.skillCostBlock}>
+                  <Text style={styles.skillCost}>{skill.cost} MP</Text>
+                  <Text style={styles.skillCd}>CD · {skill.cd}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+      </Panel>
+
+      <Panel>
+        <View style={styles.titlePanelBody}>
+          <BracketLabel>TITLES · EQUIPPED</BracketLabel>
+          <Text style={styles.equippedTitle}>“ THE PERSISTENT ”</Text>
+          <Text style={styles.equippedCopy}>
+            GRANTED: 7-DAY UNBROKEN STREAK{'\n'}
+            EFFECT: +5% EXP ON ALL OBJECTIVES{'\n'}
+            EFFECT: WILLPOWER STAT REGENERATION +1/HR
+          </Text>
+        </View>
+      </Panel>
+    </ScrollView>
+  );
+}
+
+function LogScreen({
+  game,
+  onTriggerPenalty,
+}: {
+  game: GameState;
+  onTriggerPenalty: () => void;
+}) {
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
+      <Panel>
+        <View style={styles.logPanelHeader}>
+          <BracketLabel>SYSTEM · MESSAGE · LOG</BracketLabel>
+        </View>
+        <View style={styles.logList}>
+          {game.logs.map((entry) => (
+            <LogEntryRow key={entry.id} entry={entry} />
+          ))}
+        </View>
+      </Panel>
+
+      <Panel>
+        <View style={styles.simPanelInner}>
+          <BracketLabel danger>SIMULATION · TOOLS</BracketLabel>
+          <Text style={styles.simDescription}>
+            FOR PROTOTYPE DEMONSTRATION ONLY.{'\n'}
+            TRIGGER A PENALTY EVENT TO PREVIEW THE FAILURE FLOW.
+          </Text>
+          <View style={styles.simSingleButtonRow}>
+            <DangerButton label="Simulate failure" onPress={onTriggerPenalty} />
+          </View>
+        </View>
+      </Panel>
+    </ScrollView>
+  );
+}
+
+function LogEntryRow({ entry }: { entry: GameState['logs'][number] }) {
+  const color = {
+    SYS: '#C8F2FF',
+    ACK: '#5BFFA0',
+    ERR: '#FF3A5C',
+    AI: '#C4B5FD',
+    RANK: '#FFD24D',
+    USER: '#DBF3FF',
+  }[entry.type];
+
+  return (
+    <View style={styles.logEntryRow}>
+      <Text style={styles.logEntryTime}>{formatTime(entry.timestamp)}</Text>
+      <Text style={[styles.logEntryText, { color }]}>
+        <Text style={{ color }}>{'>'} </Text>
+        {entry.text}
+      </Text>
+    </View>
+  );
+}
+
+function SettingsScreen({ game, onReset }: { game: GameState; onReset: () => void }) {
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
+      <Panel>
+        <SectionTitle title="Prototype Settings" />
+        <Text style={styles.bodyText}>Profile data is stored locally on this device for prototype testing.</Text>
+        <TraitRow title="User" body={game.profile?.name ?? 'Unknown'} />
+        <TraitRow title="Focus" body={game.profile?.focus ?? 'Unscanned'} />
+      </Panel>
+
+      <Panel>
+        <SectionTitle title="Locked Native Modules" />
+        <TraitRow title="Real AI BYOK" body="Locked. Simulated responses are active in this Expo MVP." />
+        <TraitRow title="Health and screen-time verification" body="Locked. Requires native Android implementation." />
+        <TraitRow title="App locking and money stakes" body="Locked. High-risk phase after validation." />
+      </Panel>
+
+      <Panel>
+        <SectionTitle title="Reset" />
+        <Text style={styles.bodyText}>Clears scan data, stats, quests, and logs from local storage.</Text>
+        <DangerButton label="Reset prototype data" onPress={onReset} />
+      </Panel>
+    </ScrollView>
+  );
+}
+
+function QuestDetailModal({
+  quest,
+  onClose,
+  onVerify,
+}: {
+  quest: Quest;
+  onClose: () => void;
+  onVerify: () => void;
+}) {
+  const [stage, setStage] = useState<'idle' | 'verifying' | 'success'>('idle');
+  const [step, setStep] = useState(0);
+
+  useEffect(() => {
+    if (stage !== 'verifying') {
+      return;
+    }
+
+    if (step >= 5) {
+      const doneTimer = setTimeout(() => {
+        setStage('success');
+        setTimeout(onVerify, 760);
+      }, 320);
+
+      return () => clearTimeout(doneTimer);
+    }
+
+    const timer = setTimeout(() => setStep((current) => current + 1), 420);
+    return () => clearTimeout(timer);
+  }, [stage, step, onVerify]);
+
+  const verifyLines = [
+    quest.verify,
+    'SENSOR TRACE / SIMULATED',
+    'MANUAL PROOF / ACCEPTED FOR MVP',
+  ];
+
+  return (
+    <Overlay onClose={onClose}>
+      <View style={styles.modalCard}>
+        <Panel>
+          <View style={styles.modalTopRow}>
+            <BracketLabel>QUEST / INFO</BracketLabel>
+            <Pressable onPress={onClose} style={styles.closeButton}>
+              <Text style={styles.closeButtonText}>×</Text>
+            </Pressable>
+          </View>
+          <StripeDivider />
+          <Text style={styles.modalTitle}>{quest.title}</Text>
+          <Text style={styles.modalDesc}>{quest.description}</Text>
+
+          <View style={styles.verifyBlock}>
+            <Text style={styles.verifyHeading}>VERIFICATION</Text>
+            {verifyLines.map((line) => (
+              <Text key={line} style={styles.verifyLine}>◇ {line}</Text>
+            ))}
+          </View>
+
+          <View style={styles.rewardGrid}>
+            <RewardCell label="EXP" value={`+${quest.xpReward}`} color="#FFD24D" />
+            <RewardCell label="STAT" value={quest.statKey} color="#C8F2FF" />
+          </View>
+
+          <StripeDivider />
+
+          {stage === 'idle' ? (
+            <SystemButton label="✓ Verify completion" onPress={() => setStage('verifying')} />
+          ) : null}
+
+          {stage === 'verifying' ? (
+            <View style={styles.scanningBlock}>
+              <FlickerText style={styles.scanningText}>SCANNING SENSORS / ●●●</FlickerText>
+              <ResourceBar label={`STEP ${step}`} value={step} max={5} color="#6BDBFF" />
+            </View>
+          ) : null}
+
+          {stage === 'success' ? (
+            <PanelIn>
+
+              <Text style={styles.successText}>✓ OBJECTIVE COMPLETE</Text>
+
+            </PanelIn>
+          ) : null}
+        </Panel>
+      </View>
+    </Overlay>
+  );
+}
+
+function RewardCell({ label, value, color }: { label: string; value: string; color: string }) {
+  return (
+    <View style={styles.rewardCell}>
+      <Text style={styles.rewardLabel}>{label}</Text>
+      <Text style={[styles.rewardValue, { color }]}>{value}</Text>
+    </View>
+  );
+}
+
+function LevelUpModal({ level, onClose }: { level: number; onClose: () => void }) {
+  const gains = [
+    ['STR', '+2'],
+    ['VIT', '+2'],
+    ['HP MAX', '+40'],
+    ['MP MAX', '+10'],
+  ];
+
+  return (
+    <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.9)">
+      <PanelIn style={styles.levelModal}>
+        <FlickerText style={styles.notificationRule}>━━━━ NOTIFICATION ━━━━</FlickerText>
+        <Text style={styles.levelUpTitle}>LEVEL UP</Text>
+        <Text style={styles.levelUpSubtitle}>YOU HAVE REACHED LV. {String(level).padStart(2, '0')}</Text>
+
+        <Panel>
+          <Text style={styles.verifyHeading}>STAT GAINS</Text>
+          {gains.map(([label, value], index) => (
+            <PanelIn key={label} delay={index * 120}>
+              <View style={[styles.gainRow, index === gains.length - 1 && styles.statRowLast]}>
+                <Text style={styles.statRowLabel}>{label}</Text>
+                <Text style={styles.gainValue}>{value}</Text>
+              </View>
+            </PanelIn>
+          ))}
+          <View style={styles.unallocatedRow}>
+            <Text style={styles.unallocatedLabel}>POINTS / UNALLOCATED</Text>
+            <Text style={styles.unallocatedValue}>+5</Text>
+          </View>
+        </Panel>
+
+        <SystemButton label="Acknowledge" onPress={onClose} />
+      </PanelIn>
+    </Overlay>
+  );
+}
+
+function PenaltyModal({ onClose }: { onClose: () => void }) {
+  return (
+    <Overlay onClose={() => undefined} dimColor="rgba(40, 0, 8, 0.88)">
+      <ShakeView style={styles.levelModal}>
+        <FlickerText style={styles.penaltyRule}>━━━━ WARNING ━━━━</FlickerText>
+        <FlickerText style={styles.penaltyTitle}>PENALTY</FlickerText>
+        <Text style={styles.penaltySubtitle}>QUEST COMPLETION REQUIREMENT NOT MET</Text>
+
+        <Panel tone="failed">
+          <TypedLine text="ENFORCEMENT INITIATED. CONSEQUENCES APPLIED:" style={styles.penaltyIntro} />
+          <PenaltyRow label="STAT DECAY" detail="STR -2 / VIT -2 / AGI -1" />
+          <PenaltyRow label="MONETARY FORFEIT" detail="$5.00 / SIMULATED HOLD" />
+          <PenaltyRow label="APP RESTRICTIONS" detail="ENTERTAINMENT / LOCKED 4H" />
+          <PenaltyRow label="EXP MULTIPLIER" detail="0.5x / UNTIL NEXT CYCLE" />
+        </Panel>
+
+        <Text style={styles.penaltyFinal}>DO NOT DISAPPOINT THE SYSTEM AGAIN.</Text>
+        <DangerButton label="Accept penalty" onPress={onClose} />
+      </ShakeView>
+    </Overlay>
+  );
+}
+
+function PenaltyRow({ label, detail }: { label: string; detail: string }) {
+  return (
+    <View style={styles.penaltyRow}>
+      <Text style={styles.penaltyIcon}>▼</Text>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.penaltyRowLabel}>{label}</Text>
+        <Text style={styles.penaltyRowDetail}>{detail}</Text>
+      </View>
+    </View>
+  );
+}
+
+function BootSequence({ onDone }: { onDone: () => void }) {
+  const [step, setStep] = useState(0);
+
+  useEffect(() => {
+    if (step >= 4) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setStep((current) => current + 1);
+    }, step === 0 ? 520 : 760);
+
+    return () => clearTimeout(timer);
+  }, [step]);
+
+  return (
+    <Pressable onPress={() => step >= 4 && onDone()} style={styles.bootScreen}>
+      <FlickerText style={styles.notificationRule}>???? NOTIFICATION ????</FlickerText>
+      {step >= 1 ? (
+        <PanelIn>
+          <Text style={styles.bootTitle}>YOU HAVE{'\n'}ACQUIRED THE{'\n'}EXCLUSIVE QUEST.</Text>
+        </PanelIn>
+      ) : null}
+      {step >= 2 ? (
+        <PanelIn>
+          <Text style={styles.bootQuest}>[ COURAGE OF THE WEAK ]</Text>
+        </PanelIn>
+      ) : null}
+      {step >= 3 ? (
+        <PanelIn>
+          <Text style={styles.bootPrompt}>DO YOU WISH TO ACCEPT?</Text>
+        </PanelIn>
+      ) : null}
+      {step >= 4 ? (
+        <PanelIn>
+          <SystemButton label="? Accept" onPress={onDone} />
+        </PanelIn>
+      ) : null}
+    </Pressable>
+  );
+}
+
+function FloatNotice({ text }: { text: string }) {
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(progress, {
+      toValue: 1,
+      duration: 1400,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [progress]);
+
+  const opacity = progress.interpolate({
+    inputRange: [0, 0.2, 0.8, 1],
+    outputRange: [0, 1, 1, 0],
+  });
+  const translateY = progress.interpolate({
+    inputRange: [0, 0.2, 0.8, 1],
+    outputRange: [8, 0, 0, -20],
+  });
+
+  return (
+    <Animated.View pointerEvents="none" style={[styles.floatNotice, { opacity, transform: [{ translateY }] }]}>
+      <Text style={styles.floatNoticeText}>{text}</Text>
+    </Animated.View>
+  );
+}
+
+function ShakeView({
+  children,
+  style,
+}: {
+  children: React.ReactNode;
+  style?: object;
+}) {
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(progress, {
+      toValue: 1,
+      duration: 400,
+      easing: Easing.linear,
+      useNativeDriver: true,
+    }).start();
+  }, [progress]);
+
+  const translateX = progress.interpolate({
+    inputRange: [0, 0.2, 0.4, 0.6, 0.8, 1],
+    outputRange: [0, -4, 4, -2, 2, 0],
+  });
+
+  return <Animated.View style={[style, { transform: [{ translateX }] }]}>{children}</Animated.View>;
+}
+
+function Overlay({
+  children,
+  onClose,
+  dimColor = 'rgba(0, 10, 25, 0.88)',
+}: {
+  children: React.ReactNode;
+  onClose: () => void;
+  dimColor?: string;
+}) {
+  return (
+    <Pressable onPress={onClose} style={[styles.overlay, { backgroundColor: dimColor }]}>
+      <Pressable onPress={(event) => event.stopPropagation()}>
+        <PanelIn>{children}</PanelIn>
+      </Pressable>
+    </Pressable>
+  );
+}
+
+function Panel({
+  children,
+  tone = 'pending',
+}: {
+  children: React.ReactNode;
+  tone?: 'pending' | 'complete' | 'failed';
+}) {
+  const toneStyle = {
+    pending: styles.panelPending,
+    complete: styles.panelComplete,
+    failed: styles.panelFailed,
+  }[tone];
+
+  const animatedStyle = usePanelIn();
+
+  return (
+    <Animated.View style={[styles.panel, toneStyle, animatedStyle]}>
+      <CornerBrackets />
+      {children}
+    </Animated.View>
+  );
+}
+
+function CornerBrackets() {
+  return (
+    <View pointerEvents="none" style={styles.cornerLayer}>
+      <View style={[styles.cornerMark, styles.cornerTopLeft]} />
+      <View style={[styles.cornerMark, styles.cornerTopRight]} />
+      <View style={[styles.cornerMark, styles.cornerBottomLeft]} />
+      <View style={[styles.cornerMark, styles.cornerBottomRight]} />
+    </View>
+  );
+}
+
+function SystemHeader({
+  eyebrow,
+  title,
+  subtitle,
+}: {
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+}) {
+  return (
+    <View style={styles.scanHeader}>
+      <Text style={styles.scanEyebrow}>{eyebrow}</Text>
+      <Text style={styles.scanTitle}>{title}</Text>
+      <Text style={styles.scanSubtitle}>{subtitle}</Text>
+    </View>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (value: string) => void;
+  placeholder: string;
+}) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor="#64748B"
+        style={styles.input}
+      />
+    </View>
+  );
+}
+
+function SystemButton({
+  label,
+  onPress,
+  disabled,
+  compact,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  compact?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [
+        styles.primaryButton,
+        compact && styles.compactButton,
+        disabled && styles.disabledButton,
+        pressed && !disabled && styles.buttonPressed,
+      ]}
+    >
+      <Text style={styles.primaryButtonText}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function DangerButton({
+  label,
+  onPress,
+  disabled,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [
+        styles.dangerButton,
+        disabled && styles.disabledButton,
+        pressed && !disabled && styles.buttonPressed,
+      ]}
+    >
+      <Text style={styles.dangerButtonText}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function BracketLabel({ children, danger }: { children: React.ReactNode; danger?: boolean }) {
+  return (
+    <Text style={[styles.bracketLabel, danger && styles.bracketLabelDanger]}>
+      [ {children} ]
+    </Text>
+  );
+}
+
+function RankDiamond({ rank }: { rank: string }) {
+  return (
+    <View style={styles.rankDiamondWrap}>
+      <View style={styles.rankDiamondOuter} />
+      <View style={styles.rankDiamondInner} />
+      <Text style={styles.rankDiamondText}>{rank}</Text>
+    </View>
+  );
+}
+
+function StatRow({ label, value, last }: { label: string; value: number; last?: boolean }) {
+  return (
+    <View style={[styles.statRow, last && styles.statRowLast]}>
+      <Text style={styles.statRowLabel}>{label}</Text>
+      <Text style={styles.statRowValue}>{value}</Text>
+    </View>
+  );
+}
+
+function ResourceBar({
+  label,
+  value,
+  max,
+  color,
+  suffix,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  color: string;
+  suffix?: string;
+}) {
+  const pct = Math.max(0, Math.min(100, Math.round((value / max) * 100)));
+  const fill = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(fill, {
+      toValue: pct,
+      duration: 600,
+      easing: Easing.bezier(0.2, 0.8, 0.2, 1),
+      useNativeDriver: false,
+    }).start();
+  }, [fill, pct]);
+
+  const width = fill.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+  });
+
+  return (
+    <View style={styles.resourceBlock}>
+      <View style={styles.resourceLabelRow}>
+        <Text style={styles.resourceLabel}>{label}</Text>
+        <Text style={styles.resourceValue}>
+          <Text style={{ color }}>{value}</Text>
+          <Text style={styles.resourceMax}> / {max}</Text>
+        </Text>
+      </View>
+      <View style={styles.resourceTrack}>
+        <Animated.View style={[styles.resourceFill, { width, backgroundColor: color }]} />
+        <View style={styles.resourceSegments}>
+          {Array.from({ length: 10 }).map((_, index) => (
+            <View key={index} style={styles.resourceSegment} />
+          ))}
+        </View>
+      </View>
+      {suffix ? <Text style={styles.resourceSuffix}>{suffix}</Text> : null}
+    </View>
+  );
+}
+
+function SectionTitle({ title }: { title: string }) {
+  return (
+    <View style={styles.sectionTitleRow}>
+      <View style={styles.titleRule} />
+      <Text style={styles.sectionTitle}>{title}</Text>
+      <View style={styles.titleRule} />
+    </View>
+  );
+}
+
+function StripeDivider() {
+  return (
+    <View style={styles.stripeDivider}>
+      {Array.from({ length: 32 }).map((_, index) => (
+        <View key={index} style={styles.stripeMark} />
+      ))}
+    </View>
+  );
+}
+
+function MetaChip({ label }: { label: string }) {
+  return (
+    <View style={styles.metaChip}>
+      <Text style={styles.metaChipText}>{label}</Text>
+    </View>
+  );
+}
+
+function TraitRow({ title, body }: { title: string; body: string }) {
+  return (
+    <View style={styles.traitRow}>
+      <Text style={styles.traitTitle}>{title}</Text>
+      <Text style={styles.traitBody}>{body}</Text>
+    </View>
+  );
+}
+
+function DetailLine({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.detailLine}>
+      <Text style={styles.detailLabel}>{label}</Text>
+      <Text style={styles.detailValue}>{value}</Text>
+    </View>
+  );
+}
+
+function formatTime(timestamp: number) {
+  return new Intl.DateTimeFormat('en', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(timestamp));
+}
+
 const styles = StyleSheet.create({
-  container: {
+  appShell: {
     flex: 1,
-    backgroundColor: '#fff',
+  },
+  backgroundLayers: {
+    ...StyleSheet.absoluteFillObject,
+    overflow: 'hidden',
+  },
+  halo: {
+    position: 'absolute',
+    top: '14%',
+    left: '12%',
+    right: '12%',
+    height: 340,
+    borderRadius: 170,
+    backgroundColor: 'rgba(107, 219, 255, 0.08)',
+  },
+  particleLayer: {
+    ...StyleSheet.absoluteFillObject,
+    opacity: 0.88,
+  },
+  particle: {
+    position: 'absolute',
+    bottom: -40,
+    borderRadius: 999,
+    backgroundColor: 'rgba(107, 219, 255, 0.82)',
+    shadowColor: '#6BDBFF',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.9,
+    shadowRadius: 6,
+  },
+  gridLayer: {
+    ...StyleSheet.absoluteFillObject,
+    opacity: 0.34,
+  },
+  gridLineVertical: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 1,
+    backgroundColor: 'rgba(107, 219, 255, 0.08)',
+  },
+  gridLineHorizontal: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: 'rgba(107, 219, 255, 0.08)',
+  },
+  scanlineLayer: {
+    ...StyleSheet.absoluteFillObject,
+    opacity: 0.28,
+  },
+  scanline: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: 'rgba(200, 242, 255, 0.08)',
+  },
+  cursorHidden: {
+    opacity: 0,
+  },
+  safeArea: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 10,
+  },
+  phone: {
+    width: '100%',
+    maxWidth: 430,
+    height: '100%',
+    maxHeight: 900,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.38)',
+    borderRadius: 32,
+    backgroundColor: '#010509',
+    shadowColor: '#6BDBFF',
+    shadowOffset: { width: 0, height: 18 },
+    shadowOpacity: 0.22,
+    shadowRadius: 30,
+  },
+  centerScreen: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
+  },
+  loadingText: {
+    color: '#BAE6FD',
+    fontFamily: fonts.monoBold,
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0,
+  },
+  scanContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    padding: 20,
+    gap: 18,
+  },
+  scanHeader: {
+    gap: 8,
+  },
+  scanEyebrow: {
+    color: '#FBBF24',
+    fontFamily: fonts.monoRegular,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  scanTitle: {
+    color: '#E0F2FE',
+    fontFamily: fonts.displayBold,
+    fontSize: 42,
+    fontWeight: '900',
+  },
+  scanSubtitle: {
+    color: '#93C5FD',
+    fontFamily: fonts.monoRegular,
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  mainApp: {
+    flex: 1,
+    padding: 14,
+    gap: 12,
+  },
+  topBar: {
+    minHeight: 58,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(107, 219, 255, 0.12)',
+  },
+  topTitleRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  topDiamond: {
+    width: 11,
+    height: 11,
+    backgroundColor: '#C8F2FF',
+    transform: [{ rotate: '45deg' }],
+    shadowColor: '#6BDBFF',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.9,
+    shadowRadius: 8,
+  },
+  systemMark: {
+    color: '#C8F2FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 16,
+    fontWeight: '900',
+    letterSpacing: 3,
+    textShadowColor: 'rgba(107, 219, 255, 0.75)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 8,
+  },
+  systemSubcopy: {
+    color: 'rgba(219, 243, 255, 0.48)',
+    fontFamily: fonts.monoBold,
+    fontSize: 8,
+    fontWeight: '800',
+    lineHeight: 10,
+    flexShrink: 1,
+  },
+  rankPill: {
+    paddingHorizontal: 4,
+    paddingVertical: 8,
+  },
+  rankPillText: {
+    color: '#6BDBFF',
+    fontFamily: fonts.monoRegular,
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  contentFrame: {
+    flex: 1,
+    overflow: 'hidden',
+  },
+  screenContent: {
+    paddingBottom: 116,
+    gap: 12,
+  },
+  bottomTabs: {
+    flexDirection: 'row',
+    gap: 0,
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.32)',
+    borderRadius: 0,
+    backgroundColor: 'rgba(7, 24, 48, 0.88)',
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+  },
+  tabButton: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 0,
+    paddingVertical: 6,
+  },
+  tabButtonActive: {
+    backgroundColor: 'rgba(107, 219, 255, 0.08)',
+  },
+  tabGlyph: {
+    color: 'rgba(219, 243, 255, 0.42)',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  tabGlyphActive: {
+    color: '#C8F2FF',
+    textShadowColor: 'rgba(107, 219, 255, 0.8)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 8,
+  },
+  tabLabel: {
+    color: 'rgba(219, 243, 255, 0.42)',
+    fontFamily: fonts.monoSemi,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  tabLabelActive: {
+    color: '#C8F2FF',
+  },
+  panel: {
+    borderWidth: 1,
+    borderRadius: 0,
+    backgroundColor: 'rgba(7, 24, 48, 0.84)',
+    padding: 16,
+    shadowColor: '#6BDBFF',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.16,
+    shadowRadius: 18,
+  },
+  panelPending: {
+    borderColor: 'rgba(107, 219, 255, 0.34)',
+  },
+  panelComplete: {
+    borderColor: 'rgba(91, 255, 160, 0.55)',
+  },
+  panelFailed: {
+    borderColor: 'rgba(255, 58, 92, 0.62)',
+  },
+  cornerLayer: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  cornerMark: {
+    position: 'absolute',
+    width: 11,
+    height: 11,
+    borderColor: '#C8F2FF',
+  },
+  cornerTopLeft: {
+    top: -1,
+    left: -1,
+    borderTopWidth: 2,
+    borderLeftWidth: 2,
+  },
+  cornerTopRight: {
+    top: -1,
+    right: -1,
+    borderTopWidth: 2,
+    borderRightWidth: 2,
+  },
+  cornerBottomLeft: {
+    bottom: -1,
+    left: -1,
+    borderBottomWidth: 2,
+    borderLeftWidth: 2,
+  },
+  cornerBottomRight: {
+    right: -1,
+    bottom: -1,
+    borderRightWidth: 2,
+    borderBottomWidth: 2,
+  },
+  panelTitle: {
+    color: '#DBF3FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 17,
+    fontWeight: '900',
+  },
+  bodyText: {
+    color: 'rgba(219, 243, 255, 0.62)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 13,
+    fontWeight: '400',
+    lineHeight: 20,
+  },
+  field: {
+    gap: 7,
+    marginTop: 14,
+  },
+  fieldLabel: {
+    color: '#BAE6FD',
+    fontFamily: fonts.monoRegular,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.32)',
+    borderRadius: 12,
+    backgroundColor: 'rgba(2, 6, 23, 0.72)',
+    color: '#E0F2FE',
+    fontFamily: fonts.monoRegular,
+    fontSize: 15,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  primaryButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 48,
+    marginTop: 16,
+    borderRadius: 13,
+    backgroundColor: '#38BDF8',
+    paddingHorizontal: 14,
+  },
+  compactButton: {
+    flex: 1,
+    marginTop: 0,
+  },
+  primaryButtonText: {
+    color: '#082F49',
+    fontFamily: fonts.displaySemi,
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: 2.8,
+    textTransform: 'uppercase',
+  },
+  dangerButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: 'rgba(252, 165, 165, 0.62)',
+    borderRadius: 13,
+    backgroundColor: 'rgba(127, 29, 29, 0.38)',
+    paddingHorizontal: 14,
+  },
+  dangerButtonText: {
+    color: '#FECACA',
+    fontFamily: fonts.displaySemi,
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: 1.2,
+  },
+  disabledButton: {
+    opacity: 0.45,
+  },
+  buttonPressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.99 }],
+  },
+  bracketLabel: {
+    color: '#C8F2FF',
+    fontFamily: fonts.monoBold,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.8,
+    textTransform: 'uppercase',
+  },
+  bracketLabelDanger: {
+    color: '#FF5C72',
+  },
+  identityHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 16,
+  },
+  idText: {
+    color: 'rgba(219, 243, 255, 0.48)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  identityBody: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  rankDiamondWrap: {
+    width: 70,
+    height: 70,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  rankDiamondOuter: {
+    position: 'absolute',
+    width: 54,
+    height: 54,
+    borderWidth: 2,
+    borderColor: '#6BDBFF',
+    backgroundColor: 'rgba(107, 219, 255, 0.22)',
+    transform: [{ rotate: '45deg' }],
+    shadowColor: '#6BDBFF',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.8,
+    shadowRadius: 12,
+  },
+  rankDiamondInner: {
+    position: 'absolute',
+    width: 38,
+    height: 38,
+    borderWidth: 1,
+    borderColor: 'rgba(200, 242, 255, 0.6)',
+    transform: [{ rotate: '45deg' }],
+  },
+  rankDiamondText: {
+    color: '#C8F2FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 34,
+    fontWeight: '900',
+    textShadowColor: '#6BDBFF',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 10,
+  },
+  identityNameBlock: {
+    flex: 1,
+    minWidth: 0,
+  },
+  identityLabel: {
+    color: 'rgba(219, 243, 255, 0.5)',
+    fontFamily: fonts.monoBold,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  identityName: {
+    marginTop: 4,
+    color: '#DBF3FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 22,
+    fontWeight: '900',
+    letterSpacing: 1.3,
+    textShadowColor: 'rgba(107, 219, 255, 0.75)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 10,
+  },
+  identityTitle: {
+    marginTop: 6,
+    color: '#6BDBFF',
+    fontFamily: fonts.monoBold,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  levelBlock: {
+    alignItems: 'flex-end',
+  },
+  levelNumber: {
+    color: '#C8F2FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 36,
+    fontWeight: '900',
+    textShadowColor: 'rgba(107, 219, 255, 0.85)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 12,
+  },
+  directiveBlock: {
+    gap: 7,
+    marginTop: 12,
+    marginBottom: 10,
+  },
+  directiveLine: {
+    color: '#DBF3FF',
+    fontFamily: fonts.monoRegular,
+    fontSize: 11,
+    lineHeight: 17,
+  },
+  statRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(107, 219, 255, 0.13)',
+    paddingVertical: 10,
+  },
+  statRowLast: {
+    borderBottomWidth: 0,
+  },
+  statRowLabel: {
+    color: 'rgba(219, 243, 255, 0.62)',
+    fontFamily: fonts.monoSemi,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  statRowValue: {
+    color: '#C8F2FF',
+    fontFamily: fonts.displaySemi,
+    fontSize: 22,
+    fontWeight: '900',
+    textShadowColor: 'rgba(107, 219, 255, 0.75)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 9,
+  },
+  statusHero: {
+    borderWidth: 1,
+    borderColor: 'rgba(191, 219, 254, 0.28)',
+    borderRadius: 22,
+    padding: 20,
+  },
+  heroKicker: {
+    color: '#FBBF24',
+    fontFamily: fonts.monoRegular,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  heroName: {
+    marginTop: 8,
+    color: '#F8FAFC',
+    fontFamily: fonts.displayBold,
+    fontSize: 36,
+    fontWeight: '900',
+  },
+  heroFocus: {
+    marginTop: 8,
+    color: '#BFDBFE',
+    fontFamily: fonts.monoRegular,
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  heroMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 18,
+  },
+  metaChip: {
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.38)',
+    borderRadius: 9,
+    backgroundColor: 'rgba(14, 165, 233, 0.12)',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  metaChipText: {
+    color: '#BAE6FD',
+    fontFamily: fonts.monoRegular,
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 12,
+  },
+  sectionTitle: {
+    color: '#E0F2FE',
+    fontFamily: fonts.monoRegular,
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  titleRule: {
+    flex: 1,
+    height: 1,
+    backgroundColor: 'rgba(125, 211, 252, 0.28)',
+  },
+  resourceBlock: {
+    marginTop: 10,
+    gap: 8,
+  },
+  resourceLabelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  resourceLabel: {
+    color: 'rgba(219, 243, 255, 0.58)',
+    fontFamily: fonts.monoBold,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  resourceValue: {
+    color: '#DBF3FF',
+    fontFamily: fonts.monoSemi,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  resourceMax: {
+    color: 'rgba(219, 243, 255, 0.36)',
+  },
+  resourceTrack: {
+    height: 13,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.3)',
+    backgroundColor: 'rgba(0, 0, 0, 0.42)',
+  },
+  resourceFill: {
+    height: '100%',
+  },
+  resourceSegments: {
+    ...StyleSheet.absoluteFillObject,
+    flexDirection: 'row',
+  },
+  resourceSegment: {
+    flex: 1,
+    borderRightWidth: 1,
+    borderRightColor: 'rgba(1, 5, 9, 0.52)',
+  },
+  resourceSuffix: {
+    color: 'rgba(219, 243, 255, 0.33)',
+    fontFamily: fonts.monoBold,
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  statGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  statTile: {
+    width: '48%',
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.22)',
+    borderRadius: 14,
+    backgroundColor: 'rgba(2, 6, 23, 0.44)',
+    padding: 13,
+  },
+  statKey: {
+    color: '#7DD3FC',
+    fontFamily: fonts.monoRegular,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  statValue: {
+    marginTop: 7,
+    color: '#F8FAFC',
+    fontFamily: fonts.monoRegular,
+    fontSize: 28,
+    fontWeight: '900',
+  },
+  statLabel: {
+    color: '#93C5FD',
+    fontFamily: fonts.monoRegular,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  traitRow: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(125, 211, 252, 0.16)',
+    paddingVertical: 11,
+  },
+  traitTitle: {
+    color: '#E0F2FE',
+    fontFamily: fonts.monoRegular,
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  traitBody: {
+    marginTop: 4,
+    color: '#93C5FD',
+    fontFamily: fonts.monoRegular,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  questHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  questCycleTitle: {
+    marginTop: 6,
+    color: '#C8F2FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 18,
+    fontWeight: '900',
+    letterSpacing: 1.1,
+    textShadowColor: 'rgba(107, 219, 255, 0.75)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 8,
+  },
+  timerBlock: {
+    alignItems: 'flex-end',
+  },
+  timerText: {
+    color: '#C8F2FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 28,
+    fontWeight: '900',
+    textShadowColor: 'rgba(107, 219, 255, 0.75)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 10,
+  },
+  timerWarn: {
+    marginTop: 4,
+    color: '#FFA53A',
+    fontFamily: fonts.monoBold,
+    fontSize: 9,
+    fontWeight: '900',
+  },
+  stripeDivider: {
+    height: 8,
+    flexDirection: 'row',
+    overflow: 'hidden',
+    marginVertical: 12,
+    opacity: 0.58,
+  },
+  stripeMark: {
+    width: 4,
+    height: 16,
+    marginRight: 5,
+    backgroundColor: 'rgba(107, 219, 255, 0.34)',
+    transform: [{ rotate: '35deg' }],
+  },
+  questProgressRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  questProgressLabel: {
+    color: 'rgba(219, 243, 255, 0.55)',
+    fontFamily: fonts.monoBold,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  questProgressTrack: {
+    flex: 1,
+    height: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.3)',
+    backgroundColor: 'rgba(0, 0, 0, 0.42)',
+  },
+  questProgressFill: {
+    height: '100%',
+    backgroundColor: '#6BDBFF',
+  },
+  questProgressCount: {
+    color: '#C8F2FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  regenRow: {
+    alignItems: 'flex-end',
+    marginTop: 12,
+  },
+  smallButton: {
+    borderWidth: 1,
+    borderColor: '#38BDF8',
+    borderRadius: 0,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
+  },
+  smallButtonText: {
+    color: '#BAE6FD',
+    fontFamily: fonts.monoRegular,
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  objectivesPanelInner: {
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+  },
+  questList: {
+    marginTop: 8,
+  },
+  questRow: {
+    paddingVertical: 12,
+    paddingHorizontal: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(107, 219, 255, 0.12)',
+  },
+  questRowDone: {
+    opacity: 0.72,
+  },
+  questTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  questCheckBox: {
+    width: 22,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#6BDBFF',
+    backgroundColor: 'rgba(107, 219, 255, 0.06)',
+  },
+  questCheckBoxDone: {
+    backgroundColor: '#6BDBFF',
+  },
+  questCheckText: {
+    color: '#02101F',
+    fontFamily: fonts.monoRegular,
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  questTitleBlock: {
+    flex: 1,
+    minWidth: 0,
+  },
+  questTitle: {
+    color: '#DBF3FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+  },
+  questMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 6,
+  },
+  questTarget: {
+    flexShrink: 1,
+    color: 'rgba(219, 243, 255, 0.48)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 10,
+    fontWeight: '400',
+    lineHeight: 14,
+  },
+  questProgressText: {
+    color: '#C8F2FF',
+    fontFamily: fonts.monoBold,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  rewardBlock: {
+    alignItems: 'flex-end',
+    gap: 3,
+    maxWidth: 78,
+  },
+  rewardMiniLabel: {
+    color: 'rgba(219, 243, 255, 0.48)',
+    fontFamily: fonts.monoBold,
+    fontSize: 9,
+    fontWeight: '900',
+  },
+  rewardMiniValue: {
+    color: '#FFD24D',
+    fontFamily: fonts.displayBold,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  rowFailButton: {
+    marginTop: 7,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 92, 114, 0.42)',
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+  },
+  rowFailButtonDisabled: {
+    opacity: 0.36,
+  },
+  rowFailText: {
+    color: '#FF9AAC',
+    fontFamily: fonts.monoRegular,
+    fontSize: 8,
+    fontWeight: '900',
+  },
+  hiddenObjectiveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  hiddenBox: {
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.32)',
+    backgroundColor: 'rgba(107, 219, 255, 0.08)',
+  },
+  hiddenQuestion: {
+    color: '#6BDBFF',
+    fontFamily: fonts.displayBold,
+    fontSize: 22,
+    fontWeight: '900',
+  },
+  hiddenTitle: {
+    color: '#C8F2FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  hiddenCopy: {
+    marginTop: 3,
+    color: 'rgba(219, 243, 255, 0.5)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 10,
+    fontWeight: '400',
+  },
+  statTag: {
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderColor: '#FBBF24',
+    borderRadius: 10,
+    backgroundColor: 'rgba(251, 191, 36, 0.1)',
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+  },
+  statTagText: {
+    color: '#FDE68A',
+    fontFamily: fonts.monoRegular,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  questDetails: {
+    gap: 9,
+    marginTop: 15,
+  },
+  detailLine: {
+    gap: 4,
+  },
+  detailLabel: {
+    color: '#7DD3FC',
+    fontFamily: fonts.monoRegular,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  detailValue: {
+    color: '#CBD5E1',
+    fontFamily: fonts.monoRegular,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  questActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 16,
+  },
+  skillGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  skillPanelHeader: {
+    paddingBottom: 14,
+  },
+  skillPanelBody: {
+    paddingBottom: 2,
+  },
+  skillCard: {
+    width: '48.3%',
+    minHeight: 132,
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.3)',
+    backgroundColor: 'rgba(107, 219, 255, 0.06)',
+    padding: 12,
+  },
+  skillCardLocked: {
+    opacity: 0.45,
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+  },
+  skillIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
+  skillIconDiamond: {
+    width: 14,
+    height: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#6BDBFF',
+    backgroundColor: '#6BDBFF',
+    transform: [{ rotate: '45deg' }],
+  },
+  skillIconDiamondLocked: {
+    backgroundColor: 'transparent',
+    opacity: 0.9,
+  },
+  skillIconText: {
+    color: '#02101F',
+    fontFamily: fonts.displayBold,
+    fontSize: 10,
+    fontWeight: '900',
+    lineHeight: 11,
+    transform: [{ rotate: '-45deg' }],
+  },
+  skillIconTextLocked: {
+    color: '#6BDBFF',
+  },
+  skillLevel: {
+    color: 'rgba(219, 243, 255, 0.5)',
+    fontFamily: fonts.monoMedium,
+    fontSize: 8,
+    fontWeight: '500',
+  },
+  skillName: {
+    color: '#DBF3FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  skillDesc: {
+    marginTop: 4,
+    color: 'rgba(219, 243, 255, 0.55)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 9,
+    fontWeight: '400',
+    lineHeight: 13.5,
+  },
+  activeSkillList: {
+    gap: 10,
+  },
+  activeSkillRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 8,
+  },
+  activeSkillIcon: {
+    width: 34,
+    height: 34,
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#6BDBFF',
+    backgroundColor: 'rgba(107, 219, 255, 0.1)',
+    shadowColor: '#6BDBFF',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.5,
+    shadowRadius: 10,
+  },
+  activeSkillIconText: {
+    color: '#C8F2FF',
+    fontFamily: fonts.monoRegular,
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  skillCostBlock: {
+    alignItems: 'flex-end',
+  },
+  skillCost: {
+    color: '#6BDBFF',
+    fontFamily: fonts.monoBold,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1.1,
+  },
+  skillCd: {
+    marginTop: 3,
+    color: 'rgba(219, 243, 255, 0.36)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  titlePanelBody: {
+    paddingBottom: 2,
+  },
+  equippedTitle: {
+    marginTop: 12,
+    color: '#C8F2FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 16,
+    fontWeight: '900',
+    letterSpacing: 1.2,
+    textShadowColor: 'rgba(107, 219, 255, 0.75)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 8,
+  },
+  equippedCopy: {
+    marginTop: 10,
+    color: 'rgba(219, 243, 255, 0.55)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 10,
+    fontWeight: '400',
+    lineHeight: 17,
+  },
+  logPanelHeader: {
+    paddingBottom: 12,
+  },
+  logList: {
+    gap: 1,
+  },
+  logEntryRow: {
+    flexDirection: 'row',
+    gap: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(107, 219, 255, 0.12)',
+    borderStyle: 'dashed',
+    paddingHorizontal: 6,
+    paddingVertical: 9,
+  },
+  logEntryTime: {
+    width: 56,
+    color: 'rgba(219, 243, 255, 0.32)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 9,
+    fontWeight: '400',
+  },
+  logEntryText: {
+    flex: 1,
+    fontFamily: fonts.monoRegular,
+    fontSize: 11,
+    fontWeight: '400',
+    lineHeight: 17,
+  },
+  simPanelInner: {
+    paddingVertical: 2,
+  },
+  simDescription: {
+    marginTop: 8,
+    color: 'rgba(219, 243, 255, 0.55)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 10,
+    fontWeight: '400',
+    lineHeight: 16,
+  },
+  simSingleButtonRow: {
+    alignItems: 'flex-start',
+    marginTop: 12,
+    maxWidth: 210,
+  },
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 100,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 360,
+  },
+  modalTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  closeButton: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.32)',
+  },
+  closeButtonText: {
+    color: '#6BDBFF',
+    fontFamily: fonts.monoBold,
+    fontSize: 18,
+    fontWeight: '900',
+    lineHeight: 20,
+  },
+  modalTitle: {
+    marginTop: 8,
+    color: '#C8F2FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 20,
+    fontWeight: '900',
+    textShadowColor: 'rgba(107, 219, 255, 0.75)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 10,
+  },
+  modalDesc: {
+    marginTop: 8,
+    color: 'rgba(219, 243, 255, 0.62)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 11,
+    fontWeight: '400',
+    lineHeight: 18,
+  },
+  verifyBlock: {
+    marginTop: 16,
+    gap: 7,
+  },
+  verifyHeading: {
+    color: 'rgba(219, 243, 255, 0.52)',
+    fontFamily: fonts.monoBold,
+    fontSize: 9,
+    fontWeight: '900',
+  },
+  verifyLine: {
+    color: '#C8F2FF',
+    fontFamily: fonts.monoRegular,
+    fontSize: 11,
+    fontWeight: '400',
+    lineHeight: 17,
+  },
+  rewardGrid: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 16,
+  },
+  rewardCell: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.32)',
+    backgroundColor: 'rgba(107, 219, 255, 0.06)',
+    padding: 10,
+  },
+  rewardLabel: {
+    color: 'rgba(219, 243, 255, 0.52)',
+    fontFamily: fonts.monoBold,
+    fontSize: 9,
+    fontWeight: '900',
+  },
+  rewardValue: {
+    marginTop: 4,
+    fontFamily: fonts.displayBold,
+    fontSize: 18,
+    fontWeight: '900',
+    textShadowColor: 'rgba(107, 219, 255, 0.75)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 8,
+  },
+  scanningBlock: {
+    gap: 10,
+    alignItems: 'stretch',
+  },
+  scanningText: {
+    textAlign: 'center',
+    color: '#C8F2FF',
+    fontFamily: fonts.monoBold,
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  successText: {
+    textAlign: 'center',
+    color: '#5BFFA0',
+    fontFamily: fonts.displayBold,
+    fontSize: 18,
+    fontWeight: '900',
+    textShadowColor: 'rgba(91, 255, 160, 0.7)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 10,
+  },
+  levelModal: {
+    width: '100%',
+    maxWidth: 380,
+    alignItems: 'stretch',
+    gap: 16,
+  },
+  notificationRule: {
+    textAlign: 'center',
+    color: '#C8F2FF',
+    fontFamily: fonts.monoBold,
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  levelUpTitle: {
+    textAlign: 'center',
+    color: '#C8F2FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 56,
+    fontWeight: '900',
+    textShadowColor: '#6BDBFF',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 22,
+  },
+  levelUpSubtitle: {
+    textAlign: 'center',
+    color: 'rgba(219, 243, 255, 0.62)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  gainRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(107, 219, 255, 0.16)',
+    paddingVertical: 8,
+  },
+  gainValue: {
+    color: '#5BFFA0',
+    fontFamily: fonts.displayBold,
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  unallocatedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(107, 219, 255, 0.32)',
+    marginTop: 8,
+    paddingTop: 10,
+  },
+  unallocatedLabel: {
+    color: '#C8F2FF',
+    fontFamily: fonts.monoBold,
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  unallocatedValue: {
+    color: '#FFD24D',
+    fontFamily: fonts.displayBold,
+    fontSize: 17,
+    fontWeight: '900',
+  },
+  penaltyRule: {
+    textAlign: 'center',
+    color: '#FF5C72',
+    fontFamily: fonts.monoBold,
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  penaltyTitle: {
+    textAlign: 'center',
+    color: '#FF3A5C',
+    fontFamily: fonts.displayBold,
+    fontSize: 48,
+    fontWeight: '900',
+    textShadowColor: 'rgba(255, 58, 92, 0.8)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 18,
+  },
+  penaltySubtitle: {
+    textAlign: 'center',
+    color: 'rgba(255, 214, 220, 0.72)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  penaltyIntro: {
+    color: 'rgba(255, 214, 220, 0.86)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 11,
+    fontWeight: '400',
+    lineHeight: 18,
+  },
+  penaltyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderLeftWidth: 2,
+    borderLeftColor: '#FF3A5C',
+    backgroundColor: 'rgba(255, 58, 92, 0.08)',
+    marginTop: 10,
+    padding: 10,
+  },
+  penaltyIcon: {
+    color: '#FF3A5C',
+    fontSize: 14,
+  },
+  penaltyRowLabel: {
+    color: '#FFD6DC',
+    fontFamily: fonts.displayBold,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  penaltyRowDetail: {
+    marginTop: 3,
+    color: 'rgba(255, 214, 220, 0.66)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 10,
+    fontWeight: '400',
+  },
+  penaltyFinal: {
+    textAlign: 'center',
+    color: 'rgba(255, 214, 220, 0.74)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  bootScreen: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 200,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 20,
+    padding: 24,
+    backgroundColor: '#020A14',
+  },
+  bootTitle: {
+    textAlign: 'center',
+    color: '#C8F2FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 38,
+    fontWeight: '900',
+    lineHeight: 42,
+    textShadowColor: '#6BDBFF',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 18,
+  },
+  bootQuest: {
+    color: 'rgba(219, 243, 255, 0.6)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  bootPrompt: {
+    color: '#C8F2FF',
+    fontFamily: fonts.monoBold,
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  floatNotice: {
+    position: 'absolute',
+    top: '38%',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 80,
+  },
+  floatNoticeText: {
+    color: '#FFD24D',
+    fontFamily: fonts.displayBold,
+    fontSize: 24,
+    fontWeight: '900',
+    textShadowColor: 'rgba(255, 210, 77, 0.8)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 12,
+  },
 });
+
