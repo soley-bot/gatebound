@@ -2,6 +2,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import { useFonts } from 'expo-font';
+import type { Session } from '@supabase/supabase-js';
 import {
   ChakraPetch_400Regular,
   ChakraPetch_500Medium,
@@ -27,17 +28,26 @@ import {
   View,
 } from 'react-native';
 
+import { generateDailyQuests, saveProfile, signInWithEmail, signOut, signUpWithEmail } from './src/backend';
 import { clearSavedState, loadSavedState, saveState } from './src/storage';
+import { isSupabaseConfigured, supabase } from './src/supabase';
 import {
+  AllocationInput,
   GameState,
   Profile,
   Quest,
+  SkillKey,
+  StatKey,
   TabKey,
+  allocateLevelUp,
   completeQuest,
   createEmptyState,
   initializeProfile,
+  initializeProfileWithQuests,
   normalizeSavedState,
+  runDailyReset,
   updateActiveTab,
+  useSkill,
 } from './src/system';
 
 const tabs: TabKey[] = ['Status', 'Quests', 'Skills', 'Log'];
@@ -85,6 +95,10 @@ const particleSeeds = [
 export default function App() {
   const [game, setGame] = useState<GameState>(() => createEmptyState());
   const [isHydrated, setIsHydrated] = useState(false);
+  const [session, setSession] = useState<Session | null>(null);
+  const [authChecked, setAuthChecked] = useState(!isSupabaseConfigured);
+  const [systemNotice, setSystemNotice] = useState<string | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
   const [fontsLoaded] = useFonts({
     ChakraPetch_400Regular,
     ChakraPetch_500Medium,
@@ -95,6 +109,34 @@ export default function App() {
     JetBrainsMono_600SemiBold,
     JetBrainsMono_700Bold,
   });
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthChecked(true);
+      return;
+    }
+
+    let isMounted = true;
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (!isMounted) {
+        return;
+      }
+
+      setSession(data.session);
+      setAuthChecked(true);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      setAuthChecked(true);
+    });
+
+    return () => {
+      isMounted = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -127,22 +169,76 @@ export default function App() {
     setGame(createEmptyState());
   }
 
+  async function handleProfileComplete(profile: Profile) {
+    setIsGenerating(true);
+    setSystemNotice(null);
+
+    try {
+      if (isSupabaseConfigured && session) {
+        const profileResult = await saveProfile(profile);
+
+        if (profileResult.error) {
+          throw new Error(profileResult.error);
+        }
+
+        const questResult = await generateDailyQuests();
+
+        if (questResult.error || !questResult.data?.quests?.length) {
+          throw new Error(questResult.error ?? 'The System returned no quests.');
+        }
+
+        setGame(initializeProfileWithQuests(profile, questResult.data.quests));
+        setSystemNotice(`AI QUEST CYCLE ONLINE / ${questResult.data.ai_provider ?? 'provider'}:${questResult.data.ai_model ?? 'model'}`);
+        return;
+      }
+
+      setGame(initializeProfile(profile));
+      setSystemNotice('LOCAL FALLBACK ACTIVE / Supabase session unavailable.');
+    } catch (error) {
+      setGame(initializeProfile(profile));
+      setSystemNotice(error instanceof Error ? `REMOTE SYSTEM FAILED / ${error.message}` : 'REMOTE SYSTEM FAILED / local fallback active.');
+    } finally {
+      setIsGenerating(false);
+    }
+  }
+
+  async function handleSignOut() {
+    if (isSupabaseConfigured) {
+      await signOut();
+    }
+
+    await clearSavedState();
+    setSession(null);
+    setGame(createEmptyState());
+  }
+
   return (
     <LinearGradient colors={['#020617', '#0F1E4D', '#07111F']} style={styles.appShell}>
       <SystemBackground />
       <StatusBar style="light" />
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.phone}>
-          {!isHydrated || !fontsLoaded ? (
+          {!isHydrated || !fontsLoaded || !authChecked ? (
             <LoadingScreen />
+          ) : isSupabaseConfigured && !session ? (
+            <AuthScreen />
           ) : !game.scanComplete || !game.profile ? (
-            <QuickScanScreen onComplete={(profile) => setGame(initializeProfile(profile))} />
+            <QuickScanScreen
+              isGenerating={isGenerating}
+              notice={systemNotice}
+              onComplete={handleProfileComplete}
+            />
           ) : (
             <MainApp
               game={game}
+              notice={systemNotice}
               onSetTab={(tab) => setGame((state) => updateActiveTab(state, tab))}
               onCompleteQuest={(questId) => setGame((state) => completeQuest(state, questId))}
+              onAllocateLevelUp={(allocation) => setGame((state) => allocateLevelUp(state, allocation))}
+              onUseSkill={(skillKey) => setGame((state) => useSkill(state, skillKey))}
+              onDailyReset={() => setGame((state) => runDailyReset(state))}
               onReset={resetPrototype}
+              onSignOut={handleSignOut}
             />
           )}
         </View>
@@ -157,6 +253,74 @@ function LoadingScreen() {
       <ActivityIndicator color="#7DD3FC" />
       <Text style={styles.loadingText}>LOADING SYSTEM CACHE</Text>
     </View>
+  );
+}
+
+function AuthScreen() {
+  const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const canSubmit = email.trim().length > 3 && password.length >= 6;
+
+  async function submit() {
+    if (!canSubmit || isSubmitting) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    setMessage(null);
+
+    const result = mode === 'sign-in'
+      ? await signInWithEmail(email.trim(), password)
+      : await signUpWithEmail(email.trim(), password);
+
+    if (result.error) {
+      setMessage(result.error.message);
+    } else if (mode === 'sign-up' && !result.data.session) {
+      setMessage('ACCOUNT CREATED. Check email confirmation if Supabase requires it.');
+    } else {
+      setMessage('ACCESS GRANTED.');
+    }
+
+    setIsSubmitting(false);
+  }
+
+  return (
+    <ScrollView contentContainerStyle={styles.scanContent} showsVerticalScrollIndicator={false}>
+      <SystemHeader eyebrow="PRIVATE BETA ACCESS" title="System Gate" subtitle="Authenticate before quest generation. The API key stays server-side." />
+
+      <Panel>
+        <Text style={styles.panelTitle}>{mode === 'sign-in' ? 'SIGN IN' : 'CREATE ACCOUNT'}</Text>
+        <Text style={styles.bodyText}>
+          USER. Cloud sync and AI quest generation require a verified Supabase session.
+        </Text>
+
+        <Field label="Email" value={email} onChangeText={setEmail} placeholder="you@example.com" />
+        <Field label="Password" value={password} onChangeText={setPassword} placeholder="minimum 6 characters" secureTextEntry />
+
+        {message ? <Text style={styles.authMessage}>{message}</Text> : null}
+
+        <SystemButton
+          label={isSubmitting ? 'Processing...' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
+          onPress={submit}
+          disabled={!canSubmit || isSubmitting}
+        />
+
+        <Pressable
+          style={styles.authSwitchButton}
+          onPress={() => {
+            setMode((current) => current === 'sign-in' ? 'sign-up' : 'sign-in');
+            setMessage(null);
+          }}
+        >
+          <Text style={styles.authSwitchText}>
+            {mode === 'sign-in' ? 'Need access? Create account' : 'Already registered? Sign in'}
+          </Text>
+        </Pressable>
+      </Panel>
+    </ScrollView>
   );
 }
 
@@ -351,7 +515,15 @@ function SystemBackground() {
   );
 }
 
-function QuickScanScreen({ onComplete }: { onComplete: (profile: Profile) => void }) {
+function QuickScanScreen({
+  isGenerating,
+  notice,
+  onComplete,
+}: {
+  isGenerating: boolean;
+  notice: string | null;
+  onComplete: (profile: Profile) => void;
+}) {
   const [name, setName] = useState('');
   const [focus, setFocus] = useState('');
   const [goalOne, setGoalOne] = useState('');
@@ -389,7 +561,12 @@ function QuickScanScreen({ onComplete }: { onComplete: (profile: Profile) => voi
         <Field label="Goal 2" value={goalTwo} onChangeText={setGoalTwo} placeholder="Second objective" />
         <Field label="Goal 3" value={goalThree} onChangeText={setGoalThree} placeholder="Third objective" />
 
-        <SystemButton label="Complete scan" onPress={submitProfile} disabled={!canSubmit} />
+        {notice ? <Text style={styles.authMessage}>{notice}</Text> : null}
+        <SystemButton
+          label={isGenerating ? 'Generating AI quests...' : 'Complete scan'}
+          onPress={submitProfile}
+          disabled={!canSubmit || isGenerating}
+        />
       </Panel>
     </ScrollView>
   );
@@ -397,14 +574,24 @@ function QuickScanScreen({ onComplete }: { onComplete: (profile: Profile) => voi
 
 function MainApp({
   game,
+  notice,
   onSetTab,
   onCompleteQuest,
+  onAllocateLevelUp,
+  onUseSkill,
+  onDailyReset,
   onReset,
+  onSignOut,
 }: {
   game: GameState;
+  notice: string | null;
   onSetTab: (tab: TabKey) => void;
   onCompleteQuest: (questId: string) => void;
+  onAllocateLevelUp: (allocation: AllocationInput) => void;
+  onUseSkill: (skillKey: SkillKey) => void;
+  onDailyReset: () => void;
   onReset: () => void;
+  onSignOut: () => void;
 }) {
   const [openQuest, setOpenQuest] = useState<Quest | null>(null);
   const [levelUp, setLevelUp] = useState(false);
@@ -413,12 +600,11 @@ function MainApp({
   const [floatingText, setFloatingText] = useState<string | null>(null);
 
   function completeFromModal(quest: Quest) {
-    const nextLevel = Math.floor((game.xp + quest.xpReward) / 200) + 1;
     onCompleteQuest(quest.id);
     setOpenQuest(null);
     setFloatingText(`+${quest.xpReward} EXP`);
 
-    if (nextLevel > game.level) {
+    if (Math.floor((game.xp + quest.xpReward) / 200) + 1 > game.level) {
       setTimeout(() => setLevelUp(true), 520);
     }
 
@@ -438,6 +624,12 @@ function MainApp({
         </View>
       </View>
 
+      {notice ? (
+        <View style={styles.systemNoticeBar}>
+          <Text style={styles.systemNoticeText}>{notice}</Text>
+        </View>
+      ) : null}
+
       <View style={styles.contentFrame}>
         {game.activeTab === 'Status' ? <StatusScreen game={game} /> : null}
         {game.activeTab === 'Quests' ? (
@@ -446,13 +638,38 @@ function MainApp({
             onOpenQuest={setOpenQuest}
           />
         ) : null}
-        {game.activeTab === 'Skills' ? <SkillsScreen /> : null}
+        {game.activeTab === 'Skills' ? (
+          <SkillsScreen
+            game={game}
+            onUseSkill={(skillKey) => {
+              try {
+                onUseSkill(skillKey);
+                setFloatingText('SKILL ACTIVE');
+              } catch (error) {
+                setFloatingText(error instanceof Error ? error.message : 'SKILL DENIED');
+              }
+              setTimeout(() => setFloatingText(null), 1400);
+            }}
+          />
+        ) : null}
         {game.activeTab === 'Log' ? (
           <LogScreen
             game={game}
-            onTriggerPenalty={() => setPenalty(true)}
+            onTriggerPenalty={() => {
+              onDailyReset();
+              setPenalty(true);
+            }}
           />
         ) : null}
+      </View>
+
+      <View style={styles.accountActionRow}>
+        <Pressable style={styles.accountActionButton} onPress={onSignOut}>
+          <Text style={styles.accountActionText}>Sign out</Text>
+        </Pressable>
+        <Pressable style={styles.accountActionButton} onPress={onReset}>
+          <Text style={styles.accountActionText}>Reset local cache</Text>
+        </Pressable>
       </View>
 
       <View style={styles.bottomTabs}>
@@ -480,7 +697,15 @@ function MainApp({
           onVerify={() => completeFromModal(openQuest)}
         />
       ) : null}
-      {levelUp ? <LevelUpModal level={game.level} onClose={() => setLevelUp(false)} /> : null}
+      {(levelUp || game.pendingAllocation) ? (
+        <LevelUpModal
+          game={game}
+          onAllocate={(allocation) => {
+            onAllocateLevelUp(allocation);
+            setLevelUp(false);
+          }}
+        />
+      ) : null}
       {penalty ? <PenaltyModal onClose={() => setPenalty(false)} /> : null}
       {booting ? <BootSequence onDone={() => setBooting(false)} /> : null}
     </View>
@@ -521,6 +746,32 @@ function StatusScreen({ game }: { game: GameState }) {
 
       <Panel>
         <View style={styles.identityHeader}>
+          <BracketLabel>PROGRESSION</BracketLabel>
+          <Text style={styles.idText}>RESET / 04:00</Text>
+        </View>
+        <View style={styles.statusMetricGrid}>
+          <View style={styles.statusMetricTile}>
+            <Text style={styles.rewardMiniLabel}>STAT POINTS</Text>
+            <Text style={styles.rewardMiniValue}>{game.unallocatedStatPoints}</Text>
+          </View>
+          <View style={styles.statusMetricTile}>
+            <Text style={styles.rewardMiniLabel}>SKILL POINTS</Text>
+            <Text style={styles.rewardMiniValue}>{game.unallocatedSkillPoints}</Text>
+          </View>
+          <View style={styles.statusMetricTile}>
+            <Text style={styles.rewardMiniLabel}>DAILY STREAK</Text>
+            <Text style={styles.rewardMiniValue}>{game.dailyStreak}</Text>
+          </View>
+          <View style={styles.statusMetricTile}>
+            <Text style={styles.rewardMiniLabel}>PROOF STREAK</Text>
+            <Text style={styles.rewardMiniValue}>{game.proofStreak}</Text>
+          </View>
+        </View>
+        <TraitRow title="Rank promotion" body="Rank uses milestones, not XP alone: level, completed cycles, and boss streaks all matter." />
+      </Panel>
+
+      <Panel>
+        <View style={styles.identityHeader}>
           <BracketLabel>ATTRIBUTES</BracketLabel>
           <Text style={styles.idText}>POINTS / {statPointTotal}</Text>
         </View>
@@ -533,11 +784,11 @@ function StatusScreen({ game }: { game: GameState }) {
         <BracketLabel>SYSTEM / DIRECTIVE</BracketLabel>
         <View style={styles.directiveBlock}>
           <Text style={styles.directiveLine}>› COMPLETION REQUIRED / {game.quests.filter((quest) => quest.status === 'complete').length} OF {game.quests.length} QUESTS</Text>
-          <Text style={styles.directiveLine}>› PENALTY PREVIEW ACTIVE IN SIMULATION MODE</Text>
-          <Text style={styles.directiveLine}>› FAILURE WILL TRIGGER STAT DECAY</Text>
+          <Text style={styles.directiveLine}>› NO PAUSE MODE / DAILY RESET AT 04:00</Text>
+          <Text style={styles.directiveLine}>› FAILURE TRIGGERS XP LOSS AND STAT DECAY</Text>
         </View>
-        <TraitRow title="Prototype Hunter" body="User is validating the loop before native Android investment." />
-        <TraitRow title="Manual Evidence" body="Quest verification is simulated. Native proof systems are locked." />
+        <TraitRow title="Prototype Hunter" body="Rank uses milestones, not XP alone: level, completed cycles, and boss streaks all matter." />
+        <TraitRow title="Manual Evidence" body="Private beta proof supports note, optional photo, and optional timer evidence." />
       </Panel>
     </ScrollView>
   );
@@ -664,7 +915,15 @@ const activeSkills = [
   { name: 'REROLL', icon: '↻', cost: 15, cd: '12h', desc: 'Regenerate one daily objective.' },
 ];
 
-function SkillsScreen() {
+function SkillsScreen({
+  game,
+  onUseSkill,
+}: {
+  game: GameState;
+  onUseSkill: (skillKey: SkillKey) => void;
+}) {
+  const activeSkills = game.skills.filter((skill) => skill.type === 'active');
+
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
       <Panel>
@@ -696,19 +955,26 @@ function SkillsScreen() {
         <View style={styles.skillPanelBody}>
           <View style={styles.activeSkillList}>
             {activeSkills.map((skill) => (
-              <View key={skill.name} style={styles.activeSkillRow}>
+              <Pressable
+                key={skill.key}
+                onPress={() => onUseSkill(skill.key)}
+                disabled={!skill.unlocked}
+                style={[styles.activeSkillRow, !skill.unlocked && styles.skillCardLocked]}
+              >
                 <View style={styles.activeSkillIcon}>
                   <Text style={styles.activeSkillIconText}>{skill.icon}</Text>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.skillName}>{skill.name}</Text>
-                  <Text style={styles.skillDesc}>{skill.desc}</Text>
+                  <Text style={styles.skillName}>{skill.name} / LV.{skill.level}</Text>
+                  <Text style={styles.skillDesc}>
+                    {skill.unlocked ? skill.desc : `LOCKED / ${skill.unlockRequirement}`}
+                  </Text>
                 </View>
                 <View style={styles.skillCostBlock}>
-                  <Text style={styles.skillCost}>{skill.cost} MP</Text>
+                  <Text style={styles.skillCost}>{skill.mpCost} MP</Text>
                   <Text style={styles.skillCd}>CD · {skill.cd}</Text>
                 </View>
-              </View>
+              </Pressable>
             ))}
           </View>
         </View>
@@ -751,13 +1017,13 @@ function LogScreen({
 
       <Panel>
         <View style={styles.simPanelInner}>
-          <BracketLabel danger>SIMULATION · TOOLS</BracketLabel>
+          <BracketLabel danger>RESET · TOOLS</BracketLabel>
           <Text style={styles.simDescription}>
-            FOR PROTOTYPE DEMONSTRATION ONLY.{'\n'}
-            TRIGGER A PENALTY EVENT TO PREVIEW THE FAILURE FLOW.
+            FOR LOCAL BETA TESTING ONLY.{'\n'}
+            RUN DAILY RESET TO APPLY UNFINISHED-QUEST CONSEQUENCES.
           </Text>
           <View style={styles.simSingleButtonRow}>
-            <DangerButton label="Simulate failure" onPress={onTriggerPenalty} />
+            <DangerButton label="Run daily reset" onPress={onTriggerPenalty} />
           </View>
         </View>
       </Panel>
@@ -791,7 +1057,7 @@ function SettingsScreen({ game, onReset }: { game: GameState; onReset: () => voi
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
       <Panel>
         <SectionTitle title="Prototype Settings" />
-        <Text style={styles.bodyText}>Profile data is stored locally on this device for prototype testing.</Text>
+        <Text style={styles.bodyText}>Private beta data will sync to Supabase; this local build keeps a cached fallback on-device.</Text>
         <TraitRow title="User" body={game.profile?.name ?? 'Unknown'} />
         <TraitRow title="Focus" body={game.profile?.focus ?? 'Unscanned'} />
       </Panel>
@@ -909,43 +1175,95 @@ function RewardCell({ label, value, color }: { label: string; value: string; col
   );
 }
 
-function LevelUpModal({ level, onClose }: { level: number; onClose: () => void }) {
-  const gains = [
-    ['STR', '+2'],
-    ['VIT', '+2'],
-    ['HP MAX', '+40'],
-    ['MP MAX', '+10'],
-  ];
+function LevelUpModal({
+  game,
+  onAllocate,
+}: {
+  game: GameState;
+  onAllocate: (allocation: AllocationInput) => void;
+}) {
+  const pending = game.pendingAllocation;
+  const requiredStatPoints = pending?.statPoints ?? game.unallocatedStatPoints;
+  const requiredSkillPoints = pending?.skillPoints ?? 0;
+  const [statPlan, setStatPlan] = useState<Partial<Record<StatKey, number>>>({});
+  const [skillKey, setSkillKey] = useState<SkillKey | undefined>(undefined);
+  const spentStats = Object.values(statPlan).reduce((sum, value) => sum + (value ?? 0), 0);
+  const canConfirm = spentStats === requiredStatPoints && (requiredSkillPoints === 0 || Boolean(skillKey));
+
+  function adjustPlan(statKey: StatKey, delta: number) {
+    setStatPlan((current) => {
+      const nextValue = Math.max(0, (current[statKey] ?? 0) + delta);
+      const next = { ...current, [statKey]: nextValue };
+      const nextTotal = Object.values(next).reduce((sum, value) => sum + (value ?? 0), 0);
+
+      if (nextTotal > requiredStatPoints) {
+        return current;
+      }
+
+      return next;
+    });
+  }
 
   return (
-    <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.9)">
+    <Overlay onClose={() => undefined} dimColor="rgba(0, 10, 25, 0.9)">
       <PanelIn style={styles.levelModal}>
-        <FlickerText style={styles.notificationRule}>━━━━ NOTIFICATION ━━━━</FlickerText>
+        <FlickerText style={styles.notificationRule}>NOTIFICATION</FlickerText>
         <Text style={styles.levelUpTitle}>LEVEL UP</Text>
-        <Text style={styles.levelUpSubtitle}>YOU HAVE REACHED LV. {String(level).padStart(2, '0')}</Text>
+        <Text style={styles.levelUpSubtitle}>YOU HAVE REACHED LV. {String(game.level).padStart(2, '0')}</Text>
 
         <Panel>
-          <Text style={styles.verifyHeading}>STAT GAINS</Text>
-          {gains.map(([label, value], index) => (
-            <PanelIn key={label} delay={index * 120}>
-              <View style={[styles.gainRow, index === gains.length - 1 && styles.statRowLast]}>
-                <Text style={styles.statRowLabel}>{label}</Text>
-                <Text style={styles.gainValue}>{value}</Text>
+          <Text style={styles.verifyHeading}>MANDATORY STAT ALLOCATION</Text>
+          {game.stats.map((stat) => (
+            <View key={stat.key} style={styles.allocationControlRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.statRowLabel}>{stat.key} / {stat.label}</Text>
+                <Text style={styles.skillDesc}>CURRENT {stat.value} / ADD {statPlan[stat.key] ?? 0}</Text>
               </View>
-            </PanelIn>
+              <Pressable style={styles.pointButton} onPress={() => adjustPlan(stat.key, -1)}>
+                <Text style={styles.pointButtonText}>-</Text>
+              </Pressable>
+              <Text style={styles.allocationValue}>{statPlan[stat.key] ?? 0}</Text>
+              <Pressable style={styles.pointButton} onPress={() => adjustPlan(stat.key, 1)}>
+                <Text style={styles.pointButtonText}>+</Text>
+              </Pressable>
+            </View>
           ))}
           <View style={styles.unallocatedRow}>
-            <Text style={styles.unallocatedLabel}>POINTS / UNALLOCATED</Text>
-            <Text style={styles.unallocatedValue}>+5</Text>
+            <Text style={styles.unallocatedLabel}>STAT POINTS REQUIRED</Text>
+            <Text style={styles.unallocatedValue}>{spentStats}/{requiredStatPoints}</Text>
           </View>
         </Panel>
 
-        <SystemButton label="Acknowledge" onPress={onClose} />
+        {requiredSkillPoints > 0 ? (
+          <Panel>
+            <Text style={styles.verifyHeading}>SKILL POINT REQUIRED</Text>
+            {game.skills.map((skill) => (
+              <Pressable
+                key={skill.key}
+                onPress={() => setSkillKey(skill.key)}
+                style={[styles.skillSelectRow, skillKey === skill.key && styles.skillSelectRowActive]}
+              >
+                <View style={styles.activeSkillIcon}>
+                  <Text style={styles.activeSkillIconText}>{skill.icon}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.skillName}>{skill.name} / LV.{skill.level}</Text>
+                  <Text style={styles.skillDesc}>{skill.unlocked ? 'UPGRADE SKILL' : skill.unlockRequirement}</Text>
+                </View>
+              </Pressable>
+            ))}
+          </Panel>
+        ) : null}
+
+        <SystemButton
+          label="Confirm allocation"
+          onPress={() => onAllocate({ stats: statPlan, skillKey })}
+          disabled={!canConfirm}
+        />
       </PanelIn>
     </Overlay>
   );
 }
-
 function PenaltyModal({ onClose }: { onClose: () => void }) {
   return (
     <Overlay onClose={() => undefined} dimColor="rgba(40, 0, 8, 0.88)">
@@ -957,8 +1275,8 @@ function PenaltyModal({ onClose }: { onClose: () => void }) {
         <Panel tone="failed">
           <TypedLine text="ENFORCEMENT INITIATED. CONSEQUENCES APPLIED:" style={styles.penaltyIntro} />
           <PenaltyRow label="STAT DECAY" detail="STR -2 / VIT -2 / AGI -1" />
-          <PenaltyRow label="MONETARY FORFEIT" detail="$5.00 / SIMULATED HOLD" />
-          <PenaltyRow label="APP RESTRICTIONS" detail="ENTERTAINMENT / LOCKED 4H" />
+          <PenaltyRow label="STREAK INTERRUPT" detail="DAILY / PROOF STREAK RESET" />
+          <PenaltyRow label="IN-APP ONLY" detail="NO MONEY OR DEVICE LOCK IN V1" />
           <PenaltyRow label="EXP MULTIPLIER" detail="0.5x / UNTIL NEXT CYCLE" />
         </Panel>
 
@@ -1152,11 +1470,13 @@ function Field({
   value,
   onChangeText,
   placeholder,
+  secureTextEntry = false,
 }: {
   label: string;
   value: string;
   onChangeText: (value: string) => void;
   placeholder: string;
+  secureTextEntry?: boolean;
 }) {
   return (
     <View style={styles.field}>
@@ -1166,6 +1486,8 @@ function Field({
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor="#64748B"
+        secureTextEntry={secureTextEntry}
+        autoCapitalize="none"
         style={styles.input}
       />
     </View>
@@ -2754,6 +3076,121 @@ const styles = StyleSheet.create({
     fontFamily: fonts.monoBold,
     fontSize: 11,
     fontWeight: '900',
+  },
+  statusMetricGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 12,
+  },
+  statusMetricTile: {
+    width: '48%',
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.22)',
+    backgroundColor: 'rgba(2, 6, 23, 0.42)',
+    padding: 10,
+  },
+  authMessage: {
+    color: '#FDE68A',
+    fontFamily: fonts.monoRegular,
+    fontSize: 10,
+    fontWeight: '800',
+    lineHeight: 16,
+    marginBottom: 12,
+    marginTop: 2,
+  },
+  authSwitchButton: {
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(107, 219, 255, 0.14)',
+    marginTop: 14,
+    paddingTop: 14,
+  },
+  authSwitchText: {
+    color: '#7DD3FC',
+    fontFamily: fonts.monoBold,
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  systemNoticeBar: {
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(107, 219, 255, 0.18)',
+    backgroundColor: 'rgba(14, 165, 233, 0.08)',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  systemNoticeText: {
+    color: '#BAE6FD',
+    fontFamily: fonts.monoBold,
+    fontSize: 9,
+    fontWeight: '900',
+    lineHeight: 13,
+  },
+  accountActionRow: {
+    flexDirection: 'row',
+    gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(107, 219, 255, 0.1)',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  accountActionButton: {
+    flex: 1,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.22)',
+    paddingVertical: 8,
+  },
+  accountActionText: {
+    color: 'rgba(219, 243, 255, 0.62)',
+    fontFamily: fonts.monoBold,
+    fontSize: 9,
+    fontWeight: '900',
+  },
+  allocationControlRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(107, 219, 255, 0.12)',
+    paddingVertical: 9,
+  },
+  pointButton: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#6BDBFF',
+    backgroundColor: 'rgba(107, 219, 255, 0.08)',
+  },
+  pointButtonText: {
+    color: '#C8F2FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  allocationValue: {
+    minWidth: 20,
+    textAlign: 'center',
+    color: '#FFD24D',
+    fontFamily: fonts.displayBold,
+    fontSize: 16,
+    fontWeight: '900',
+  },
+  skillSelectRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.18)',
+    backgroundColor: 'rgba(2, 6, 23, 0.38)',
+    marginTop: 8,
+    padding: 10,
+  },
+  skillSelectRowActive: {
+    borderColor: '#FFD24D',
+    backgroundColor: 'rgba(255, 210, 77, 0.1)',
   },
   floatNotice: {
     position: 'absolute',

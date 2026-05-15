@@ -33,8 +33,16 @@ yarn-error.*
 # local env files
 .env*.local
 
+# local AI tooling
+.agents/
+skills-lock.json
+
+# Supabase local CLI cache
+supabase/.temp/
+
 # typescript
 *.tsbuildinfo
+.tmp-test/
 
 # generated native folders
 /ios

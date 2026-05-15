@@ -1,0 +1,150 @@
+import { AllocationInput, GeneratedQuestInput, Profile, SkillKey, defaultStats, skillCatalog } from './system';
+import { requireSupabase } from './supabase';
+
+type EdgeFunctionResult<T> = {
+  data: T | null;
+  error: string | null;
+};
+
+export type GeneratedQuestResponse = {
+  quests: GeneratedQuestInput[];
+  system_log: string;
+  ai_provider?: string;
+  ai_model?: string;
+};
+
+async function getFunctionErrorMessage(error: unknown) {
+  const maybeContext = error as { message?: string; context?: Response };
+
+  if (maybeContext.context instanceof Response) {
+    try {
+      const payload = await maybeContext.context.clone().json();
+      if (typeof payload?.error === 'string') {
+        return payload.error;
+      }
+    } catch {
+      try {
+        const text = await maybeContext.context.clone().text();
+        if (text) return text;
+      } catch {
+        // Fall back to the SDK message below.
+      }
+    }
+  }
+
+  return maybeContext.message ?? 'Edge Function request failed.';
+}
+
+async function invokeFunction<T>(name: string, body?: unknown): Promise<EdgeFunctionResult<T>> {
+  const client = requireSupabase();
+  const { data, error } = await client.functions.invoke<T>(name, {
+    body: body as Record<string, unknown> | undefined,
+  });
+
+  if (error) {
+    return { data: null, error: await getFunctionErrorMessage(error) };
+  }
+
+  return { data: data ?? null, error: null };
+}
+
+export async function signInWithEmail(email: string, password: string) {
+  const client = requireSupabase();
+  return client.auth.signInWithPassword({ email, password });
+}
+
+export async function signUpWithEmail(email: string, password: string) {
+  const client = requireSupabase();
+  return client.auth.signUp({ email, password });
+}
+
+export async function signOut() {
+  const client = requireSupabase();
+  return client.auth.signOut();
+}
+
+export async function saveProfile(profile: Profile) {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError || !userData.user) {
+    return { error: userError?.message ?? 'Not signed in.' };
+  }
+
+  const { error } = await client.from('profiles').upsert({
+    user_id: userData.user.id,
+    display_name: profile.name,
+    focus: profile.focus,
+    goals: profile.goals,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  const { error: statsError } = await client.from('user_stats').upsert(
+    defaultStats.map((stat) => ({
+      user_id: userData.user.id,
+      stat_key: stat.key,
+      value: stat.value,
+    })),
+    { onConflict: 'user_id,stat_key', ignoreDuplicates: true },
+  );
+
+  if (statsError) {
+    return { error: statsError.message };
+  }
+
+  const { error: skillsError } = await client.from('user_skills').upsert(
+    skillCatalog.map((skill) => ({
+      user_id: userData.user.id,
+      skill_key: skill.key,
+      level: skill.level,
+      unlocked: skill.unlocked,
+      cooldown_until: skill.cooldownUntil,
+    })),
+    { onConflict: 'user_id,skill_key', ignoreDuplicates: true },
+  );
+
+  return { error: skillsError?.message ?? null };
+}
+
+export function generateDailyQuests() {
+  return invokeFunction<GeneratedQuestResponse>('generate-daily-quests');
+}
+
+export function reviewProof(input: {
+  quest_id: string;
+  note: string;
+  photo_path?: string;
+  timer_seconds?: number;
+}) {
+  return invokeFunction('review-proof', input);
+}
+
+export function systemChat(message: string) {
+  return invokeFunction('system-chat', { message });
+}
+
+export function completeRemoteQuest(questId: string) {
+  return invokeFunction('complete-quest', { quest_id: questId });
+}
+
+export function allocateRemoteLevelUp(allocation: AllocationInput) {
+  return invokeFunction('allocate-level-up', {
+    stats: allocation.stats,
+    skill_key: allocation.skillKey,
+  });
+}
+
+export function useRemoteSkill(skillKey: SkillKey, questId?: string) {
+  return invokeFunction('use-skill', {
+    skill_key: skillKey,
+    quest_id: questId,
+  });
+}
+
+export function runRemoteDailyReset() {
+  return invokeFunction('run-daily-reset');
+}
