@@ -1,0 +1,98 @@
+import {
+  allocateRemoteLevelUp,
+  completeRemoteQuest,
+  generateDailyQuests,
+  reviewProof,
+  runRemoteDailyReset,
+  systemChat,
+  useRemoteSkill,
+  GeneratedQuestResponse,
+} from './backend';
+import { isSupabaseConfigured } from './supabase';
+import { AllocationInput, SkillKey } from './system';
+
+export async function syncCompleteQuest(questId: string): Promise<void> {
+  if (!isSupabaseConfigured) return;
+  try {
+    await completeRemoteQuest(questId);
+  } catch (err) {
+    console.warn('[sync] syncCompleteQuest failed:', err);
+  }
+}
+
+export async function syncAllocateLevelUp(allocation: AllocationInput): Promise<void> {
+  if (!isSupabaseConfigured) return;
+  try {
+    await allocateRemoteLevelUp(allocation);
+  } catch (err) {
+    console.warn('[sync] syncAllocateLevelUp failed:', err);
+  }
+}
+
+export async function syncUseSkill(skillKey: SkillKey, questId?: string): Promise<void> {
+  if (!isSupabaseConfigured) return;
+  try {
+    await useRemoteSkill(skillKey, questId);
+  } catch (err) {
+    console.warn('[sync] syncUseSkill failed:', err);
+  }
+}
+
+export async function syncDailyReset(): Promise<void> {
+  if (!isSupabaseConfigured) return;
+  try {
+    await runRemoteDailyReset();
+  } catch (err) {
+    console.warn('[sync] syncDailyReset failed:', err);
+  }
+}
+
+export async function syncReviewProof(input: {
+  quest_id: string;
+  note: string;
+  photo_path?: string;
+  timer_seconds?: number;
+}): Promise<{ decision: string; reasoning: string; system_log: string } | null> {
+  if (!isSupabaseConfigured) return null;
+  try {
+    const { data, error } = await reviewProof(input);
+    if (error || !data) {
+      console.warn('[sync] syncReviewProof failed:', error);
+      return null;
+    }
+    return data as { decision: string; reasoning: string; system_log: string };
+  } catch (err) {
+    console.warn('[sync] syncReviewProof failed:', err);
+    return null;
+  }
+}
+
+export async function syncRegenerateQuests(): Promise<GeneratedQuestResponse | null> {
+  if (!isSupabaseConfigured) return null;
+  try {
+    const { data, error } = await generateDailyQuests();
+    if (error || !data) {
+      console.warn('[sync] syncRegenerateQuests failed:', error);
+      return null;
+    }
+    return data;
+  } catch (err) {
+    console.warn('[sync] syncRegenerateQuests failed:', err);
+    return null;
+  }
+}
+
+export async function syncSystemChat(message: string): Promise<{ message: string } | null> {
+  if (!isSupabaseConfigured) return null;
+  try {
+    const { data, error } = await systemChat(message);
+    if (error || !data) {
+      console.warn('[sync] syncSystemChat failed:', error);
+      return null;
+    }
+    return data as { message: string };
+  } catch (err) {
+    console.warn('[sync] syncSystemChat failed:', err);
+    return null;
+  }
+}

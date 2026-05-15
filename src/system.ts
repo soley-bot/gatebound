@@ -8,7 +8,7 @@ export type ProofDecision = 'accepted' | 'rejected' | 'needs_more_evidence' | 'n
 
 export type LogType = 'SYS' | 'ACK' | 'ERR' | 'AI' | 'RANK' | 'USER';
 
-export type TabKey = 'Status' | 'Quests' | 'Skills' | 'Log';
+export type TabKey = 'Status' | 'Quests' | 'Skills' | 'Log' | 'Chat' | 'Settings';
 
 export type SkillKey = 'REROLL' | 'SHIELD' | 'OVERDRIVE' | 'TIME_EXTEND' | 'BREAKDOWN';
 
@@ -98,6 +98,14 @@ export type AllocationInput = {
   skillKey?: SkillKey;
 };
 
+export type PenaltyDetails = {
+  questCount: number;
+  xpLost: number;
+  statLosses: Array<{ key: StatKey; amount: number }>;
+  reason: 'daily_reset' | 'quest_failed';
+  at: number;
+};
+
 export type AiMemory = {
   bestCompletionHour: number | null;
   repeatedFailures: string[];
@@ -146,6 +154,9 @@ export type GameState = {
   respecCredits: number;
   aiMemory: AiMemory;
   lastResetAt: number | null;
+  lastQuestGenAt: number | null;
+  bootShown: boolean;
+  lastPenalty: PenaltyDetails | null;
 };
 
 const rankMilestones = [
@@ -298,7 +309,7 @@ export function createEmptyState(): GameState {
     xp: 0,
     hp: 100,
     maxHp: 100,
-    mp: 72,
+    mp: 100,
     maxMp: 100,
     activeTab: 'Status',
     scanComplete: false,
@@ -316,6 +327,9 @@ export function createEmptyState(): GameState {
     respecCredits: 0,
     aiMemory: createDefaultMemory(stats),
     lastResetAt: null,
+    lastQuestGenAt: null,
+    bootShown: false,
+    lastPenalty: null,
   };
 }
 
@@ -361,6 +375,7 @@ export function initializeProfileWithQuests(profile: Profile, generatedQuests: G
     quests,
     scanComplete: true,
     questCycle: 1,
+    lastQuestGenAt: Date.now(),
     logs: [
       createLog('AI', `AI QUEST CYCLE GENERATED. ${quests.length} objective(s) received from The System.`),
       createLog('SYS', 'PROFILE SCAN COMPLETE. Remote parameters recorded.'),
@@ -381,6 +396,7 @@ export function regenerateQuests(state: GameState): GameState {
     activeTab: 'Quests',
     questCycle: nextCycle,
     quests,
+    lastQuestGenAt: Date.now(),
     logs: [
       createLog('SYS', `QUEST CYCLE ${nextCycle} GENERATED. Previous pending data archived locally.`),
       ...state.logs,
@@ -485,6 +501,13 @@ export function failQuest(state: GameState, questId: string): GameState {
     proofStreak: 0,
     bossStreak: quest.difficulty === 'boss' ? 0 : state.bossStreak,
     failedQuestCount: state.failedQuestCount + 1,
+    lastPenalty: {
+      questCount: 1,
+      xpLost: xpLoss,
+      statLosses: [{ key: quest.statKey, amount: statLoss }],
+      reason: 'quest_failed',
+      at: Date.now(),
+    },
     logs: [
       createLog('ERR', `${quest.title} failed. -${xpLoss} XP. ${quest.statKey} -${statLoss}.`),
       createLog('AI', 'FAILURE RECORDED. Penalty applied. The System does not accept intention as evidence.'),
@@ -500,6 +523,7 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
     return {
       ...state,
       lastResetAt: timestamp,
+      lastPenalty: null,
       logs: [createLog('SYS', 'DAILY RESET COMPLETE. No unfinished objectives detected.'), ...state.logs],
     };
   }
@@ -511,6 +535,20 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
   }, state.stats);
   const shieldedCount = Math.min(state.activeEffects.shieldCharges, pendingQuests.length);
   const appliedPenaltyXp = shieldedCount > 0 ? Math.max(0, penaltyXp - pendingQuests.slice(0, shieldedCount).reduce((sum, quest) => sum + calculateQuestPenalty(state, quest), 0)) : penaltyXp;
+  const statLossMap = pendingQuests.reduce<Record<StatKey, number>>((acc, quest) => {
+    const shielded = state.activeEffects.shieldCharges > 0;
+    if (shielded) return acc;
+    const amount = calculateStatLoss(state, quest);
+    acc[quest.statKey] = (acc[quest.statKey] ?? 0) + amount;
+    return acc;
+  }, {} as Record<StatKey, number>);
+  const lastPenalty: PenaltyDetails = {
+    questCount: pendingQuests.length,
+    xpLost: appliedPenaltyXp,
+    statLosses: (Object.entries(statLossMap) as Array<[StatKey, number]>).map(([key, amount]) => ({ key, amount })),
+    reason: 'daily_reset',
+    at: timestamp,
+  };
 
   return recalculateDerivedState({
     ...state,
@@ -530,6 +568,7 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
     proofStreak: 0,
     failedQuestCount: state.failedQuestCount + pendingQuests.length,
     lastResetAt: timestamp,
+    lastPenalty,
     logs: [
       createLog('ERR', `DAILY RESET CONSEQUENCE: ${pendingQuests.length} unfinished quest(s) failed. -${appliedPenaltyXp} XP.`),
       createLog('AI', 'NO PAUSE MODE EXISTS. The cycle closed at 04:00. Consequences have been applied.'),
@@ -672,7 +711,10 @@ export function updateActiveTab(state: GameState, activeTab: TabKey): GameState 
 
 export function normalizeSavedState(state: Partial<GameState>): GameState {
   const empty = createEmptyState();
-  const activeTab = state.activeTab as TabKey | 'Settings' | undefined;
+  const validTabs: TabKey[] = ['Status', 'Quests', 'Skills', 'Log', 'Chat', 'Settings'];
+  const activeTab = state.activeTab && validTabs.includes(state.activeTab as TabKey)
+    ? (state.activeTab as TabKey)
+    : 'Status';
   const merged = {
     ...empty,
     ...state,
@@ -683,7 +725,7 @@ export function normalizeSavedState(state: Partial<GameState>): GameState {
       ...empty.activeEffects,
       ...state.activeEffects,
     },
-    activeTab: activeTab === 'Settings' || !activeTab ? 'Status' : activeTab,
+    activeTab,
     pendingAllocation: state.pendingAllocation ?? null,
     aiMemory: {
       ...empty.aiMemory,

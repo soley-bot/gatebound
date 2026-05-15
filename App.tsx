@@ -28,9 +28,29 @@ import {
   View,
 } from 'react-native';
 
-import { generateDailyQuests, saveProfile, signInWithEmail, signOut, signUpWithEmail } from './src/backend';
+import {
+  generateDailyQuests,
+  requestPasswordReset,
+  saveProfile,
+  signInWithEmail,
+  signOut,
+  signUpWithEmail,
+  updateProfile,
+} from './src/backend';
 import { clearSavedState, loadSavedState, saveState } from './src/storage';
 import { isSupabaseConfigured, supabase } from './src/supabase';
+import {
+  syncAllocateLevelUp,
+  syncCompleteQuest,
+  syncDailyReset,
+  syncRegenerateQuests,
+  syncUseSkill,
+} from './src/sync';
+import { useCountdown } from './src/hooks/useCountdown';
+import { useDailyResetCheck } from './src/hooks/useDailyResetCheck';
+import ProofForm from './src/components/ProofForm';
+import SystemChat from './src/components/SystemChat';
+import SettingsScreen from './src/screens/SettingsScreen';
 import {
   AllocationInput,
   GameState,
@@ -40,30 +60,42 @@ import {
   StatKey,
   TabKey,
   allocateLevelUp,
+  calculateCycleDeadline,
   completeQuest,
   createEmptyState,
   initializeProfile,
   initializeProfileWithQuests,
   normalizeSavedState,
+  regenerateQuests,
   runDailyReset,
   updateActiveTab,
   useSkill,
 } from './src/system';
 
-const tabs: TabKey[] = ['Status', 'Quests', 'Skills', 'Log'];
+type PenaltyDetails = {
+  questCount: number;
+  xpLost: number;
+  statLosses: Array<{ key: StatKey; amount: number }>;
+};
+
+const tabs: TabKey[] = ['Status', 'Quests', 'Skills', 'Chat', 'Log', 'Settings'];
 
 const routeTitles: Record<TabKey, string> = {
   Status: 'STATUS / WINDOW',
   Quests: 'QUEST / LOG',
   Skills: 'ABILITIES / INDEX',
+  Chat: 'SYSTEM / DIALOG',
   Log: 'MESSAGE / ARCHIVE',
+  Settings: 'USER / CONFIG',
 };
 
 const navGlyphs: Record<TabKey, string> = {
   Status: '◆',
   Quests: '□',
   Skills: '✦',
+  Chat: '◈',
   Log: '◷',
+  Settings: '⚙',
 };
 
 const fonts = {
@@ -212,6 +244,65 @@ export default function App() {
     setGame(createEmptyState());
   }
 
+  async function handleUpdateProfile(profile: Profile) {
+    setGame((state) => state.profile ? { ...state, profile } : state);
+    if (isSupabaseConfigured && session) {
+      const result = await updateProfile(profile);
+      return { error: result.error };
+    }
+    return { error: null };
+  }
+
+  async function handleRequestPasswordReset() {
+    if (!isSupabaseConfigured || !session?.user?.email) return;
+    await requestPasswordReset(session.user.email);
+  }
+
+  async function handleRegenerateQuests() {
+    if (!game.profile) return;
+    setIsGenerating(true);
+    setSystemNotice(null);
+    try {
+      if (isSupabaseConfigured && session) {
+        const result = await syncRegenerateQuests();
+        if (result && result.quests && result.quests.length > 0) {
+          setGame((state) => {
+            const next = regenerateQuests(state);
+            const dueAt = calculateCycleDeadline();
+            return {
+              ...next,
+              quests: result.quests.map((quest, index): Quest => ({
+                id: `ai-cycle-${next.questCycle}-quest-${index + 1}`,
+                title: quest.title,
+                description: quest.description,
+                statKey: quest.stat_key,
+                xpReward: quest.xp_reward,
+                stake: quest.stake,
+                verify: quest.verification_requirements.join(' / '),
+                penalty: 'In-app XP loss, stat decay, and streak interruption.',
+                reasoning: quest.ai_reasoning,
+                status: 'pending',
+                difficulty: quest.difficulty,
+                dueAt,
+                proofDecision: 'not_submitted',
+              })),
+              lastQuestGenAt: Date.now(),
+            };
+          });
+          setSystemNotice(`AI QUEST CYCLE REFRESHED / ${result.ai_provider ?? 'provider'}:${result.ai_model ?? 'model'}`);
+          return;
+        }
+      }
+      setGame((state) => regenerateQuests(state));
+      setSystemNotice('LOCAL QUEST CYCLE REFRESHED.');
+    } catch (error) {
+      setGame((state) => regenerateQuests(state));
+      setSystemNotice(error instanceof Error ? `REMOTE REFRESH FAILED / ${error.message}` : 'REMOTE REFRESH FAILED / local fallback.');
+    } finally {
+      setIsGenerating(false);
+    }
+  }
+
   return (
     <LinearGradient colors={['#020617', '#0F1E4D', '#07111F']} style={styles.appShell}>
       <SystemBackground />
@@ -232,13 +323,31 @@ export default function App() {
             <MainApp
               game={game}
               notice={systemNotice}
+              email={session?.user?.email ?? null}
+              isGenerating={isGenerating}
               onSetTab={(tab) => setGame((state) => updateActiveTab(state, tab))}
-              onCompleteQuest={(questId) => setGame((state) => completeQuest(state, questId))}
-              onAllocateLevelUp={(allocation) => setGame((state) => allocateLevelUp(state, allocation))}
-              onUseSkill={(skillKey) => setGame((state) => useSkill(state, skillKey))}
-              onDailyReset={() => setGame((state) => runDailyReset(state))}
+              onCompleteQuest={(questId) => {
+                setGame((state) => completeQuest(state, questId));
+                void syncCompleteQuest(questId);
+              }}
+              onAllocateLevelUp={(allocation) => {
+                setGame((state) => allocateLevelUp(state, allocation));
+                void syncAllocateLevelUp(allocation);
+              }}
+              onUseSkill={(skillKey, questId) => {
+                setGame((state) => useSkill(state, skillKey, questId));
+                void syncUseSkill(skillKey, questId);
+              }}
+              onDailyReset={() => {
+                setGame((state) => runDailyReset(state));
+                void syncDailyReset();
+              }}
+              onRegenerateQuests={handleRegenerateQuests}
               onReset={resetPrototype}
               onSignOut={handleSignOut}
+              onUpdateProfile={handleUpdateProfile}
+              onRequestPasswordReset={handleRequestPasswordReset}
+              onMarkBootShown={() => setGame((state) => ({ ...state, bootShown: true }))}
             />
           )}
         </View>
@@ -575,29 +684,48 @@ function QuickScanScreen({
 function MainApp({
   game,
   notice,
+  email,
+  isGenerating,
   onSetTab,
   onCompleteQuest,
   onAllocateLevelUp,
   onUseSkill,
   onDailyReset,
+  onRegenerateQuests,
   onReset,
   onSignOut,
+  onUpdateProfile,
+  onRequestPasswordReset,
+  onMarkBootShown,
 }: {
   game: GameState;
   notice: string | null;
+  email: string | null;
+  isGenerating: boolean;
   onSetTab: (tab: TabKey) => void;
   onCompleteQuest: (questId: string) => void;
   onAllocateLevelUp: (allocation: AllocationInput) => void;
-  onUseSkill: (skillKey: SkillKey) => void;
+  onUseSkill: (skillKey: SkillKey, questId?: string) => void;
   onDailyReset: () => void;
+  onRegenerateQuests: () => void;
   onReset: () => void;
   onSignOut: () => void;
+  onUpdateProfile: (profile: Profile) => Promise<{ error: string | null }>;
+  onRequestPasswordReset: () => Promise<void>;
+  onMarkBootShown: () => void;
 }) {
   const [openQuest, setOpenQuest] = useState<Quest | null>(null);
   const [levelUp, setLevelUp] = useState(false);
   const [penalty, setPenalty] = useState(false);
-  const [booting, setBooting] = useState(true);
+  const [booting, setBooting] = useState(!game.bootShown);
   const [floatingText, setFloatingText] = useState<string | null>(null);
+
+  useDailyResetCheck(game.lastResetAt, game.dailyResetHour, () => {
+    if (game.quests.some((quest) => quest.status === 'pending')) {
+      onDailyReset();
+      setPenalty(true);
+    }
+  });
 
   function completeFromModal(quest: Quest) {
     onCompleteQuest(quest.id);
@@ -635,15 +763,17 @@ function MainApp({
         {game.activeTab === 'Quests' ? (
           <QuestsScreen
             game={game}
+            isGenerating={isGenerating}
             onOpenQuest={setOpenQuest}
+            onRegenerateQuests={onRegenerateQuests}
           />
         ) : null}
         {game.activeTab === 'Skills' ? (
           <SkillsScreen
             game={game}
-            onUseSkill={(skillKey) => {
+            onUseSkill={(skillKey, questId) => {
               try {
-                onUseSkill(skillKey);
+                onUseSkill(skillKey, questId);
                 setFloatingText('SKILL ACTIVE');
               } catch (error) {
                 setFloatingText(error instanceof Error ? error.message : 'SKILL DENIED');
@@ -652,6 +782,7 @@ function MainApp({
             }}
           />
         ) : null}
+        {game.activeTab === 'Chat' ? <SystemChat /> : null}
         {game.activeTab === 'Log' ? (
           <LogScreen
             game={game}
@@ -661,15 +792,17 @@ function MainApp({
             }}
           />
         ) : null}
-      </View>
-
-      <View style={styles.accountActionRow}>
-        <Pressable style={styles.accountActionButton} onPress={onSignOut}>
-          <Text style={styles.accountActionText}>Sign out</Text>
-        </Pressable>
-        <Pressable style={styles.accountActionButton} onPress={onReset}>
-          <Text style={styles.accountActionText}>Reset local cache</Text>
-        </Pressable>
+        {game.activeTab === 'Settings' ? (
+          <SettingsScreen
+            profile={game.profile}
+            email={email}
+            isSupabaseConfigured={isSupabaseConfigured}
+            onUpdateProfile={onUpdateProfile}
+            onSignOut={onSignOut}
+            onResetLocal={onReset}
+            onRequestPasswordReset={onRequestPasswordReset}
+          />
+        ) : null}
       </View>
 
       <View style={styles.bottomTabs}>
@@ -706,8 +839,8 @@ function MainApp({
           }}
         />
       ) : null}
-      {penalty ? <PenaltyModal onClose={() => setPenalty(false)} /> : null}
-      {booting ? <BootSequence onDone={() => setBooting(false)} /> : null}
+      {penalty ? <PenaltyModal details={game.lastPenalty} onClose={() => setPenalty(false)} /> : null}
+      {booting ? <BootSequence onDone={() => { setBooting(false); onMarkBootShown(); }} /> : null}
     </View>
   );
 }
@@ -796,12 +929,23 @@ function StatusScreen({ game }: { game: GameState }) {
 
 function QuestsScreen({
   game,
+  isGenerating,
   onOpenQuest,
+  onRegenerateQuests,
 }: {
   game: GameState;
+  isGenerating: boolean;
   onOpenQuest: (quest: Quest) => void;
+  onRegenerateQuests: () => void;
 }) {
   const pendingCount = game.quests.filter((quest) => quest.status === 'pending').length;
+  const totalCount = Math.max(game.quests.length, 1);
+  const earliestDue = game.quests
+    .filter((quest) => quest.status === 'pending')
+    .reduce<number | null>((min, quest) => (min === null ? quest.dueAt : Math.min(min, quest.dueAt)), null);
+  const deadline = earliestDue ?? calculateCycleDeadline(Date.now(), game.dailyResetHour);
+  const countdown = useCountdown(deadline);
+  const allComplete = pendingCount === 0 && game.quests.length > 0;
 
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
@@ -809,18 +953,18 @@ function QuestsScreen({
         <View style={styles.questHeader}>
           <View>
             <BracketLabel>DAILY · QUEST · LOG</BracketLabel>
-            <Text style={styles.questCycleTitle}>CYCLE RESET IN</Text>
+            <Text style={styles.questCycleTitle}>{countdown.expired ? 'CYCLE EXPIRED' : 'CYCLE RESET IN'}</Text>
           </View>
           <View style={styles.timerBlock}>
-            <Text style={styles.timerText}>06:14:32</Text>
-            <Text style={styles.timerWarn}>FAILURE WINDOW</Text>
+            <Text style={styles.timerText}>{countdown.formatted}</Text>
+            <Text style={styles.timerWarn}>{countdown.expired ? 'PENALTY PENDING' : 'FAILURE WINDOW'}</Text>
           </View>
         </View>
         <StripeDivider />
         <View style={styles.questProgressRow}>
           <Text style={styles.questProgressLabel}>COMPLETED</Text>
           <View style={styles.questProgressTrack}>
-            <View style={[styles.questProgressFill, { width: `${((game.quests.length - pendingCount) / game.quests.length) * 100}%` }]} />
+            <View style={[styles.questProgressFill, { width: `${((game.quests.length - pendingCount) / totalCount) * 100}%` }]} />
           </View>
           <Text style={styles.questProgressCount}>{game.quests.length - pendingCount}/{game.quests.length}</Text>
         </View>
@@ -829,29 +973,39 @@ function QuestsScreen({
       <Panel>
         <View style={styles.objectivesPanelInner}>
           <BracketLabel>ACTIVE · OBJECTIVES</BracketLabel>
-          <View style={styles.questList}>
-            {game.quests.map((quest) => (
-              <QuestRow
-                key={quest.id}
-                quest={quest}
-                onOpen={() => onOpenQuest(quest)}
-              />
-            ))}
-          </View>
+          {game.quests.length === 0 ? (
+            <Text style={styles.bodyText}>No quests issued. Regenerate the cycle to receive new objectives.</Text>
+          ) : (
+            <View style={styles.questList}>
+              {game.quests.map((quest) => (
+                <QuestRow
+                  key={quest.id}
+                  quest={quest}
+                  onOpen={() => onOpenQuest(quest)}
+                />
+              ))}
+            </View>
+          )}
         </View>
       </Panel>
 
-      <Panel>
-        <View style={styles.hiddenObjectiveRow}>
-          <View style={styles.hiddenBox}>
-            <Text style={styles.hiddenQuestion}>?</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.hiddenTitle}>HIDDEN OBJECTIVE DETECTED</Text>
-            <Text style={styles.hiddenCopy}>REQUIREMENTS UNKNOWN / OBSERVATION ONGOING</Text>
-          </View>
-        </View>
-      </Panel>
+      {allComplete || game.quests.length === 0 || countdown.expired ? (
+        <Panel>
+          <BracketLabel>CYCLE · CONTROL</BracketLabel>
+          <Text style={styles.bodyText}>
+            {allComplete
+              ? 'All objectives cleared. Pull a new cycle to keep pressure compounding.'
+              : countdown.expired
+              ? 'Cycle window closed. Pull a fresh cycle and continue.'
+              : 'No active objectives detected.'}
+          </Text>
+          <SystemButton
+            label={isGenerating ? 'Generating AI quests...' : 'Pull new quest cycle'}
+            onPress={onRegenerateQuests}
+            disabled={isGenerating}
+          />
+        </Panel>
+      ) : null}
     </ScrollView>
   );
 }
@@ -902,46 +1056,50 @@ function QuestRow({
   );
 }
 
-const passiveSkills = [
-  { name: 'IRON WILL', icon: '✦', level: 4, desc: 'Reduces discipline decay during long quests by 15%.' },
-  { name: 'STEADY HEART', icon: '◆', level: 3, desc: 'Physical quests grant 10% extra EXP.' },
-  { name: 'CLEAR MIND', icon: '✧', level: 2, desc: 'Focus blocks count 1.2x toward deep work.' },
-  { name: 'NIGHT HUNTER', icon: '◇', level: 1, desc: 'LOCKED / REACH HUNTER RANK D.', locked: true },
-];
-
-const activeSkills = [
-  { name: 'OVERDRIVE', icon: '⚡', cost: 20, cd: '24h', desc: 'Double EXP on the next completed quest.' },
-  { name: 'TIME EXTEND', icon: '⌛', cost: 40, cd: '48h', desc: 'Add 2 hours to cycle reset timer.' },
-  { name: 'REROLL', icon: '↻', cost: 15, cd: '12h', desc: 'Regenerate one daily objective.' },
-];
-
 function SkillsScreen({
   game,
   onUseSkill,
 }: {
   game: GameState;
-  onUseSkill: (skillKey: SkillKey) => void;
+  onUseSkill: (skillKey: SkillKey, questId?: string) => void;
 }) {
   const activeSkills = game.skills.filter((skill) => skill.type === 'active');
+  const equippedTitle = game.titles.find((title) => title.unlocked);
+  const pendingQuests = game.quests.filter((quest) => quest.status === 'pending');
+  const [targetingSkill, setTargetingSkill] = useState<SkillKey | null>(null);
+  const now = Date.now();
+
+  function handleSkillPress(skillKey: SkillKey) {
+    if (skillKey === 'REROLL' || skillKey === 'BREAKDOWN') {
+      if (pendingQuests.length === 0) return;
+      if (pendingQuests.length === 1) {
+        onUseSkill(skillKey, pendingQuests[0].id);
+        return;
+      }
+      setTargetingSkill(skillKey);
+      return;
+    }
+    onUseSkill(skillKey);
+  }
 
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
       <Panel>
         <View style={styles.skillPanelHeader}>
-          <BracketLabel>PASSIVE · ABILITIES</BracketLabel>
+          <BracketLabel>TITLES · UNLOCKED</BracketLabel>
         </View>
         <View style={styles.skillPanelBody}>
           <View style={styles.skillGrid}>
-            {passiveSkills.map((skill) => (
-              <View key={skill.name} style={[styles.skillCard, skill.locked && styles.skillCardLocked]}>
+            {game.titles.map((title) => (
+              <View key={title.key} style={[styles.skillCard, !title.unlocked && styles.skillCardLocked]}>
                 <View style={styles.skillIconRow}>
-                  <View style={[styles.skillIconDiamond, skill.locked && styles.skillIconDiamondLocked]}>
-                    <Text style={[styles.skillIconText, skill.locked && styles.skillIconTextLocked]}>{skill.icon}</Text>
+                  <View style={[styles.skillIconDiamond, !title.unlocked && styles.skillIconDiamondLocked]}>
+                    <Text style={[styles.skillIconText, !title.unlocked && styles.skillIconTextLocked]}>◆</Text>
                   </View>
-                  <Text style={styles.skillLevel}>LV.{skill.level}</Text>
+                  <Text style={styles.skillLevel}>{title.unlocked ? 'OWNED' : 'LOCKED'}</Text>
                 </View>
-                <Text style={styles.skillName}>{skill.name}</Text>
-                <Text style={styles.skillDesc}>{skill.desc}</Text>
+                <Text style={styles.skillName}>{title.name}</Text>
+                <Text style={styles.skillDesc}>{title.unlocked ? title.effect : title.desc}</Text>
               </View>
             ))}
           </View>
@@ -954,43 +1112,81 @@ function SkillsScreen({
         </View>
         <View style={styles.skillPanelBody}>
           <View style={styles.activeSkillList}>
-            {activeSkills.map((skill) => (
-              <Pressable
-                key={skill.key}
-                onPress={() => onUseSkill(skill.key)}
-                disabled={!skill.unlocked}
-                style={[styles.activeSkillRow, !skill.unlocked && styles.skillCardLocked]}
-              >
-                <View style={styles.activeSkillIcon}>
-                  <Text style={styles.activeSkillIconText}>{skill.icon}</Text>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.skillName}>{skill.name} / LV.{skill.level}</Text>
-                  <Text style={styles.skillDesc}>
-                    {skill.unlocked ? skill.desc : `LOCKED / ${skill.unlockRequirement}`}
-                  </Text>
-                </View>
-                <View style={styles.skillCostBlock}>
-                  <Text style={styles.skillCost}>{skill.mpCost} MP</Text>
-                  <Text style={styles.skillCd}>CD · {skill.cd}</Text>
-                </View>
-              </Pressable>
-            ))}
+            {activeSkills.map((skill) => {
+              const onCooldown = skill.cooldownUntil !== null && skill.cooldownUntil > now;
+              const disabled = !skill.unlocked || onCooldown || game.mp < skill.mpCost;
+              const cooldownRemaining = onCooldown && skill.cooldownUntil
+                ? Math.max(0, Math.ceil((skill.cooldownUntil - now) / 60000))
+                : 0;
+              return (
+                <Pressable
+                  key={skill.key}
+                  onPress={() => handleSkillPress(skill.key)}
+                  disabled={disabled}
+                  style={[styles.activeSkillRow, disabled && styles.skillCardLocked]}
+                >
+                  <View style={styles.activeSkillIcon}>
+                    <Text style={styles.activeSkillIconText}>{skill.icon}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.skillName}>{skill.name} / LV.{skill.level}</Text>
+                    <Text style={styles.skillDesc}>
+                      {!skill.unlocked
+                        ? `LOCKED / ${skill.unlockRequirement}`
+                        : onCooldown
+                        ? `COOLING DOWN / ${cooldownRemaining}m`
+                        : game.mp < skill.mpCost
+                        ? `INSUFFICIENT MP / NEED ${skill.mpCost}`
+                        : skill.desc}
+                    </Text>
+                  </View>
+                  <View style={styles.skillCostBlock}>
+                    <Text style={styles.skillCost}>{skill.mpCost} MP</Text>
+                    <Text style={styles.skillCd}>CD · {skill.cd}</Text>
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
         </View>
       </Panel>
 
-      <Panel>
-        <View style={styles.titlePanelBody}>
-          <BracketLabel>TITLES · EQUIPPED</BracketLabel>
-          <Text style={styles.equippedTitle}>“ THE PERSISTENT ”</Text>
-          <Text style={styles.equippedCopy}>
-            GRANTED: 7-DAY UNBROKEN STREAK{'\n'}
-            EFFECT: +5% EXP ON ALL OBJECTIVES{'\n'}
-            EFFECT: WILLPOWER STAT REGENERATION +1/HR
-          </Text>
-        </View>
-      </Panel>
+      {equippedTitle ? (
+        <Panel>
+          <View style={styles.titlePanelBody}>
+            <BracketLabel>TITLES · EQUIPPED</BracketLabel>
+            <Text style={styles.equippedTitle}>“ {equippedTitle.name} ”</Text>
+            <Text style={styles.equippedCopy}>
+              {equippedTitle.desc}{'\n'}
+              EFFECT: {equippedTitle.effect}
+            </Text>
+          </View>
+        </Panel>
+      ) : null}
+
+      {targetingSkill ? (
+        <Overlay onClose={() => setTargetingSkill(null)}>
+          <View style={styles.modalCard}>
+            <Panel>
+              <BracketLabel>SELECT · TARGET</BracketLabel>
+              <Text style={styles.bodyText}>Apply {targetingSkill} to which active quest?</Text>
+              {pendingQuests.map((quest) => (
+                <Pressable
+                  key={quest.id}
+                  style={styles.skillSelectRow}
+                  onPress={() => {
+                    onUseSkill(targetingSkill, quest.id);
+                    setTargetingSkill(null);
+                  }}
+                >
+                  <Text style={styles.skillName}>{quest.title}</Text>
+                  <Text style={styles.skillDesc}>{quest.statKey} / {quest.difficulty.toUpperCase()}</Text>
+                </Pressable>
+              ))}
+            </Panel>
+          </View>
+        </Overlay>
+      ) : null}
     </ScrollView>
   );
 }
@@ -1052,32 +1248,6 @@ function LogEntryRow({ entry }: { entry: GameState['logs'][number] }) {
   );
 }
 
-function SettingsScreen({ game, onReset }: { game: GameState; onReset: () => void }) {
-  return (
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
-      <Panel>
-        <SectionTitle title="Prototype Settings" />
-        <Text style={styles.bodyText}>Private beta data will sync to Supabase; this local build keeps a cached fallback on-device.</Text>
-        <TraitRow title="User" body={game.profile?.name ?? 'Unknown'} />
-        <TraitRow title="Focus" body={game.profile?.focus ?? 'Unscanned'} />
-      </Panel>
-
-      <Panel>
-        <SectionTitle title="Locked Native Modules" />
-        <TraitRow title="Real AI BYOK" body="Locked. Simulated responses are active in this Expo MVP." />
-        <TraitRow title="Health and screen-time verification" body="Locked. Requires native Android implementation." />
-        <TraitRow title="App locking and money stakes" body="Locked. High-risk phase after validation." />
-      </Panel>
-
-      <Panel>
-        <SectionTitle title="Reset" />
-        <Text style={styles.bodyText}>Clears scan data, stats, quests, and logs from local storage.</Text>
-        <DangerButton label="Reset prototype data" onPress={onReset} />
-      </Panel>
-    </ScrollView>
-  );
-}
-
 function QuestDetailModal({
   quest,
   onClose,
@@ -1087,32 +1257,7 @@ function QuestDetailModal({
   onClose: () => void;
   onVerify: () => void;
 }) {
-  const [stage, setStage] = useState<'idle' | 'verifying' | 'success'>('idle');
-  const [step, setStep] = useState(0);
-
-  useEffect(() => {
-    if (stage !== 'verifying') {
-      return;
-    }
-
-    if (step >= 5) {
-      const doneTimer = setTimeout(() => {
-        setStage('success');
-        setTimeout(onVerify, 760);
-      }, 320);
-
-      return () => clearTimeout(doneTimer);
-    }
-
-    const timer = setTimeout(() => setStep((current) => current + 1), 420);
-    return () => clearTimeout(timer);
-  }, [stage, step, onVerify]);
-
-  const verifyLines = [
-    quest.verify,
-    'SENSOR TRACE / SIMULATED',
-    'MANUAL PROOF / ACCEPTED FOR MVP',
-  ];
+  const [showProof, setShowProof] = useState(false);
 
   return (
     <Overlay onClose={onClose}>
@@ -1128,38 +1273,40 @@ function QuestDetailModal({
           <Text style={styles.modalTitle}>{quest.title}</Text>
           <Text style={styles.modalDesc}>{quest.description}</Text>
 
-          <View style={styles.verifyBlock}>
-            <Text style={styles.verifyHeading}>VERIFICATION</Text>
-            {verifyLines.map((line) => (
-              <Text key={line} style={styles.verifyLine}>◇ {line}</Text>
-            ))}
-          </View>
+          {quest.breakdown && quest.breakdown.length > 0 ? (
+            <View style={styles.verifyBlock}>
+              <Text style={styles.verifyHeading}>BREAKDOWN</Text>
+              {quest.breakdown.map((step, index) => (
+                <Text key={index} style={styles.verifyLine}>◇ {step}</Text>
+              ))}
+            </View>
+          ) : null}
 
           <View style={styles.rewardGrid}>
             <RewardCell label="EXP" value={`+${quest.xpReward}`} color="#FFD24D" />
             <RewardCell label="STAT" value={quest.statKey} color="#C8F2FF" />
+            <RewardCell label="STAKE" value={String(quest.stake)} color="#FF5C72" />
+            <RewardCell label="DIFFICULTY" value={quest.difficulty.toUpperCase()} color="#C4B5FD" />
           </View>
 
           <StripeDivider />
 
-          {stage === 'idle' ? (
-            <SystemButton label="✓ Verify completion" onPress={() => setStage('verifying')} />
-          ) : null}
-
-          {stage === 'verifying' ? (
-            <View style={styles.scanningBlock}>
-              <FlickerText style={styles.scanningText}>SCANNING SENSORS / ●●●</FlickerText>
-              <ResourceBar label={`STEP ${step}`} value={step} max={5} color="#6BDBFF" />
-            </View>
-          ) : null}
-
-          {stage === 'success' ? (
-            <PanelIn>
-
-              <Text style={styles.successText}>✓ OBJECTIVE COMPLETE</Text>
-
-            </PanelIn>
-          ) : null}
+          {showProof ? (
+            <ProofForm
+              questId={quest.id}
+              questTitle={quest.title}
+              verificationRequirements={quest.verify}
+              onSubmitted={(result) => {
+                setShowProof(false);
+                if (result.decision === 'accepted') {
+                  onVerify();
+                }
+              }}
+              onCancel={() => setShowProof(false)}
+            />
+          ) : (
+            <SystemButton label="✓ Submit proof" onPress={() => setShowProof(true)} />
+          )}
         </Panel>
       </View>
     </Overlay>
@@ -1264,20 +1411,30 @@ function LevelUpModal({
     </Overlay>
   );
 }
-function PenaltyModal({ onClose }: { onClose: () => void }) {
+function PenaltyModal({ details, onClose }: { details: GameState['lastPenalty']; onClose: () => void }) {
+  const statDetail = details && details.statLosses.length > 0
+    ? details.statLosses.map(({ key, amount }) => `${key} -${amount}`).join(' / ')
+    : 'NO STAT DECAY';
+  const xpDetail = details ? `-${details.xpLost} XP` : 'NO XP LOSS';
+  const subtitle = details
+    ? details.reason === 'quest_failed'
+      ? 'OBJECTIVE FAILURE RECORDED'
+      : `${details.questCount} UNFINISHED OBJECTIVE(S)`
+    : 'QUEST COMPLETION REQUIREMENT NOT MET';
+
   return (
     <Overlay onClose={() => undefined} dimColor="rgba(40, 0, 8, 0.88)">
       <ShakeView style={styles.levelModal}>
         <FlickerText style={styles.penaltyRule}>━━━━ WARNING ━━━━</FlickerText>
         <FlickerText style={styles.penaltyTitle}>PENALTY</FlickerText>
-        <Text style={styles.penaltySubtitle}>QUEST COMPLETION REQUIREMENT NOT MET</Text>
+        <Text style={styles.penaltySubtitle}>{subtitle}</Text>
 
         <Panel tone="failed">
           <TypedLine text="ENFORCEMENT INITIATED. CONSEQUENCES APPLIED:" style={styles.penaltyIntro} />
-          <PenaltyRow label="STAT DECAY" detail="STR -2 / VIT -2 / AGI -1" />
+          <PenaltyRow label="XP LOSS" detail={xpDetail} />
+          <PenaltyRow label="STAT DECAY" detail={statDetail} />
           <PenaltyRow label="STREAK INTERRUPT" detail="DAILY / PROOF STREAK RESET" />
           <PenaltyRow label="IN-APP ONLY" detail="NO MONEY OR DEVICE LOCK IN V1" />
-          <PenaltyRow label="EXP MULTIPLIER" detail="0.5x / UNTIL NEXT CYCLE" />
         </Panel>
 
         <Text style={styles.penaltyFinal}>DO NOT DISAPPOINT THE SYSTEM AGAIN.</Text>

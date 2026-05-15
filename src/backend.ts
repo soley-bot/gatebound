@@ -148,3 +148,56 @@ export function useRemoteSkill(skillKey: SkillKey, questId?: string) {
 export function runRemoteDailyReset() {
   return invokeFunction('run-daily-reset');
 }
+
+export async function requestPasswordReset(email: string) {
+  const client = requireSupabase();
+  return client.auth.resetPasswordForEmail(email);
+}
+
+export async function resendConfirmation(email: string) {
+  const client = requireSupabase();
+  return client.auth.resend({ type: 'signup', email });
+}
+
+export async function updateProfile(profile: Profile) {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError || !userData.user) {
+    return { error: userError?.message ?? 'Not signed in.' };
+  }
+
+  const { error } = await client.from('profiles').upsert({
+    user_id: userData.user.id,
+    display_name: profile.name,
+    focus: profile.focus,
+    goals: profile.goals,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+
+  return { error: error?.message ?? null };
+}
+
+export async function uploadProofPhoto(localUri: string, questId: string) {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError || !userData.user) {
+    return { path: null, error: userError?.message ?? 'Not signed in.' };
+  }
+
+  const ext = localUri.split('.').pop()?.split('?')[0] ?? 'jpg';
+  const path = `${userData.user.id}/${questId}-${Date.now()}.${ext}`;
+  const blob = await fetch(localUri).then((r) => r.blob());
+
+  const { error } = await client.storage.from('quest-proof').upload(path, blob, {
+    contentType: blob.type || `image/${ext}`,
+    upsert: false,
+  });
+
+  if (error) {
+    return { path: null, error: error.message };
+  }
+
+  return { path, error: null };
+}
