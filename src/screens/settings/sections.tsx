@@ -133,6 +133,9 @@ export function AccountPanel({
           <Text style={styles.body}>
             Your progress stays on this phone. Sign in only when you want a cloud backup.
           </Text>
+          {!isSupabaseConfigured ? (
+            <Text style={styles.errorText}>CLOUD BACKUP IS NOT AVAILABLE IN THIS BUILD</Text>
+          ) : null}
           <SettingsField
             label="EMAIL"
             value={authEmail}
@@ -153,10 +156,10 @@ export function AccountPanel({
           <View style={styles.authActionRow}>
             <Pressable
               onPress={() => onCloudAuth('sign-in')}
-              disabled={authBusy || !isSupabaseConfigured}
+              disabled={authBusy}
               style={({ pressed }) => [
                 styles.splitButton,
-                (authBusy || !isSupabaseConfigured) && styles.disabledButton,
+                authBusy && styles.disabledButton,
                 pressed && styles.buttonPressed,
               ]}
             >
@@ -166,10 +169,10 @@ export function AccountPanel({
             </Pressable>
             <Pressable
               onPress={() => onCloudAuth('sign-up')}
-              disabled={authBusy || !isSupabaseConfigured}
+              disabled={authBusy}
               style={({ pressed }) => [
                 styles.splitButtonAlt,
-                (authBusy || !isSupabaseConfigured) && styles.disabledButton,
+                authBusy && styles.disabledButton,
                 pressed && styles.buttonPressed,
               ]}
             >
@@ -183,10 +186,10 @@ export function AccountPanel({
       <View style={styles.cacheActionRow}>
         <Pressable
           onPress={onCloudBackup}
-          disabled={syncing || !email}
+          disabled={syncing}
           style={({ pressed }) => [
             styles.cacheButton,
-            (syncing || !email) && styles.disabledButton,
+            syncing && styles.disabledButton,
             pressed && styles.buttonPressed,
           ]}
         >

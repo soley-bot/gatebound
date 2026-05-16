@@ -269,6 +269,10 @@ export default function App() {
   }
 
   async function handleCloudBackup() {
+    if (!isSupabaseConfigured) {
+      return { error: 'Cloud backup is not available in this build.' };
+    }
+
     if (!session) {
       return { error: 'Sign in before uploading local state.' };
     }

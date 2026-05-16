@@ -135,6 +135,10 @@ function SettingsScreen({
 
   async function handleCloudAuth(mode: 'sign-in' | 'sign-up') {
     if (authBusy) return;
+    if (!isSupabaseConfigured) {
+      setAuthError('CLOUD BACKUP IS NOT AVAILABLE IN THIS BUILD');
+      return;
+    }
     const nextEmail = authEmail.trim();
     if (nextEmail.length < 4 || authPassword.length < 6) {
       setAuthError('ENTER EMAIL AND 6+ CHARACTER PASSWORD');
