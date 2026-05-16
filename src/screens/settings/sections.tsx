@@ -537,11 +537,15 @@ export function LocalCachePanel({
 
 export function AboutPanel({ isSupabaseConfigured }: { isSupabaseConfigured: boolean }) {
   return (
-    <Panel title="ABOUT">
-      <Text style={styles.aboutPrimary}>THE SYSTEM / PRIVATE BETA</Text>
-      <Text style={styles.aboutLine}>v0.1.0</Text>
+    <Panel title="ABOUT / GATEBOUND">
+      <Text style={styles.aboutPrimary}>GATEBOUND / PRIVATE BETA</Text>
+      <Text style={styles.aboutLine}>The System is the in-world guide inside Gatebound.</Text>
+      <Text style={styles.aboutLine}>App version 1.0.0</Text>
       <Text style={styles.aboutLine}>
-        {`Backend: ${isSupabaseConfigured ? 'Supabase' : 'Local-only'}`}
+        {`Mode: ${isSupabaseConfigured ? 'Local-first with cloud backup' : 'Local-only'}`}
+      </Text>
+      <Text style={styles.aboutLine}>
+        Progress stays on this phone until you sign in and sync.
       </Text>
     </Panel>
   );
