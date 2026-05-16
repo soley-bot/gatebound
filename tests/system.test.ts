@@ -537,6 +537,25 @@ test('fallback system directive works when remote AI is unavailable', () => {
   assert.ok(directive.unlockHint.length > 0);
 });
 
+test('daily clear directive summarizes a completed quest cycle', () => {
+  const state = activeState();
+  const directive = createFallbackSystemDirective(
+    {
+      ...state,
+      quests: state.quests.map((quest) => ({ ...quest, status: 'complete' as const })),
+      dailyStreak: 1,
+    },
+    'daily_clear',
+  );
+  const payload = buildSystemEventPayload(state, 'daily_clear', {
+    summary: 'All daily quests were completed.',
+  });
+
+  assert.equal(payload.event?.type, 'daily_clear');
+  assert.ok(directive.systemMessage.toLowerCase().includes('clear'));
+  assert.ok(directive.nextAction.length > 0);
+});
+
 test('title progress exposes deterministic evolution requirements', () => {
   const state = {
     ...activeState(),

@@ -754,9 +754,11 @@ function MainApp({
     onCompleteQuest(quest.id);
     rewardFlavorRequests.forEach((request) => triggerSystemRewardFlavor(projectedState, request));
     evolutionFlavorRequests.forEach((request) => triggerSystemEvolutionFlavor(projectedState, request));
-    triggerSystemDirective('quest_completed', {
+    triggerSystemDirective(allComplete ? 'daily_clear' : 'quest_completed', {
       questId: quest.id,
-      summary: `${quest.title} completed and accepted.`,
+      summary: allComplete
+        ? `${quest.title} completed and the daily quest cycle is clear.`
+        : `${quest.title} completed and accepted.`,
       xpDelta: quest.xpReward,
     }, shareKind ? buildShareCardData(projectedState, shareKind) : null);
     setOpenQuest(null);
@@ -952,6 +954,7 @@ function MainApp({
 function createShareCardForEvent(eventType: SystemEventType, game: GameState): ShareCardData | null {
   if (eventType === 'level_up') return buildShareCardData(game, 'level_up');
   if (eventType === 'title_unlocked') return buildShareCardData(game, 'title_unlocked');
+  if (eventType === 'daily_clear') return buildShareCardData(game, 'daily_clear');
   if (eventType === 'quest_completed' && game.proofStreak > 0 && game.proofStreak % 3 === 0) {
     return buildShareCardData(game, 'proof_streak');
   }

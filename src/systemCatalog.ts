@@ -336,4 +336,10 @@ export const fallbackDirectiveCopy: Record<SystemEventType, SystemDirective> = {
     nextAction: 'Continue with the highest-stake pending quest.',
     unlockHint: 'Strong proof streaks reveal proof-focused skills.',
   },
+  daily_clear: {
+    notificationTitle: 'DAILY CLEAR',
+    systemMessage: 'Daily quests cleared. The System records what improved, what resisted, and what should be watched tomorrow.',
+    nextAction: 'Review the Log, then rest or prepare tomorrow’s first quest.',
+    unlockHint: 'Daily clears build title, class, and boss gate signals.',
+  },
 };

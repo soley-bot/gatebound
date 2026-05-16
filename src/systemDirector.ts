@@ -122,6 +122,7 @@ function simplifyDirectiveTitle(value: unknown, fallback: string, eventType: Sys
     title_unlocked: 'TITLE UNLOCKED',
     daily_reset: 'DAILY RESET',
     proof_reviewed: 'PROOF REVIEWED',
+    daily_clear: 'DAILY CLEAR',
   };
   return titles[eventType];
 }
@@ -183,6 +184,12 @@ export function createFallbackSystemDirective(state: GameState, eventType: Syste
       nextAction: 'If accepted, complete the quest. If rejected, submit clearer proof.',
       unlockHint: 'A strong proof streak sharpens the next title signal.',
     },
+    daily_clear: {
+      notificationTitle: 'DAILY CLEAR',
+      systemMessage: `Daily clear recorded. ${protocol.playerClass} improved through completed proof, not intention.`,
+      nextAction: 'Check the Log recap and protect tomorrow’s first quest.',
+      unlockHint: 'Daily clears strengthen title, class, and boss gate signals.',
+    },
   };
 
   return normalizeSystemDirective(fallbackByEvent[eventType], eventType);
@@ -220,6 +227,7 @@ function getSystemEventSummary(state: GameState, eventType: SystemEventType) {
     title_unlocked: 'A title unlock signal was detected from deterministic progression rules.',
     daily_reset: `Daily reset ran with ${state.failedQuestCount} total failed quest(s) recorded.`,
     proof_reviewed: 'A quest proof review finished and needs a compact System reaction.',
+    daily_clear: `All daily quests cleared. Daily streak is ${state.dailyStreak}. Summarize what improved, what resisted, the detected pattern, and tomorrow’s warning.`,
   };
 
   return summaries[eventType];

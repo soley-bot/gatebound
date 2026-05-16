@@ -188,7 +188,8 @@ export type SystemEventType =
   | 'level_up'
   | 'title_unlocked'
   | 'daily_reset'
-  | 'proof_reviewed';
+  | 'proof_reviewed'
+  | 'daily_clear';
 
 export type SystemProtocolPatch = Partial<Pick<
   SystemProtocol,

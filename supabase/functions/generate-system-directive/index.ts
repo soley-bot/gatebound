@@ -2,7 +2,7 @@ import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
 import { corsHeaders, createServiceClient, enforceDailyAiLimit, jsonResponse, requireUser } from '../_shared/http.ts';
 import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
 
-const ALLOWED_EVENTS = ['quest_completed', 'level_up', 'title_unlocked', 'daily_reset', 'proof_reviewed'] as const;
+const ALLOWED_EVENTS = ['quest_completed', 'level_up', 'title_unlocked', 'daily_reset', 'proof_reviewed', 'daily_clear'] as const;
 type SystemEventType = typeof ALLOWED_EVENTS[number];
 
 const TOKEN_BUDGET = {
@@ -83,6 +83,7 @@ Deno.serve(async (req) => {
       instructions: [
         'You are THE SYSTEM director for a self-improvement RPG app inspired by manhwa and LitRPG systems.',
         'React to the event with a compact notification, a short System message, one next action, and one unlock hint.',
+        'For daily_clear, write it like an end-of-day judgment: what improved, what resisted, the detected pattern, and tomorrow’s warning. Keep it short.',
         'Use simple English for user-facing text. Prefer quest, mission, proof, next step, daily reset, and current path. Avoid calibration, protocol, artifact, directive, transmission, operator, and objective.',
         'Keep notificationTitle under 28 characters. Do not include a colon or quest name in notificationTitle.',
         'You may only update narrative protocol fields through protocolPatch: currentArc, hiddenTrial, questDoctrine, skillTreeFocus, systemVoice.',
@@ -157,6 +158,7 @@ function eventSummary(eventType: SystemEventType) {
     title_unlocked: 'A deterministic title unlock needs a System reaction.',
     daily_reset: 'Daily reset or penalty event needs a System message.',
     proof_reviewed: 'Proof review completed and needs a System reaction.',
+    daily_clear: 'All daily quests were completed and need an end-of-day System recap.',
   };
 
   return summaries[eventType];
@@ -185,6 +187,7 @@ function simplifyDirectiveTitle(value: unknown, fallback: string, eventType: Sys
     title_unlocked: 'TITLE UNLOCKED',
     daily_reset: 'DAILY RESET',
     proof_reviewed: 'PROOF REVIEWED',
+    daily_clear: 'DAILY CLEAR',
   };
   return titles[eventType];
 }
@@ -246,6 +249,12 @@ function fallbackDirective(eventType: SystemEventType) {
       systemMessage: 'Proof was reviewed using the current System rules.',
       nextAction: 'Continue with clearer proof.',
       unlockHint: 'Proof quality affects future messages.',
+    },
+    daily_clear: {
+      notificationTitle: 'DAILY CLEAR',
+      systemMessage: 'All daily quests were cleared. The System records the pattern and prepares tomorrow’s warning.',
+      nextAction: 'Review the recap and protect tomorrow’s first quest.',
+      unlockHint: 'Daily clears strengthen title, class, and boss gate signals.',
     },
   };
 
