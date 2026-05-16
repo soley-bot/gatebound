@@ -1,0 +1,114 @@
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { useState } from 'react';
+
+import { styles } from '../../appStyles';
+import ProofForm from '../ProofForm';
+import { BracketLabel, StripeDivider } from '../app-shell/HudPrimitives';
+import { Overlay, SystemButton } from '../app-shell/ShellPrimitives';
+import type { ProofDecision, Quest } from '../../system';
+
+export function QuestDetailModal({
+  quest,
+  proofPayload,
+  onClose,
+  onProofReviewed,
+  onVerify,
+}: {
+  quest: Quest;
+  proofPayload?: unknown;
+  onClose: () => void;
+  onProofReviewed: (decision: ProofDecision) => void;
+  onVerify: () => void;
+}) {
+  const [showProof, setShowProof] = useState(false);
+
+  return (
+    <Overlay onClose={onClose}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 14 : 0}
+        style={styles.modalKeyboardAvoid}
+      >
+        <View style={[styles.modalCard, showProof ? styles.proofModalCard : styles.questModalCard]}>
+          <View style={styles.modalShell}>
+            <View style={styles.modalTopRow}>
+              <BracketLabel>{showProof ? 'SUBMIT / PROOF' : 'QUEST / DETAILS'}</BracketLabel>
+              <Pressable onPress={onClose} style={styles.closeButton}>
+                <Text style={styles.closeButtonText}>X</Text>
+              </Pressable>
+            </View>
+
+            {showProof ? (
+              <ScrollView
+                style={styles.modalScroll}
+                contentContainerStyle={styles.modalScrollContent}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
+                <ProofForm
+                  questId={quest.id}
+                  questTitle={quest.title}
+                  verificationRequirements={quest.verify}
+                  quest={{
+                    id: quest.id,
+                    title: quest.title,
+                    description: quest.description,
+                    stat_key: quest.statKey,
+                    difficulty: quest.difficulty,
+                    verification_requirements: [quest.verify],
+                  }}
+                  payload={proofPayload}
+                  onSubmitted={(result) => {
+                    setShowProof(false);
+                    onProofReviewed(result.decision);
+                    if (result.decision === 'accepted') {
+                      onVerify();
+                    }
+                  }}
+                  onCancel={() => setShowProof(false)}
+                />
+              </ScrollView>
+            ) : (
+              <View style={styles.modalStaticContent}>
+                <StripeDivider />
+                <Text style={styles.questGateStamp}>QUEST FOUND</Text>
+                <Text style={styles.modalTitle}>{quest.title}</Text>
+                <Text style={styles.modalDesc}>{quest.description}</Text>
+
+                {quest.breakdown && quest.breakdown.length > 0 ? (
+                  <View style={styles.verifyBlock}>
+                    <Text style={styles.verifyHeading}>STEPS</Text>
+                    {quest.breakdown.map((step, index) => (
+                      <Text key={index} style={styles.verifyLine}>{'> '} {step}</Text>
+                    ))}
+                  </View>
+                ) : null}
+
+                <View style={styles.rewardGrid}>
+                  <RewardCell label="EXP" value={`+${quest.xpReward}`} color="#FFD24D" />
+                  <RewardCell label="STAT" value={quest.statKey} color="#C8F2FF" />
+                  <RewardCell label="RISK" value={String(quest.stake)} color="#FF5C72" />
+                  <RewardCell label="DIFFICULTY" value={quest.difficulty.toUpperCase()} color="#C4B5FD" />
+                </View>
+              </View>
+            )}
+            {!showProof ? (
+              <View style={styles.modalFooter}>
+                <SystemButton label="Submit proof" onPress={() => setShowProof(true)} />
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Overlay>
+  );
+}
+
+function RewardCell({ label, value, color }: { label: string; value: string; color: string }) {
+  return (
+    <View style={styles.rewardCell}>
+      <Text style={styles.rewardLabel}>{label}</Text>
+      <Text style={[styles.rewardValue, { color }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>{value}</Text>
+    </View>
+  );
+}

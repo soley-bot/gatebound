@@ -1,0 +1,217 @@
+import { Animated, Easing, Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+
+import { styles } from '../appStyles';
+import { BracketLabel } from '../components/app-shell/HudPrimitives';
+import { Panel } from '../components/app-shell/ShellPrimitives';
+import { StatInfoModal } from '../components/modals/SystemModals';
+import { SystemIcon } from '../components/system';
+import {
+  buildSystemContext,
+  getSystemMemorySummary,
+  getSystemPersona,
+  type GameState,
+} from '../system';
+
+export function StatusOverviewScreen({
+  game,
+  onOpenShareCard,
+}: {
+  game: GameState;
+  onOpenShareCard: () => void;
+}) {
+  const [selectedStat, setSelectedStat] = useState<GameState['stats'][number] | null>(null);
+  const xpProgress = (game.xp % 200) / 200;
+  const profile = game.profile;
+  const statPointTotal = game.stats.reduce((sum, stat) => sum + stat.value, 0);
+  const context = buildSystemContext(game);
+  const persona = profile ? getSystemPersona(profile.systemPersona) : getSystemPersona('TACTICIAN');
+  const completedQuestCount = game.quests.filter((quest) => quest.status === 'complete').length;
+  const activeQuest = game.quests.find((quest) => quest.status === 'pending');
+  const activeArc = context.protocol.currentArc || `${profile?.focus ?? 'Observation'} Path`;
+  const hiddenTrial = context.protocol.hiddenTrial || 'Complete one visible proof before the next daily reset.';
+  const nextObjective = activeQuest?.title ?? (game.quests.length ? 'Wait for the next quest reset' : 'Start your first quests');
+  const resetLabel = `${String(game.dailyResetHour).padStart(2, '0')}:00`;
+  const memory = getSystemMemorySummary(game);
+
+  return (
+    <>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.screenContent, styles.statusCompactContent]}>
+        <Panel compact>
+          <View style={styles.identityHeader}>
+            <BracketLabel>STATUS / WINDOW</BracketLabel>
+            <Text style={styles.idText}>ID / 0028-{String(game.questCycle).padStart(3, '0')}</Text>
+          </View>
+          <View style={styles.statusHunterRow}>
+            <RankDiamond rank={game.rank} />
+            <View style={styles.statusHunterMain}>
+              <Text style={styles.identityLabel}>RANK / TITLE</Text>
+              <Text style={[styles.identityName, styles.statusRankName]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.74}>
+                {game.rank}-Rank / Lv. {game.level}
+              </Text>
+              <Text style={styles.identityTitle}>{context.title}</Text>
+              <Text style={styles.statusOperatorInline} numberOfLines={1}>USER / {profile?.name ?? 'Unknown User'}</Text>
+            </View>
+            <View style={styles.statusPersonaStack}>
+              <Text style={styles.identityLabel}>SYS</Text>
+              <Text style={styles.personaBadge} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62}>
+                {persona.name}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.statusResourceStack}>
+            <ResourceBar label="HP" value={game.hp} max={100} color="#FF5C72" />
+            <ResourceBar label="MP" value={game.mp} max={100} color="#6BDBFF" />
+            <ResourceBar label="EXP" value={Math.round(xpProgress * 100)} max={100} color="#FFD24D" suffix={`NEXT LV / ${200 - (game.xp % 200)}`} />
+          </View>
+          <Pressable
+            onPress={onOpenShareCard}
+            style={({ pressed }) => [styles.shareStatusButton, pressed && styles.shareStatusButtonPressed]}
+          >
+            <SystemIcon name="share-variant" size={16} color="#082F49" />
+            <Text style={styles.shareStatusButtonText}>Share status</Text>
+          </Pressable>
+        </Panel>
+
+        <Panel compact>
+          <View style={styles.identityHeader}>
+            <BracketLabel>CURRENT / MISSION</BracketLabel>
+            <Text style={styles.idText}>RESET / {resetLabel}</Text>
+          </View>
+          <Text style={styles.statusArcLabel} numberOfLines={1}>{activeArc}</Text>
+          <Text style={styles.statusDirectiveTitle} numberOfLines={2} adjustsFontSizeToFit>{nextObjective}</Text>
+          <Text style={styles.bodyText} numberOfLines={2}>{hiddenTrial}</Text>
+          <View style={styles.statusQuickGrid}>
+            <StatusMiniTile label="DONE" value={`${completedQuestCount}/${game.quests.length}`} />
+            <StatusMiniTile label="STAT" value={String(game.unallocatedStatPoints)} />
+            <StatusMiniTile label="SKILL" value={String(game.unallocatedSkillPoints)} />
+            <StatusMiniTile label="STREAK" value={String(game.dailyStreak)} />
+          </View>
+          {profile?.goals?.length ? (
+            <Text style={styles.statusGoalLine} numberOfLines={1}>
+              GOAL / {profile.goals[0]}
+            </Text>
+          ) : null}
+        </Panel>
+
+        <Panel compact>
+          <View style={styles.identityHeader}>
+            <BracketLabel>ATTRIBUTES</BracketLabel>
+            <Text style={styles.idText}>POINTS / {statPointTotal}</Text>
+          </View>
+          <View style={styles.compactStatGrid}>
+            {game.stats.map((stat) => (
+              <CompactStatTile key={stat.key} stat={stat} onPress={() => setSelectedStat(stat)} />
+            ))}
+          </View>
+        </Panel>
+
+        <Panel compact>
+          <View style={styles.identityHeader}>
+            <BracketLabel>SYSTEM / MEMORY</BracketLabel>
+            <Text style={styles.idText}>LOCAL</Text>
+          </View>
+          <View style={styles.memoryGrid}>
+            <MemoryChip label="BEST TIME" value={memory.bestCompletionTime} />
+            <MemoryChip label="HABIT" value={memory.strongestHabit} />
+            <MemoryChip label="BLOCK" value={memory.repeatedBlocker} />
+            <MemoryChip label="PROOF" value={memory.preferredProof} />
+          </View>
+        </Panel>
+      </ScrollView>
+      {selectedStat ? <StatInfoModal stat={selectedStat} onClose={() => setSelectedStat(null)} /> : null}
+    </>
+  );
+}
+
+function MemoryChip({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.memoryChip}>
+      <Text style={styles.memoryChipLabel}>{label}</Text>
+      <Text style={styles.memoryChipValue} numberOfLines={2}>{value}</Text>
+    </View>
+  );
+}
+
+function RankDiamond({ rank }: { rank: string }) {
+  return (
+    <View style={styles.rankDiamondWrap}>
+      <View style={styles.rankDiamondOuter} />
+      <View style={styles.rankDiamondInner} />
+      <Text style={styles.rankDiamondText}>{rank}</Text>
+    </View>
+  );
+}
+
+function CompactStatTile({ stat, onPress }: { stat: GameState['stats'][number]; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.compactStatTile, pressed && styles.compactStatTilePressed]}>
+      <View style={styles.compactStatCopy}>
+        <Text style={styles.compactStatKey}>{stat.key}</Text>
+        <Text style={styles.compactStatName} numberOfLines={1}>{stat.label}</Text>
+      </View>
+      <Text style={styles.compactStatValue}>{stat.value}</Text>
+    </Pressable>
+  );
+}
+
+function StatusMiniTile({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.statusMiniTile}>
+      <Text style={styles.statusMiniLabel}>{label}</Text>
+      <Text style={styles.statusMiniValue}>{value}</Text>
+    </View>
+  );
+}
+
+function ResourceBar({
+  label,
+  value,
+  max,
+  color,
+  suffix,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  color: string;
+  suffix?: string;
+}) {
+  const pct = Math.max(0, Math.min(100, Math.round((value / max) * 100)));
+  const fill = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(fill, {
+      toValue: pct,
+      duration: 600,
+      easing: Easing.bezier(0.2, 0.8, 0.2, 1),
+      useNativeDriver: false,
+    }).start();
+  }, [fill, pct]);
+
+  const width = fill.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+  });
+
+  return (
+    <View style={styles.resourceBlock}>
+      <View style={styles.resourceLabelRow}>
+        <Text style={styles.resourceLabel}>{label}</Text>
+        <Text style={styles.resourceValue}>
+          <Text style={{ color }}>{value}</Text>
+          <Text style={styles.resourceMax}> / {max}</Text>
+        </Text>
+      </View>
+      <View style={styles.resourceTrack}>
+        <Animated.View style={[styles.resourceFill, { width, backgroundColor: color }]} />
+        <View style={styles.resourceSegments}>
+          {Array.from({ length: 10 }).map((_, index) => (
+            <View key={index} style={styles.resourceSegment} />
+          ))}
+        </View>
+      </View>
+      {suffix ? <Text style={styles.resourceSuffix}>{suffix}</Text> : null}
+    </View>
+  );
+}

@@ -16,8 +16,6 @@ import {
   JetBrainsMono_700Bold,
 } from '@expo-google-fonts/jetbrains-mono';
 import {
-  Animated,
-  Easing,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -47,31 +45,29 @@ import {
   syncSystemDirective,
   syncSystemRewardFlavor,
 } from './src/sync';
-import { useCountdown } from './src/hooks/useCountdown';
 import { useDailyResetCheck } from './src/hooks/useDailyResetCheck';
 import { FloatNotice } from './src/components/app-shell/FloatNotice';
 import { LoadingScreen } from './src/components/app-shell/LoadingScreen';
 import {
-  DangerButton,
-  Overlay,
   Panel,
   SystemButton,
 } from './src/components/app-shell/ShellPrimitives';
 import { SystemBackground } from './src/components/app-shell/SystemBackground';
-import ProofForm from './src/components/ProofForm';
+import { LevelUpModal } from './src/components/modals/LevelUpModal';
+import { QuestDetailModal } from './src/components/modals/QuestDetailModal';
+import { PenaltyModal, SystemDirectiveModal } from './src/components/modals/SystemModals';
 import { ShareCardModal } from './src/components/share/ShareCardModal';
 import SystemChat from './src/components/SystemChat';
 import {
-  FlickerText,
-  PanelIn,
   SystemIcon,
-  TypedLine,
-  getSkillIconName,
   navIcons,
 } from './src/components/system';
 import { BootSequence } from './src/screens/app-shell/BootSequence';
+import { LogScreen } from './src/screens/LogScreen';
+import { QuestsScreen } from './src/screens/QuestsScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import SkillsScreen from './src/screens/SkillsScreen';
+import { StatusOverviewScreen } from './src/screens/StatusOverviewScreen';
 import {
   applySystemDirective,
   buildCompactAiPayload,
@@ -81,12 +77,16 @@ import {
 import { impactHaptic, successHaptic, tapHaptic, warningHaptic } from './src/deviceFeedback';
 import { buildShareCardData, type ShareCardData, type ShareCardKind } from './src/shareCard';
 import {
+  buildRewardFlavorPayload,
+  getNewSystemRewardFlavorRequests,
+  type RewardFlavorRequest,
+} from './src/rewardFlavor';
+import {
   AllocationInput,
   GameState,
   Profile,
   Quest,
   SkillKey,
-  StatKey,
   BaselineKey,
   PressureLevel,
   ProofStyle,
@@ -97,7 +97,6 @@ import {
   SystemRewardFlavor,
   TabKey,
   allocateLevelUp,
-  buildSystemContext,
   calculateCycleDeadline,
   completeQuest,
   createEmptyState,
@@ -105,11 +104,9 @@ import {
   createQuestFromGeneratedInput,
   createStarterProfile,
   getNewlyUnlockedTitles,
-  getSystemMemorySummary,
   getSystemPersona,
   initializeProfile,
   initializeProfileWithQuests,
-  getStatBand,
   normalizeSystemProtocol,
   normalizeSavedState,
   regenerateQuests,
@@ -120,12 +117,6 @@ import {
   useSkill,
 } from './src/system';
 
-type PenaltyDetails = {
-  questCount: number;
-  xpLost: number;
-  statLosses: Array<{ key: StatKey; amount: number }>;
-};
-
 const tabs: TabKey[] = ['Status', 'Quests', 'Skills', 'Chat', 'Log', 'Settings'];
 
 const routeTitles: Record<TabKey, string> = {
@@ -135,18 +126,6 @@ const routeTitles: Record<TabKey, string> = {
   Chat: 'CHAT',
   Log: 'LOG',
   Settings: 'SETTINGS',
-};
-
-type RewardFlavorRequest = {
-  kind: 'title' | 'skill';
-  key: string;
-  trigger: string;
-  fallback: {
-    name: string;
-    icon?: string;
-    desc: string;
-    effect?: string;
-  };
 };
 
 export default function App() {
@@ -584,39 +563,6 @@ function QuickScanScreen({
     </KeyboardAvoidingView>
   );
 }
-
-function getNewSystemRewardFlavorRequests(previous: GameState, next: GameState): RewardFlavorRequest[] {
-  const previousTitleKeys = new Set(previous.titles.map((title) => title.key));
-  const previousSkillKeys = new Set(previous.skills.map((skill) => skill.key));
-  const titleRequests: RewardFlavorRequest[] = next.titles
-    .filter((title) => title.origin === 'system' && !previousTitleKeys.has(title.key))
-    .map((title) => ({
-      kind: 'title',
-      key: title.key,
-      trigger: 'quest_completed',
-      fallback: {
-        name: title.name,
-        icon: title.icon,
-        desc: title.desc,
-        effect: title.effect,
-      },
-    }));
-  const skillRequests: RewardFlavorRequest[] = next.skills
-    .filter((skill) => skill.origin === 'system' && !previousSkillKeys.has(skill.key))
-    .map((skill) => ({
-      kind: 'skill',
-      key: skill.key,
-      trigger: 'quest_completed',
-      fallback: {
-        name: skill.name,
-        icon: skill.icon,
-        desc: skill.desc,
-      },
-    }));
-
-  return [...titleRequests, ...skillRequests].slice(0, 2);
-}
-
 function MainApp({
   game,
   notice,
@@ -728,10 +674,7 @@ function MainApp({
   }
 
   function triggerSystemRewardFlavor(projectedState: GameState, request: RewardFlavorRequest) {
-    const payload = buildCompactAiPayload(projectedState, 'director_update', {
-      type: 'reward_drop',
-      summary: `${request.kind} reward ${request.fallback.name} appeared after ${request.trigger}. AI may rename flavor only.`,
-    });
+    const payload = buildRewardFlavorPayload(projectedState, request);
 
     void syncSystemRewardFlavor({ ...request, payload }).then((flavor) => {
       if (flavor) {
@@ -937,736 +880,6 @@ function createShareCardForEvent(eventType: SystemEventType, game: GameState): S
   return null;
 }
 
-function StatusScreen({ game }: { game: GameState }) {
-  const xpProgress = (game.xp % 200) / 200;
-  const profile = game.profile;
-  const statPointTotal = game.stats.reduce((sum, stat) => sum + stat.value, 0);
-
-  return (
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
-      <Panel>
-        <View style={styles.identityHeader}>
-          <BracketLabel>STATUS / WINDOW</BracketLabel>
-          <Text style={styles.idText}>ID / 0028-{String(game.questCycle).padStart(3, '0')}</Text>
-        </View>
-        <View style={styles.identityBody}>
-          <RankDiamond rank={game.rank} />
-          <View style={styles.identityNameBlock}>
-            <Text style={styles.identityLabel}>USER / NAME</Text>
-            <Text style={styles.identityName}>{profile?.name}</Text>
-            <Text style={styles.identityTitle}>{profile?.focus}</Text>
-          </View>
-          <View style={styles.levelBlock}>
-            <Text style={styles.identityLabel}>LV</Text>
-            <Text style={styles.levelNumber}>{String(game.level).padStart(2, '0')}</Text>
-          </View>
-        </View>
-      </Panel>
-
-
-      <Panel>
-        <ResourceBar label="HP" value={game.hp} max={100} color="#FF5C72" />
-        <ResourceBar label="MP" value={game.mp} max={100} color="#6BDBFF" />
-        <ResourceBar label="EXP" value={Math.round(xpProgress * 100)} max={100} color="#FFD24D" suffix={`NEXT LV / ${200 - (game.xp % 200)}`} />
-      </Panel>
-
-
-      <Panel>
-        <View style={styles.identityHeader}>
-          <BracketLabel>PROGRESSION</BracketLabel>
-          <Text style={styles.idText}>RESET / 04:00</Text>
-        </View>
-        <View style={styles.statusMetricGrid}>
-          <View style={styles.statusMetricTile}>
-            <Text style={styles.rewardMiniLabel}>STAT POINTS</Text>
-            <Text style={styles.rewardMiniValue}>{game.unallocatedStatPoints}</Text>
-          </View>
-          <View style={styles.statusMetricTile}>
-            <Text style={styles.rewardMiniLabel}>SKILL POINTS</Text>
-            <Text style={styles.rewardMiniValue}>{game.unallocatedSkillPoints}</Text>
-          </View>
-          <View style={styles.statusMetricTile}>
-            <Text style={styles.rewardMiniLabel}>DAILY STREAK</Text>
-            <Text style={styles.rewardMiniValue}>{game.dailyStreak}</Text>
-          </View>
-          <View style={styles.statusMetricTile}>
-            <Text style={styles.rewardMiniLabel}>PROOF STREAK</Text>
-            <Text style={styles.rewardMiniValue}>{game.proofStreak}</Text>
-          </View>
-        </View>
-        <TraitRow title="Rank growth" body="Rank uses more than XP: level, finished days, and boss quest streaks all matter." />
-      </Panel>
-
-      <Panel>
-        <View style={styles.identityHeader}>
-          <BracketLabel>ATTRIBUTES</BracketLabel>
-          <Text style={styles.idText}>POINTS / {statPointTotal}</Text>
-        </View>
-        {game.stats.map((stat, index) => (
-          <StatRow key={stat.key} label={`${stat.key} / ${stat.label}`} value={stat.value} last={index === game.stats.length - 1} />
-        ))}
-      </Panel>
-
-      <Panel>
-        <BracketLabel>DAILY / RULES</BracketLabel>
-        <View style={styles.directiveBlock}>
-          <Text style={styles.directiveLine}>&gt; DONE TODAY / {game.quests.filter((quest) => quest.status === 'complete').length} OF {game.quests.length} QUESTS</Text>
-          <Text style={styles.directiveLine}>&gt; DAILY RESET / 04:00</Text>
-          <Text style={styles.directiveLine}>&gt; MISSED QUESTS / XP AND STAT LOSS</Text>
-        </View>
-        <TraitRow title="Prototype Hunter" body="Rank uses more than XP: level, finished days, and boss quest streaks all matter." />
-        <TraitRow title="Manual Proof" body="Private beta proof supports a note, optional photo, and optional timer." />
-      </Panel>
-    </ScrollView>
-  );
-}
-
-function StatusOverviewScreen({
-  game,
-  onOpenShareCard,
-}: {
-  game: GameState;
-  onOpenShareCard: () => void;
-}) {
-  const [selectedStat, setSelectedStat] = useState<GameState['stats'][number] | null>(null);
-  const xpProgress = (game.xp % 200) / 200;
-  const profile = game.profile;
-  const statPointTotal = game.stats.reduce((sum, stat) => sum + stat.value, 0);
-  const context = buildSystemContext(game);
-  const persona = profile ? getSystemPersona(profile.systemPersona) : getSystemPersona('TACTICIAN');
-  const completedQuestCount = game.quests.filter((quest) => quest.status === 'complete').length;
-  const activeQuest = game.quests.find((quest) => quest.status === 'pending');
-  const activeArc = context.protocol.currentArc || `${profile?.focus ?? 'Observation'} Path`;
-  const hiddenTrial = context.protocol.hiddenTrial || 'Complete one visible proof before the next daily reset.';
-  const nextObjective = activeQuest?.title ?? (game.quests.length ? 'Wait for the next quest reset' : 'Start your first quests');
-  const resetLabel = `${String(game.dailyResetHour).padStart(2, '0')}:00`;
-  const memory = getSystemMemorySummary(game);
-
-  return (
-    <>
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.screenContent, styles.statusCompactContent]}>
-      <Panel compact>
-        <View style={styles.identityHeader}>
-          <BracketLabel>STATUS / WINDOW</BracketLabel>
-          <Text style={styles.idText}>ID / 0028-{String(game.questCycle).padStart(3, '0')}</Text>
-        </View>
-        <View style={styles.statusHunterRow}>
-          <RankDiamond rank={game.rank} />
-          <View style={styles.statusHunterMain}>
-            <Text style={styles.identityLabel}>RANK / TITLE</Text>
-            <Text style={[styles.identityName, styles.statusRankName]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.74}>
-              {game.rank}-Rank / Lv. {game.level}
-            </Text>
-            <Text style={styles.identityTitle}>{context.title}</Text>
-            <Text style={styles.statusOperatorInline} numberOfLines={1}>USER / {profile?.name ?? 'Unknown User'}</Text>
-          </View>
-          <View style={styles.statusPersonaStack}>
-            <Text style={styles.identityLabel}>SYS</Text>
-            <Text style={styles.personaBadge} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62}>
-              {persona.name}
-            </Text>
-          </View>
-        </View>
-        <View style={styles.statusResourceStack}>
-          <ResourceBar label="HP" value={game.hp} max={100} color="#FF5C72" />
-          <ResourceBar label="MP" value={game.mp} max={100} color="#6BDBFF" />
-          <ResourceBar label="EXP" value={Math.round(xpProgress * 100)} max={100} color="#FFD24D" suffix={`NEXT LV / ${200 - (game.xp % 200)}`} />
-        </View>
-        <Pressable
-          onPress={onOpenShareCard}
-          style={({ pressed }) => [styles.shareStatusButton, pressed && styles.shareStatusButtonPressed]}
-        >
-          <SystemIcon name="share-variant" size={16} color="#082F49" />
-          <Text style={styles.shareStatusButtonText}>Share status</Text>
-        </Pressable>
-      </Panel>
-
-      <Panel compact>
-        <View style={styles.identityHeader}>
-          <BracketLabel>CURRENT / MISSION</BracketLabel>
-          <Text style={styles.idText}>RESET / {resetLabel}</Text>
-        </View>
-        <Text style={styles.statusArcLabel} numberOfLines={1}>{activeArc}</Text>
-        <Text style={styles.statusDirectiveTitle} numberOfLines={2} adjustsFontSizeToFit>{nextObjective}</Text>
-        <Text style={styles.bodyText} numberOfLines={2}>{hiddenTrial}</Text>
-        <View style={styles.statusQuickGrid}>
-          <StatusMiniTile label="DONE" value={`${completedQuestCount}/${game.quests.length}`} />
-          <StatusMiniTile label="STAT" value={String(game.unallocatedStatPoints)} />
-          <StatusMiniTile label="SKILL" value={String(game.unallocatedSkillPoints)} />
-          <StatusMiniTile label="STREAK" value={String(game.dailyStreak)} />
-        </View>
-        {profile?.goals?.length ? (
-          <Text style={styles.statusGoalLine} numberOfLines={1}>
-            GOAL / {profile.goals[0]}
-          </Text>
-        ) : null}
-      </Panel>
-
-      <Panel compact>
-        <View style={styles.identityHeader}>
-          <BracketLabel>ATTRIBUTES</BracketLabel>
-          <Text style={styles.idText}>POINTS / {statPointTotal}</Text>
-        </View>
-        <View style={styles.compactStatGrid}>
-          {game.stats.map((stat) => (
-            <CompactStatTile key={stat.key} stat={stat} onPress={() => setSelectedStat(stat)} />
-          ))}
-        </View>
-      </Panel>
-
-      <Panel compact>
-        <View style={styles.identityHeader}>
-          <BracketLabel>SYSTEM / MEMORY</BracketLabel>
-          <Text style={styles.idText}>LOCAL</Text>
-        </View>
-        <View style={styles.memoryGrid}>
-          <MemoryChip label="BEST TIME" value={memory.bestCompletionTime} />
-          <MemoryChip label="HABIT" value={memory.strongestHabit} />
-          <MemoryChip label="BLOCK" value={memory.repeatedBlocker} />
-          <MemoryChip label="PROOF" value={memory.preferredProof} />
-        </View>
-      </Panel>
-    </ScrollView>
-    {selectedStat ? <StatInfoModal stat={selectedStat} onClose={() => setSelectedStat(null)} /> : null}
-    </>
-  );
-}
-
-function MemoryChip({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.memoryChip}>
-      <Text style={styles.memoryChipLabel}>{label}</Text>
-      <Text style={styles.memoryChipValue} numberOfLines={2}>{value}</Text>
-    </View>
-  );
-}
-
-function QuestsScreen({
-  game,
-  isGenerating,
-  onOpenQuest,
-  onRegenerateQuests,
-}: {
-  game: GameState;
-  isGenerating: boolean;
-  onOpenQuest: (quest: Quest) => void;
-  onRegenerateQuests: () => void;
-}) {
-  const pendingCount = game.quests.filter((quest) => quest.status === 'pending').length;
-  const totalCount = Math.max(game.quests.length, 1);
-  const allComplete = pendingCount === 0 && game.quests.length > 0;
-  const earliestDue = game.quests
-    .filter((quest) => quest.status === 'pending')
-    .reduce<number | null>((min, quest) => (min === null ? quest.dueAt : Math.min(min, quest.dueAt)), null);
-  const deadline = earliestDue ?? calculateCycleDeadline(Date.now(), game.dailyResetHour);
-  const countdown = useCountdown(deadline, !allComplete);
-  const timerTitle = allComplete ? 'DAILY CLEAR' : countdown.expired ? 'DAILY RESET PASSED' : 'DAILY RESET IN';
-  const timerValue = allComplete ? 'DONE' : countdown.formatted;
-  const timerHint = allComplete ? 'QUESTS CLEAR' : countdown.expired ? 'PENALTY PENDING' : 'TIME LEFT';
-
-  return (
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
-      <Panel>
-        <View style={styles.questHeader}>
-          <View style={styles.questHeaderTitleBlock}>
-            <BracketLabel>DAILY / QUEST / LOG</BracketLabel>
-            <Text style={styles.questCycleTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>{timerTitle}</Text>
-          </View>
-          <View style={styles.timerBlock}>
-            <Text style={styles.timerText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>{timerValue}</Text>
-            <Text style={styles.timerWarn}>{timerHint}</Text>
-          </View>
-        </View>
-        <StripeDivider />
-        <View style={styles.questProgressRow}>
-          <Text style={styles.questProgressLabel}>COMPLETED</Text>
-          <View style={styles.questProgressTrack}>
-            <View style={[styles.questProgressFill, { width: `${((game.quests.length - pendingCount) / totalCount) * 100}%` }]} />
-          </View>
-          <Text style={styles.questProgressCount}>{game.quests.length - pendingCount}/{game.quests.length}</Text>
-        </View>
-      </Panel>
-
-      <Panel>
-        <View style={styles.objectivesPanelInner}>
-          <BracketLabel>ACTIVE / QUESTS</BracketLabel>
-          {game.quests.length === 0 ? (
-            <Text style={styles.bodyText}>No quests yet. Create a new daily set to continue.</Text>
-          ) : (
-            <View style={styles.questList}>
-              {game.quests.map((quest) => (
-                <QuestRow
-                  key={quest.id}
-                  quest={quest}
-                  onOpen={() => onOpenQuest(quest)}
-                />
-              ))}
-            </View>
-          )}
-        </View>
-      </Panel>
-
-      {allComplete || game.quests.length === 0 || countdown.expired ? (
-        <Panel>
-          <BracketLabel>DAILY / CONTROL</BracketLabel>
-          <Text style={styles.bodyText}>
-            {allComplete
-              ? 'All quests are done. Create a new daily set to keep going.'
-              : countdown.expired
-              ? 'Daily time is over. Create a fresh set and continue.'
-              : 'No active quests found.'}
-          </Text>
-          <SystemButton
-            label={isGenerating ? 'Creating AI quests...' : 'Create new quests'}
-            onPress={onRegenerateQuests}
-            disabled={isGenerating}
-          />
-        </Panel>
-      ) : null}
-    </ScrollView>
-  );
-}
-
-function QuestRow({
-  quest,
-  onOpen,
-}: {
-  quest: Quest;
-  onOpen: () => void;
-}) {
-  const locked = quest.status !== 'pending';
-  const progress = quest.status === 'complete' ? 1 : quest.status === 'failed' ? 0 : 0;
-  const goal = 1;
-
-  return (
-    <Pressable
-      onPress={onOpen}
-      disabled={locked}
-      style={[styles.questRow, quest.status === 'complete' && styles.questRowDone]}
-    >
-      <View style={styles.questTopRow}>
-        <Pressable
-          onPress={(event) => {
-            event.stopPropagation();
-            if (quest.status === 'pending') {
-              onOpen();
-            }
-          }}
-          disabled={locked}
-          style={[styles.questCheckBox, quest.status === 'complete' && styles.questCheckBoxDone]}
-        >
-          <Text style={styles.questCheckText}>{quest.status === 'complete' ? 'OK' : ''}</Text>
-        </Pressable>
-        <View style={styles.questTitleBlock}>
-          <Text style={styles.questTitle} numberOfLines={2}>{quest.title}</Text>
-          <View style={styles.questMetaRow}>
-            <Text style={styles.questTarget} numberOfLines={2}>{quest.statKey} / {quest.reasoning.split('.')[0].toUpperCase()}</Text>
-            <Text style={styles.questProgressText}>[{progress}/{goal}]</Text>
-          </View>
-        </View>
-        <View style={styles.rewardBlock}>
-          <Text style={styles.rewardMiniLabel}>REWARD</Text>
-          <Text style={styles.rewardMiniValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>+{quest.xpReward} EXP</Text>
-        </View>
-      </View>
-    </Pressable>
-  );
-}
-
-function LogScreen({
-  game,
-  onTriggerPenalty,
-}: {
-  game: GameState;
-  onTriggerPenalty: () => void;
-}) {
-  return (
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
-      <Panel>
-        <View style={styles.logPanelHeader}>
-          <BracketLabel>SYSTEM / MESSAGE / LOG</BracketLabel>
-        </View>
-        <View style={styles.logList}>
-          {game.logs.map((entry) => (
-            <LogEntryRow key={entry.id} entry={entry} />
-          ))}
-        </View>
-      </Panel>
-
-      <Panel>
-        <View style={styles.simPanelInner}>
-          <BracketLabel danger>RESET / TOOLS</BracketLabel>
-          <Text style={styles.simDescription}>
-            FOR LOCAL BETA TESTING ONLY.{'\n'}
-            RUN DAILY RESET TO APPLY PENALTIES FOR UNFINISHED QUESTS.
-          </Text>
-          <View style={styles.simSingleButtonRow}>
-            <DangerButton label="Run daily reset" onPress={onTriggerPenalty} />
-          </View>
-        </View>
-      </Panel>
-    </ScrollView>
-  );
-}
-
-function LogEntryRow({ entry }: { entry: GameState['logs'][number] }) {
-  const color = {
-    SYS: '#C8F2FF',
-    ACK: '#5BFFA0',
-    ERR: '#FF3A5C',
-    AI: '#C4B5FD',
-    RANK: '#FFD24D',
-    USER: '#DBF3FF',
-  }[entry.type];
-
-  return (
-    <View style={styles.logEntryRow}>
-      <Text style={styles.logEntryTime}>{formatTime(entry.timestamp)}</Text>
-      <Text style={[styles.logEntryText, { color }]}>
-        <Text style={{ color }}>{'>'} </Text>
-        {entry.text}
-      </Text>
-    </View>
-  );
-}
-
-function QuestDetailModal({
-  quest,
-  proofPayload,
-  onClose,
-  onProofReviewed,
-  onVerify,
-}: {
-  quest: Quest;
-  proofPayload?: unknown;
-  onClose: () => void;
-  onProofReviewed: (decision: ProofDecision) => void;
-  onVerify: () => void;
-}) {
-  const [showProof, setShowProof] = useState(false);
-
-  return (
-    <Overlay onClose={onClose}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 14 : 0}
-        style={styles.modalKeyboardAvoid}
-      >
-        <View style={[styles.modalCard, showProof ? styles.proofModalCard : styles.questModalCard]}>
-          <View style={styles.modalShell}>
-            <View style={styles.modalTopRow}>
-              <BracketLabel>{showProof ? 'SUBMIT / PROOF' : 'QUEST / DETAILS'}</BracketLabel>
-              <Pressable onPress={onClose} style={styles.closeButton}>
-                <Text style={styles.closeButtonText}>X</Text>
-              </Pressable>
-            </View>
-
-            {showProof ? (
-              <ScrollView
-                style={styles.modalScroll}
-                contentContainerStyle={styles.modalScrollContent}
-                showsVerticalScrollIndicator={false}
-                keyboardShouldPersistTaps="handled"
-              >
-                <ProofForm
-                  questId={quest.id}
-                  questTitle={quest.title}
-                  verificationRequirements={quest.verify}
-                  quest={{
-                    id: quest.id,
-                    title: quest.title,
-                    description: quest.description,
-                    stat_key: quest.statKey,
-                    difficulty: quest.difficulty,
-                    verification_requirements: [quest.verify],
-                  }}
-                  payload={proofPayload}
-                  onSubmitted={(result) => {
-                    setShowProof(false);
-                    onProofReviewed(result.decision);
-                    if (result.decision === 'accepted') {
-                      onVerify();
-                    }
-                  }}
-                  onCancel={() => setShowProof(false)}
-                />
-              </ScrollView>
-            ) : (
-              <View style={styles.modalStaticContent}>
-                <StripeDivider />
-                <Text style={styles.questGateStamp}>QUEST FOUND</Text>
-                <Text style={styles.modalTitle}>{quest.title}</Text>
-                <Text style={styles.modalDesc}>{quest.description}</Text>
-
-                {quest.breakdown && quest.breakdown.length > 0 ? (
-                  <View style={styles.verifyBlock}>
-                  <Text style={styles.verifyHeading}>STEPS</Text>
-                    {quest.breakdown.map((step, index) => (
-                      <Text key={index} style={styles.verifyLine}>{'> '} {step}</Text>
-                    ))}
-                  </View>
-                ) : null}
-
-                <View style={styles.rewardGrid}>
-                  <RewardCell label="EXP" value={`+${quest.xpReward}`} color="#FFD24D" />
-                  <RewardCell label="STAT" value={quest.statKey} color="#C8F2FF" />
-                  <RewardCell label="RISK" value={String(quest.stake)} color="#FF5C72" />
-                  <RewardCell label="DIFFICULTY" value={quest.difficulty.toUpperCase()} color="#C4B5FD" />
-                </View>
-              </View>
-            )}
-            {!showProof ? (
-              <View style={styles.modalFooter}>
-                <SystemButton label="Submit proof" onPress={() => setShowProof(true)} />
-              </View>
-            ) : null}
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    </Overlay>
-  );
-}
-
-function RewardCell({ label, value, color }: { label: string; value: string; color: string }) {
-  return (
-    <View style={styles.rewardCell}>
-      <Text style={styles.rewardLabel}>{label}</Text>
-      <Text style={[styles.rewardValue, { color }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>{value}</Text>
-    </View>
-  );
-}
-
-function LevelUpModal({
-  game,
-  onAllocate,
-}: {
-  game: GameState;
-  onAllocate: (allocation: AllocationInput) => void;
-}) {
-  const pending = game.pendingAllocation;
-  const requiredStatPoints = pending?.statPoints ?? game.unallocatedStatPoints;
-  const requiredSkillPoints = pending?.skillPoints ?? 0;
-  const [statPlan, setStatPlan] = useState<Partial<Record<StatKey, number>>>({});
-  const [skillKey, setSkillKey] = useState<SkillKey | undefined>(undefined);
-  const spentStats = Object.values(statPlan).reduce((sum, value) => sum + (value ?? 0), 0);
-  const canConfirm = spentStats === requiredStatPoints && (requiredSkillPoints === 0 || Boolean(skillKey));
-
-  function adjustPlan(statKey: StatKey, delta: number) {
-    setStatPlan((current) => {
-      const nextValue = Math.max(0, (current[statKey] ?? 0) + delta);
-      const next = { ...current, [statKey]: nextValue };
-      const nextTotal = Object.values(next).reduce((sum, value) => sum + (value ?? 0), 0);
-
-      if (nextTotal > requiredStatPoints) {
-        return current;
-      }
-
-      return next;
-    });
-  }
-
-  return (
-    <Overlay onClose={() => undefined} dimColor="rgba(0, 10, 25, 0.9)">
-      <PanelIn style={styles.levelModal}>
-        <View style={styles.levelModalHeader}>
-          <FlickerText style={styles.notificationRule}>NOTIFICATION</FlickerText>
-          <Text style={styles.levelUpTitle}>LEVEL UP</Text>
-          <Text style={styles.levelUpSubtitle}>YOU HAVE REACHED LV. {String(game.level).padStart(2, '0')}</Text>
-        </View>
-
-        <ScrollView
-          style={styles.levelModalScroll}
-          contentContainerStyle={styles.levelModalScrollContent}
-          showsVerticalScrollIndicator={false}
-        >
-          <Panel>
-            <Text style={styles.verifyHeading}>CHOOSE STAT POINTS</Text>
-            {game.stats.map((stat) => (
-              <View key={stat.key} style={styles.allocationControlRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.statRowLabel}>{stat.key} / {stat.label}</Text>
-                  <Text style={styles.skillDesc}>CURRENT {stat.value} / ADD {statPlan[stat.key] ?? 0}</Text>
-                </View>
-                <Pressable style={styles.pointButton} onPress={() => adjustPlan(stat.key, -1)}>
-                  <Text style={styles.pointButtonText}>-</Text>
-                </Pressable>
-                <Text style={styles.allocationValue}>{statPlan[stat.key] ?? 0}</Text>
-                <Pressable style={styles.pointButton} onPress={() => adjustPlan(stat.key, 1)}>
-                  <Text style={styles.pointButtonText}>+</Text>
-                </Pressable>
-              </View>
-            ))}
-            <View style={styles.unallocatedRow}>
-              <Text style={styles.unallocatedLabel}>STAT POINTS NEEDED</Text>
-              <Text style={styles.unallocatedValue}>{spentStats}/{requiredStatPoints}</Text>
-            </View>
-          </Panel>
-
-          {requiredSkillPoints > 0 ? (
-            <Panel>
-              <Text style={styles.verifyHeading}>CHOOSE ONE SKILL</Text>
-              {game.skills.map((skill) => (
-                <Pressable
-                  key={skill.key}
-                  onPress={() => setSkillKey(skill.key)}
-                  style={[styles.skillSelectRow, skillKey === skill.key && styles.skillSelectRowActive]}
-                >
-                  <View style={styles.activeSkillIcon}>
-                    <SystemIcon name={getSkillIconName(skill)} size={20} color="#C8F2FF" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.skillName}>{skill.name} / LV.{skill.level}</Text>
-                    <Text style={styles.skillDesc}>{skill.unlocked ? 'UPGRADE SKILL' : skill.unlockRequirement}</Text>
-                  </View>
-                </Pressable>
-              ))}
-            </Panel>
-          ) : null}
-        </ScrollView>
-
-        <View style={styles.levelModalFooter}>
-          <View style={styles.levelModalFooterStatus}>
-            <Text style={styles.unallocatedLabel}>POINTS USED</Text>
-            <Text style={styles.unallocatedValue}>
-              {spentStats}/{requiredStatPoints} STAT{requiredSkillPoints > 0 ? ` / ${skillKey ? '1' : '0'}/${requiredSkillPoints} SKILL` : ''}
-            </Text>
-          </View>
-          <SystemButton
-            label={canConfirm ? 'Confirm level up' : 'Use required points'}
-            onPress={() => onAllocate({ stats: statPlan, skillKey })}
-            disabled={!canConfirm}
-            flush
-          />
-        </View>
-      </PanelIn>
-    </Overlay>
-  );
-}
-
-function SystemDirectiveModal({
-  directive,
-  shareCard,
-  onOpenShareCard,
-  onClose,
-}: {
-  directive: SystemDirective;
-  shareCard: ShareCardData | null;
-  onOpenShareCard: (card: ShareCardData) => void;
-  onClose: () => void;
-}) {
-  return (
-    <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.86)">
-      <PanelIn style={styles.directiveModal}>
-        <FlickerText style={styles.notificationRule}>SYSTEM MESSAGE</FlickerText>
-        <Text
-          style={styles.directiveModalTitle}
-          numberOfLines={2}
-          adjustsFontSizeToFit
-          minimumFontScale={0.58}
-        >
-          {directive.notificationTitle}
-        </Text>
-        <Panel>
-          <TypedLine text={directive.systemMessage} style={styles.directiveModalMessage} speed={14} />
-          <StripeDivider />
-          <DirectiveModalRow label="NEXT STEP" detail={directive.nextAction} />
-          <DirectiveModalRow label="UNLOCK CLUE" detail={directive.unlockHint} />
-        </Panel>
-        {shareCard ? (
-          <Pressable
-            onPress={() => onOpenShareCard(shareCard)}
-            style={({ pressed }) => [styles.directiveShareButton, pressed && styles.shareStatusButtonPressed]}
-          >
-            <SystemIcon name="share-variant" size={16} color="#082F49" />
-            <Text style={styles.directiveShareButtonText}>Preview share card</Text>
-          </Pressable>
-        ) : null}
-        <SystemButton label="Got it" onPress={onClose} />
-      </PanelIn>
-    </Overlay>
-  );
-}
-
-function DirectiveModalRow({ label, detail }: { label: string; detail: string }) {
-  return (
-    <View style={styles.directiveModalRow}>
-      <Text style={styles.directiveModalLabel}>{label}</Text>
-      <Text style={styles.directiveModalDetail}>{detail}</Text>
-    </View>
-  );
-}
-
-function PenaltyModal({ details, onClose }: { details: GameState['lastPenalty']; onClose: () => void }) {
-  const statDetail = details && details.statLosses.length > 0
-    ? details.statLosses.map(({ key, amount }) => `${key} -${amount}`).join(' / ')
-    : 'NO STAT DECAY';
-  const xpDetail = details ? `-${details.xpLost} XP` : 'NO XP LOSS';
-  const subtitle = details
-    ? details.reason === 'quest_failed'
-      ? 'QUEST FAILURE RECORDED'
-      : `${details.questCount} UNFINISHED QUEST(S)`
-    : 'QUEST COMPLETION REQUIREMENT NOT MET';
-
-  return (
-    <Overlay onClose={() => undefined} dimColor="rgba(40, 0, 8, 0.88)">
-      <ShakeView style={styles.levelModal}>
-        <FlickerText style={styles.penaltyRule}>---- WARNING ----</FlickerText>
-        <FlickerText style={styles.penaltyTitle}>PENALTY</FlickerText>
-        <Text style={styles.penaltySubtitle}>{subtitle}</Text>
-
-        <Panel tone="failed">
-          <TypedLine text="ENFORCEMENT INITIATED. CONSEQUENCES APPLIED:" style={styles.penaltyIntro} />
-          <PenaltyRow label="XP LOSS" detail={xpDetail} />
-          <PenaltyRow label="STAT DECAY" detail={statDetail} />
-          <PenaltyRow label="STREAK INTERRUPT" detail="DAILY / PROOF STREAK RESET" />
-          <PenaltyRow label="IN-APP ONLY" detail="NO MONEY OR DEVICE LOCK IN V1" />
-        </Panel>
-
-        <Text style={styles.penaltyFinal}>DO NOT DISAPPOINT THE SYSTEM AGAIN.</Text>
-        <DangerButton label="Accept penalty" onPress={onClose} />
-      </ShakeView>
-    </Overlay>
-  );
-}
-
-function PenaltyRow({ label, detail }: { label: string; detail: string }) {
-  return (
-    <View style={styles.penaltyRow}>
-      <Text style={styles.penaltyIcon}>v</Text>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.penaltyRowLabel}>{label}</Text>
-        <Text style={styles.penaltyRowDetail}>{detail}</Text>
-      </View>
-    </View>
-  );
-}
-
-function ShakeView({
-  children,
-  style,
-}: {
-  children: React.ReactNode;
-  style?: object;
-}) {
-  const progress = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    Animated.timing(progress, {
-      toValue: 1,
-      duration: 400,
-      easing: Easing.linear,
-      useNativeDriver: true,
-    }).start();
-  }, [progress]);
-
-  const translateX = progress.interpolate({
-    inputRange: [0, 0.2, 0.4, 0.6, 0.8, 1],
-    outputRange: [0, -4, 4, -2, 2, 0],
-  });
-
-  return <Animated.View style={[style, { transform: [{ translateX }] }]}>{children}</Animated.View>;
-}
-
 function SystemHeader({
   eyebrow,
   title,
@@ -1751,211 +964,4 @@ function OptionGrid({
       })}
     </View>
   );
-}
-
-function BracketLabel({ children, danger }: { children: React.ReactNode; danger?: boolean }) {
-  return (
-    <Text style={[styles.bracketLabel, danger && styles.bracketLabelDanger]}>
-      [ {children} ]
-    </Text>
-  );
-}
-
-function RankDiamond({ rank }: { rank: string }) {
-  return (
-    <View style={styles.rankDiamondWrap}>
-      <View style={styles.rankDiamondOuter} />
-      <View style={styles.rankDiamondInner} />
-      <Text style={styles.rankDiamondText}>{rank}</Text>
-    </View>
-  );
-}
-
-function StatRow({ label, value, last }: { label: string; value: number; last?: boolean }) {
-  return (
-    <View style={[styles.statRow, last && styles.statRowLast]}>
-      <Text style={styles.statRowLabel}>{label}</Text>
-      <Text style={styles.statRowValue}>{value}</Text>
-    </View>
-  );
-}
-
-function CompactStatTile({ stat, onPress }: { stat: GameState['stats'][number]; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.compactStatTile, pressed && styles.compactStatTilePressed]}>
-      <View style={styles.compactStatCopy}>
-        <Text style={styles.compactStatKey}>{stat.key}</Text>
-        <Text style={styles.compactStatName} numberOfLines={1}>{stat.label}</Text>
-      </View>
-      <Text style={styles.compactStatValue}>{stat.value}</Text>
-    </Pressable>
-  );
-}
-
-function StatInfoModal({ stat, onClose }: { stat: GameState['stats'][number]; onClose: () => void }) {
-  const band = getStatBand(stat.value);
-  const details: Record<StatKey, { role: string; effects: string[] }> = {
-    STR: {
-      role: 'Strength powers physical effort and hard execution quests.',
-      effects: ['Helps body/workout quests feel more natural.', 'Improves Overdrive-style pressure rewards.', 'Represents force, output, and raw push.'],
-    },
-    AGI: {
-      role: 'Agility controls speed, restart ability, and cooldowns.',
-      effects: ['Lowers skill cooldown time.', 'Helps short action quests and recovery quests.', 'Represents momentum and switching quickly.'],
-    },
-    VIT: {
-      role: 'Vitality protects HP and failure resistance.',
-      effects: ['Supports Shield and penalty resistance.', 'Helps health, sleep, food, and energy quests.', 'Represents how much pressure you can carry.'],
-    },
-    INT: {
-      role: 'Intellect improves planning and skill efficiency.',
-      effects: ['Lowers MP cost for skills.', 'Helps study, work, and planning quests.', 'Represents clarity, strategy, and learning.'],
-    },
-    SNS: {
-      role: 'Sense improves proof quality and detail.',
-      effects: ['Helps the app understand notes, photos, and timers.', 'Supports breakdown and deadline-control skills.', 'Represents awareness, tracking, and pattern reading.'],
-    },
-    CHA: {
-      role: 'Charisma powers social pressure and accountability.',
-      effects: ['Helps quests that involve updates, asking, or reporting.', 'Supports social proof and commitment quests.', 'Represents communication and presence.'],
-    },
-  };
-  const info = details[stat.key];
-
-  return (
-    <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.86)">
-      <PanelIn style={styles.statInfoModal}>
-        <FlickerText style={styles.notificationRule}>ATTRIBUTE</FlickerText>
-        <View style={styles.statInfoHeader}>
-          <View>
-            <Text style={styles.statInfoKey}>{stat.key}</Text>
-            <Text style={styles.statInfoName}>{stat.label}</Text>
-          </View>
-          <Text style={styles.statInfoValue}>{stat.value}</Text>
-        </View>
-        <Panel>
-          <DirectiveModalRow label="CURRENT SCALE" detail={`${band.label} / ${band.range}. ${band.description}`} />
-          <DirectiveModalRow label="WHAT IT DOES" detail={info.role} />
-          {info.effects.map((effect, index) => (
-            <DirectiveModalRow key={effect} label={`EFFECT ${index + 1}`} detail={effect} />
-          ))}
-        </Panel>
-        <SystemButton label="Got it" onPress={onClose} />
-      </PanelIn>
-    </Overlay>
-  );
-}
-
-function StatusMiniTile({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.statusMiniTile}>
-      <Text style={styles.statusMiniLabel}>{label}</Text>
-      <Text style={styles.statusMiniValue}>{value}</Text>
-    </View>
-  );
-}
-
-function ResourceBar({
-  label,
-  value,
-  max,
-  color,
-  suffix,
-}: {
-  label: string;
-  value: number;
-  max: number;
-  color: string;
-  suffix?: string;
-}) {
-  const pct = Math.max(0, Math.min(100, Math.round((value / max) * 100)));
-  const fill = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    Animated.timing(fill, {
-      toValue: pct,
-      duration: 600,
-      easing: Easing.bezier(0.2, 0.8, 0.2, 1),
-      useNativeDriver: false,
-    }).start();
-  }, [fill, pct]);
-
-  const width = fill.interpolate({
-    inputRange: [0, 100],
-    outputRange: ['0%', '100%'],
-  });
-
-  return (
-    <View style={styles.resourceBlock}>
-      <View style={styles.resourceLabelRow}>
-        <Text style={styles.resourceLabel}>{label}</Text>
-        <Text style={styles.resourceValue}>
-          <Text style={{ color }}>{value}</Text>
-          <Text style={styles.resourceMax}> / {max}</Text>
-        </Text>
-      </View>
-      <View style={styles.resourceTrack}>
-        <Animated.View style={[styles.resourceFill, { width, backgroundColor: color }]} />
-        <View style={styles.resourceSegments}>
-          {Array.from({ length: 10 }).map((_, index) => (
-            <View key={index} style={styles.resourceSegment} />
-          ))}
-        </View>
-      </View>
-      {suffix ? <Text style={styles.resourceSuffix}>{suffix}</Text> : null}
-    </View>
-  );
-}
-
-function SectionTitle({ title }: { title: string }) {
-  return (
-    <View style={styles.sectionTitleRow}>
-      <View style={styles.titleRule} />
-      <Text style={styles.sectionTitle}>{title}</Text>
-      <View style={styles.titleRule} />
-    </View>
-  );
-}
-
-function StripeDivider() {
-  return (
-    <View style={styles.stripeDivider}>
-      {Array.from({ length: 32 }).map((_, index) => (
-        <View key={index} style={styles.stripeMark} />
-      ))}
-    </View>
-  );
-}
-
-function MetaChip({ label }: { label: string }) {
-  return (
-    <View style={styles.metaChip}>
-      <Text style={styles.metaChipText}>{label}</Text>
-    </View>
-  );
-}
-
-function TraitRow({ title, body }: { title: string; body: string }) {
-  return (
-    <View style={styles.traitRow}>
-      <Text style={styles.traitTitle}>{title}</Text>
-      <Text style={styles.traitBody}>{body}</Text>
-    </View>
-  );
-}
-
-function DetailLine({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.detailLine}>
-      <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={styles.detailValue}>{value}</Text>
-    </View>
-  );
-}
-
-function formatTime(timestamp: number) {
-  return new Intl.DateTimeFormat('en', {
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(timestamp));
 }
