@@ -182,7 +182,7 @@ function createMinimalProfileContext(userId: string, quest: ReturnType<typeof no
     system_persona: 'TACTICIAN',
     proof_style: 'mixed',
     pressure_level: 'standard',
-    daily_minutes: 60,
+    daily_minutes: 1440,
     quests: quest ? [{ ...quest, status: 'pending' }] : [],
     user_stats: [],
     ai_memories: [],

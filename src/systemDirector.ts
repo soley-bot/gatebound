@@ -37,7 +37,7 @@ export function buildCompactAiPayload(state: GameState, task: AiPayloadTask, eve
       goals: context.profile.goals.slice(0, 3),
       pressure: context.profile.pressureLevel,
       proof: context.profile.proofStyle,
-      dailyMinutes: context.profile.dailyMinutes,
+      dailyCycleHours: 24,
     },
     stats: state.stats.map((stat) => ({
       key: stat.key,

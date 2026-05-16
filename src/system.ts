@@ -27,6 +27,8 @@ import {
 import {
   applySystemRewardDrops,
   getNewlyUnlockedTitles,
+  getSkillUnlockClue,
+  getTitleUnlockClue,
   getTitleProgress,
   unlockTitles,
 } from './systemRewards';
@@ -49,6 +51,8 @@ export {
 } from './systemProfile';
 export {
   getNewlyUnlockedTitles,
+  getSkillUnlockClue,
+  getTitleUnlockClue,
   getTitleProgress,
 } from './systemRewards';
 
@@ -259,6 +263,13 @@ export type AiMemory = {
   weakestStat: StatKey;
   blockers: string[];
   completedHours: number[];
+};
+
+export type SystemMemorySummary = {
+  bestCompletionTime: string;
+  strongestHabit: string;
+  repeatedBlocker: string;
+  preferredProof: string;
 };
 
 export type LogEntry = {
@@ -479,6 +490,7 @@ export function completeQuest(state: GameState, questId: string): GameState {
     ...(rankedUp ? [createLog('RANK', 'Rank up ready.')] : []),
     ...state.logs,
   ];
+  const completionHour = new Date().getHours();
 
   return recalculateDerivedState({
     ...state,
@@ -500,6 +512,10 @@ export function completeQuest(state: GameState, questId: string): GameState {
     proofStreak: state.proofStreak + 1,
     bossStreak: quest.difficulty === 'boss' ? state.bossStreak + 1 : state.bossStreak,
     completedCycles: allOtherQuestsComplete ? state.completedCycles + 1 : state.completedCycles,
+    aiMemory: {
+      ...state.aiMemory,
+      completedHours: [...state.aiMemory.completedHours, completionHour].slice(-30),
+    },
     logs,
   });
 }
@@ -868,6 +884,32 @@ export function buildSystemContext(state: GameState) {
   };
 }
 
+export function getSystemMemorySummary(state: GameState): SystemMemorySummary {
+  const memory = state.aiMemory;
+  const preferredStat = memory.preferredQuestStats[0];
+  const failedStat = memory.repeatedFailures[0];
+  const preferredProof = memory.proofQualityTrend === 'strong'
+    ? 'proof streak is strong'
+    : memory.proofQualityTrend === 'steady'
+    ? 'proof notes are becoming steady'
+    : memory.proofQualityTrend === 'weak'
+    ? 'proof needs clearer detail'
+    : 'waiting for more proof';
+
+  return {
+    bestCompletionTime: memory.bestCompletionHour === null
+      ? 'learning your best time'
+      : `around ${formatHour(memory.bestCompletionHour)}`,
+    strongestHabit: preferredStat
+      ? `${preferredStat} quests are your strongest signal`
+      : `${memory.strongestStat} is your strongest stat`,
+    repeatedBlocker: failedStat
+      ? `${failedStat} quests need smaller steps`
+      : 'no repeated block found yet',
+    preferredProof,
+  };
+}
+
 export function createLog(type: LogType, text: string): LogEntry {
   return {
     id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -1051,6 +1093,8 @@ function createMemoryFromState(state: GameState): AiMemory {
     .filter((quest) => quest.status === 'complete')
     .map((quest) => quest.statKey);
 
+  const completedHours = state.aiMemory.completedHours.slice(-30);
+
   return {
     ...state.aiMemory,
     repeatedFailures: unique(failedStats).slice(0, 3),
@@ -1058,7 +1102,25 @@ function createMemoryFromState(state: GameState): AiMemory {
     proofQualityTrend: state.proofStreak >= 10 ? 'strong' : state.proofStreak >= 3 ? 'steady' : state.failedQuestCount > 2 ? 'weak' : state.aiMemory.proofQualityTrend,
     strongestStat: getStrongestStat(state.stats),
     weakestStat: getWeakestStat(state.stats),
+    bestCompletionHour: getMostFrequentHour(completedHours),
+    completedHours,
   };
+}
+
+function getMostFrequentHour(hours: number[]) {
+  if (hours.length === 0) return null;
+
+  const counts = hours.reduce<Record<number, number>>((acc, hour) => {
+    acc[hour] = (acc[hour] ?? 0) + 1;
+    return acc;
+  }, {});
+
+  return Number(Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? hours[hours.length - 1]);
+}
+
+function formatHour(hour: number) {
+  const hour12 = hour % 12 || 12;
+  return `${hour12}${hour >= 12 ? 'PM' : 'AM'}`;
 }
 
 function hasTitle(state: GameState, titleKey: TitleKey) {

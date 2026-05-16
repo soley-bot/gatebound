@@ -45,7 +45,7 @@ export function buildCompactSystemPayload(task: PayloadTask, context: Record<str
         goals: clampList(context.goals, [], 3, 90),
         pressure: context.pressure_level ?? 'standard',
         proof: context.proof_style ?? 'mixed',
-        dailyMinutes: context.daily_minutes ?? 60,
+        dailyCycleHours: 24,
       },
       stats: stats.slice(0, 6).map((stat) => ({
         key: stat.stat_key,

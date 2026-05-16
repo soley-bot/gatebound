@@ -3,7 +3,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   buildSystemContext,
+  getSkillUnlockClue,
   getTitleProgress,
+  getTitleUnlockClue,
   type GameState,
   type SkillKey,
 } from '../system';
@@ -106,6 +108,8 @@ export default function SkillsScreen({
           {game.titles.map((title) => {
             const progress = getTitleProgress(game, title.key);
             const progressPct = Math.min(100, Math.round((progress.current / progress.target) * 100));
+            const mysteryName = title.unlocked ? title.name : '??? TITLE';
+            const clue = getTitleUnlockClue(game, title.key);
             return (
               <Pressable
                 key={title.key}
@@ -126,14 +130,14 @@ export default function SkillsScreen({
                 </PulseIconFrame>
                 <View style={styles.artifactTileBody}>
                   <View style={styles.artifactLineTop}>
-                    <Text style={styles.skillName} numberOfLines={1}>{title.name}</Text>
-                    <Text style={styles.skillLevel}>{title.unlocked ? 'OWNED' : 'LOCKED'}</Text>
+                    <Text style={styles.skillName} numberOfLines={1}>{mysteryName}</Text>
+                    <Text style={styles.skillLevel}>{title.unlocked ? 'OWNED' : 'HIDDEN'}</Text>
                   </View>
                   <View style={styles.titleProgressTrackCompact}>
                     <View style={[styles.titleProgressFill, { width: `${progressPct}%` }]} />
                   </View>
                   <Text style={styles.artifactMeta} numberOfLines={1}>
-                    {title.unlocked ? 'Unlocked' : `${progress.current}/${progress.target} ${progress.label}`}
+                    {title.unlocked ? 'Unlocked' : clue}
                   </Text>
                 </View>
               </Pressable>
@@ -150,6 +154,7 @@ export default function SkillsScreen({
         <View style={styles.artifactListCompact}>
           {activeSkills.map((skill) => {
             const runtime = getSkillRuntime(skill);
+            const mysteryName = skill.unlocked ? `${skill.name} / LV.${skill.level}` : '??? SKILL';
             return (
               <Pressable
                 key={skill.key}
@@ -166,13 +171,13 @@ export default function SkillsScreen({
                 </PulseIconFrame>
                 <View style={styles.artifactTileBody}>
                   <View style={styles.artifactLineTop}>
-                    <Text style={styles.skillName} numberOfLines={1}>{skill.name} / LV.{skill.level}</Text>
+                    <Text style={styles.skillName} numberOfLines={1}>{mysteryName}</Text>
                     <Text style={[styles.artifactState, runtime.ready && styles.artifactStateReady]}>
-                      {runtime.ready ? 'READY' : skill.unlocked ? 'LIMIT' : 'LOCKED'}
+                      {runtime.ready ? 'READY' : skill.unlocked ? 'LIMIT' : 'HIDDEN'}
                     </Text>
                   </View>
                   <Text style={styles.artifactMeta} numberOfLines={1}>
-                    {runtime.blockedReason ?? `${runtime.effectiveCost} MP / CD ${runtime.effectiveCooldown}h`}
+                    {skill.unlocked ? runtime.blockedReason ?? `${runtime.effectiveCost} MP / CD ${runtime.effectiveCooldown}h` : getSkillUnlockClue(game, skill.key)}
                   </Text>
                 </View>
                 <SystemIcon name="chevron-right" size={18} color="rgba(186, 230, 253, 0.48)" />

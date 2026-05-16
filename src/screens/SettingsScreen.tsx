@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrollView } from 'react-native';
 
 import {
@@ -14,6 +14,12 @@ import {
 } from './settings/sections';
 import { styles } from './settings/styles';
 import { cancelDailyQuestReminder, scheduleDailyQuestReminder } from '../notifications';
+import {
+  defaultReminderPreference,
+  loadReminderPreference,
+  saveReminderPreference,
+  type ReminderPreference,
+} from '../storage';
 
 type Props = {
   profile: Profile | null;
@@ -63,6 +69,21 @@ function SettingsScreen({
   const [notificationBusy, setNotificationBusy] = useState(false);
   const [notificationMessage, setNotificationMessage] = useState<string | null>(null);
   const [notificationError, setNotificationError] = useState<string | null>(null);
+  const [reminderPreference, setReminderPreference] = useState<ReminderPreference>(defaultReminderPreference);
+
+  useEffect(() => {
+    let mounted = true;
+
+    void loadReminderPreference().then((preference) => {
+      if (mounted) {
+        setReminderPreference(preference);
+      }
+    });
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   async function handleSave() {
     setSaving(true);
@@ -73,7 +94,7 @@ function SettingsScreen({
       systemPersona,
       baseline: profile?.baseline ?? 'intermediate',
       pressureLevel: profile?.pressureLevel ?? 'standard',
-      dailyMinutes: profile?.dailyMinutes ?? 60,
+      dailyMinutes: profile?.dailyMinutes ?? 1440,
       proofStyle: profile?.proofStyle ?? 'mixed',
       name: name.trim(),
       focus: focus.trim(),
@@ -141,12 +162,15 @@ function SettingsScreen({
     setNotificationBusy(true);
     setNotificationMessage(null);
     setNotificationError(null);
-    const result = await scheduleDailyQuestReminder(20, 0);
+    const result = await scheduleDailyQuestReminder(reminderPreference.hour, reminderPreference.minute);
     setNotificationBusy(false);
     if (result.error) {
       setNotificationError(result.error);
     } else {
-      setNotificationMessage('DAILY REMINDER ENABLED');
+      const nextPreference = { ...reminderPreference, enabled: true };
+      setReminderPreference(nextPreference);
+      await saveReminderPreference(nextPreference);
+      setNotificationMessage(`GATE REMINDER SET / ${formatReminderTime(nextPreference)}`);
       setTimeout(() => setNotificationMessage(null), 3000);
     }
   }
@@ -157,9 +181,27 @@ function SettingsScreen({
     setNotificationMessage(null);
     setNotificationError(null);
     await cancelDailyQuestReminder();
+    const nextPreference = { ...reminderPreference, enabled: false };
+    setReminderPreference(nextPreference);
+    await saveReminderPreference(nextPreference);
     setNotificationBusy(false);
     setNotificationMessage('DAILY REMINDER OFF');
     setTimeout(() => setNotificationMessage(null), 3000);
+  }
+
+  async function handleReminderTimeChange(deltaHour: number) {
+    const nextPreference = {
+      ...reminderPreference,
+      hour: (reminderPreference.hour + deltaHour + 24) % 24,
+    };
+    setReminderPreference(nextPreference);
+    await saveReminderPreference(nextPreference);
+
+    if (nextPreference.enabled) {
+      await scheduleDailyQuestReminder(nextPreference.hour, nextPreference.minute);
+      setNotificationMessage(`GATE REMINDER MOVED / ${formatReminderTime(nextPreference)}`);
+      setTimeout(() => setNotificationMessage(null), 3000);
+    }
   }
 
   return (
@@ -195,6 +237,8 @@ function SettingsScreen({
         busy={notificationBusy}
         message={notificationMessage}
         error={notificationError}
+        preference={reminderPreference}
+        onTimeChange={handleReminderTimeChange}
         onEnable={handleEnableNotifications}
         onDisable={handleDisableNotifications}
       />
@@ -222,3 +266,9 @@ function SettingsScreen({
 }
 
 export default SettingsScreen;
+
+function formatReminderTime(preference: ReminderPreference) {
+  const hour12 = preference.hour % 12 || 12;
+  const suffix = preference.hour >= 12 ? 'PM' : 'AM';
+  return `${hour12}:${String(preference.minute).padStart(2, '0')} ${suffix}`;
+}

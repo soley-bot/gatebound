@@ -22,7 +22,7 @@ export function normalizeProfile(profile: Partial<Profile>): Profile {
     systemPersona: isSystemPersona(profile.systemPersona) ? profile.systemPersona : 'TACTICIAN',
     baseline: isBaseline(profile.baseline) ? profile.baseline : 'intermediate',
     pressureLevel: isPressureLevel(profile.pressureLevel) ? profile.pressureLevel : 'standard',
-    dailyMinutes: Number.isFinite(profile.dailyMinutes) ? Math.max(15, Math.min(240, Math.round(profile.dailyMinutes ?? 60))) : 60,
+    dailyMinutes: Number.isFinite(profile.dailyMinutes) ? Math.max(15, Math.min(1440, Math.round(profile.dailyMinutes ?? 1440))) : 1440,
     proofStyle: isProofStyle(profile.proofStyle) ? profile.proofStyle : 'mixed',
   };
 }
@@ -37,7 +37,7 @@ export function createStarterProfile(scanMaterial = ''): Profile {
     systemPersona: 'TACTICIAN',
     baseline: 'intermediate',
     pressureLevel: 'standard',
-    dailyMinutes: 60,
+    dailyMinutes: 1440,
     proofStyle: 'mixed',
   });
 }
@@ -70,7 +70,7 @@ export function createSystemProtocol(profileInput: Partial<Profile> | null, stat
     rankPath: ['E: finish daily quests', 'D: complete a weekly boss quest', 'C+: unlock special class trials'],
     questDoctrine: [
       persona.questDirective,
-      `Respect daily budget ${profile.dailyMinutes}m and pressure ${profile.pressureLevel}.`,
+      `Use one 24-hour daily cycle and pressure ${profile.pressureLevel}.`,
       'Create main, side, and proof quests from the current path, not generic habits.',
     ],
     rewardDoctrine: [

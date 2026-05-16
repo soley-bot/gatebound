@@ -40,8 +40,8 @@ export async function scheduleDailyQuestReminder(hour = 20, minute = 0) {
   await Notifications.scheduleNotificationAsync({
     identifier: DAILY_REMINDER_ID,
     content: {
-      title: 'Gatebound check-in',
-      body: 'Open The System and clear one quest with proof.',
+      title: 'Gate Opened',
+      body: "The System has prepared today's trial. Clear 1 quest before reset.",
       sound: true,
     },
     trigger: {

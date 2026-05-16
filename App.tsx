@@ -58,6 +58,7 @@ import {
 } from './src/components/app-shell/ShellPrimitives';
 import { SystemBackground } from './src/components/app-shell/SystemBackground';
 import ProofForm from './src/components/ProofForm';
+import { ShareCardModal } from './src/components/share/ShareCardModal';
 import SystemChat from './src/components/SystemChat';
 import {
   FlickerText,
@@ -77,6 +78,7 @@ import {
   createFallbackSystemDirective,
 } from './src/systemDirector';
 import { impactHaptic, successHaptic, tapHaptic, warningHaptic } from './src/deviceFeedback';
+import { buildShareCardData, type ShareCardData, type ShareCardKind } from './src/shareCard';
 import {
   AllocationInput,
   GameState,
@@ -101,6 +103,7 @@ import {
   createQuestFromGeneratedInput,
   createStarterProfile,
   getNewlyUnlockedTitles,
+  getSystemMemorySummary,
   getSystemPersona,
   initializeProfile,
   initializeProfileWithQuests,
@@ -417,7 +420,6 @@ function QuickScanScreen({
   const [systemPersona, setSystemPersona] = useState<SystemPersonaKey>('TACTICIAN');
   const [baseline, setBaseline] = useState<BaselineKey>('intermediate');
   const [pressureLevel, setPressureLevel] = useState<PressureLevel>('standard');
-  const [dailyMinutes, setDailyMinutes] = useState('60');
   const [proofStyle, setProofStyle] = useState<ProofStyle>('mixed');
 
   const canSubmit = name.trim().length > 0 && focus.trim().length > 0;
@@ -439,7 +441,7 @@ function QuickScanScreen({
       systemPersona,
       baseline,
       pressureLevel,
-      dailyMinutes: Number(dailyMinutes) || 60,
+      dailyMinutes: 1440,
       proofStyle,
     });
   }
@@ -537,7 +539,6 @@ function QuickScanScreen({
                 value={pressureLevel}
                 onChange={(value) => setPressureLevel(value as PressureLevel)}
               />
-              <TimeBudgetField value={dailyMinutes} onChange={setDailyMinutes} />
               <OptionGrid
                 options={[
                   { value: 'note', label: 'Note', detail: 'written proof' },
@@ -607,6 +608,8 @@ function MainApp({
   const [levelUp, setLevelUp] = useState(false);
   const [penalty, setPenalty] = useState(false);
   const [directive, setDirective] = useState<SystemDirective | null>(null);
+  const [directiveShareCard, setDirectiveShareCard] = useState<ShareCardData | null>(null);
+  const [openShareCard, setOpenShareCard] = useState<ShareCardData | null>(null);
   const [booting, setBooting] = useState(!game.bootShown);
   const [floatingText, setFloatingText] = useState<string | null>(null);
   const [chatKeyboardOpen, setChatKeyboardOpen] = useState(false);
@@ -645,18 +648,20 @@ function MainApp({
       successHaptic();
       triggerSystemDirective('title_unlocked', {
         summary: `${newlyUnlocked.map((title) => title.name).join(', ')} title signal unlocked.`,
-      });
+      }, buildShareCardData(game, 'title_unlocked', { title: newlyUnlocked[0] }));
     }
   }, [game.titles]);
 
   function triggerSystemDirective(
     eventType: SystemEventType,
     event: Partial<{ summary: string; questId: string; proofDecision: ProofDecision; xpDelta: number }> = {},
+    shareCard?: ShareCardData | null,
   ) {
     const payload = buildSystemEventPayload(game, eventType, event);
     const fallback = createFallbackSystemDirective(game, eventType);
 
     setDirective(fallback);
+    setDirectiveShareCard(shareCard ?? createShareCardForEvent(eventType, game));
     void syncSystemDirective(eventType, payload).then((remoteDirective) => {
       const nextDirective = remoteDirective ?? fallback;
       onApplyDirective(nextDirective);
@@ -667,13 +672,16 @@ function MainApp({
   }
 
   function completeFromModal(quest: Quest) {
+    const projectedState = completeQuest(game, quest.id);
+    const allComplete = projectedState.quests.every((item) => item.status !== 'pending');
+    const shareKind: ShareCardKind | null = allComplete ? 'daily_clear' : projectedState.proofStreak > 0 && projectedState.proofStreak % 3 === 0 ? 'proof_streak' : null;
     successHaptic();
     onCompleteQuest(quest.id);
     triggerSystemDirective('quest_completed', {
       questId: quest.id,
       summary: `${quest.title} completed and accepted.`,
       xpDelta: quest.xpReward,
-    });
+    }, shareKind ? buildShareCardData(projectedState, shareKind) : null);
     setOpenQuest(null);
     setFloatingText(`+${quest.xpReward} EXP`);
 
@@ -684,7 +692,7 @@ function MainApp({
         triggerSystemDirective('level_up', {
           questId: quest.id,
           summary: `${quest.title} pushed the user past the next level threshold.`,
-        });
+        }, buildShareCardData(projectedState, 'level_up'));
       }, 520);
     }
 
@@ -714,7 +722,12 @@ function MainApp({
       ) : null}
 
       <View style={styles.contentFrame}>
-        {game.activeTab === 'Status' ? <StatusOverviewScreen game={game} /> : null}
+        {game.activeTab === 'Status' ? (
+          <StatusOverviewScreen
+            game={game}
+            onOpenShareCard={() => setOpenShareCard(buildShareCardData(game, 'awakening'))}
+          />
+        ) : null}
         {game.activeTab === 'Quests' ? (
           <QuestsScreen
             game={game}
@@ -822,17 +835,35 @@ function MainApp({
             setLevelUp(false);
             triggerSystemDirective('level_up', {
               summary: `Level ${game.level} allocation confirmed by the user.`,
-            });
+            }, buildShareCardData(game, 'level_up'));
           }}
         />
       ) : null}
       {penalty ? <PenaltyModal details={game.lastPenalty} onClose={() => setPenalty(false)} /> : null}
       {directive && !levelUp && !penalty && !booting ? (
-        <SystemDirectiveModal directive={directive} onClose={() => setDirective(null)} />
+        <SystemDirectiveModal
+          directive={directive}
+          shareCard={directiveShareCard}
+          onOpenShareCard={(card) => setOpenShareCard(card)}
+          onClose={() => {
+            setDirective(null);
+            setDirectiveShareCard(null);
+          }}
+        />
       ) : null}
+      {openShareCard ? <ShareCardModal card={openShareCard} onClose={() => setOpenShareCard(null)} /> : null}
       {booting ? <BootSequence onDone={() => { setBooting(false); onMarkBootShown(); }} /> : null}
     </View>
   );
+}
+
+function createShareCardForEvent(eventType: SystemEventType, game: GameState): ShareCardData | null {
+  if (eventType === 'level_up') return buildShareCardData(game, 'level_up');
+  if (eventType === 'title_unlocked') return buildShareCardData(game, 'title_unlocked');
+  if (eventType === 'quest_completed' && game.proofStreak > 0 && game.proofStreak % 3 === 0) {
+    return buildShareCardData(game, 'proof_streak');
+  }
+  return null;
 }
 
 function StatusScreen({ game }: { game: GameState }) {
@@ -919,7 +950,13 @@ function StatusScreen({ game }: { game: GameState }) {
   );
 }
 
-function StatusOverviewScreen({ game }: { game: GameState }) {
+function StatusOverviewScreen({
+  game,
+  onOpenShareCard,
+}: {
+  game: GameState;
+  onOpenShareCard: () => void;
+}) {
   const [selectedStat, setSelectedStat] = useState<GameState['stats'][number] | null>(null);
   const xpProgress = (game.xp % 200) / 200;
   const profile = game.profile;
@@ -932,6 +969,7 @@ function StatusOverviewScreen({ game }: { game: GameState }) {
   const hiddenTrial = context.protocol.hiddenTrial || 'Complete one visible proof before the next daily reset.';
   const nextObjective = activeQuest?.title ?? (game.quests.length ? 'Wait for the next quest reset' : 'Start your first quests');
   const resetLabel = `${String(game.dailyResetHour).padStart(2, '0')}:00`;
+  const memory = getSystemMemorySummary(game);
 
   return (
     <>
@@ -963,6 +1001,13 @@ function StatusOverviewScreen({ game }: { game: GameState }) {
           <ResourceBar label="MP" value={game.mp} max={100} color="#6BDBFF" />
           <ResourceBar label="EXP" value={Math.round(xpProgress * 100)} max={100} color="#FFD24D" suffix={`NEXT LV / ${200 - (game.xp % 200)}`} />
         </View>
+        <Pressable
+          onPress={onOpenShareCard}
+          style={({ pressed }) => [styles.shareStatusButton, pressed && styles.shareStatusButtonPressed]}
+        >
+          <SystemIcon name="share-variant" size={16} color="#082F49" />
+          <Text style={styles.shareStatusButtonText}>Share status</Text>
+        </Pressable>
       </Panel>
 
       <Panel compact>
@@ -997,9 +1042,31 @@ function StatusOverviewScreen({ game }: { game: GameState }) {
           ))}
         </View>
       </Panel>
+
+      <Panel compact>
+        <View style={styles.identityHeader}>
+          <BracketLabel>SYSTEM / MEMORY</BracketLabel>
+          <Text style={styles.idText}>LOCAL</Text>
+        </View>
+        <View style={styles.memoryGrid}>
+          <MemoryChip label="BEST TIME" value={memory.bestCompletionTime} />
+          <MemoryChip label="HABIT" value={memory.strongestHabit} />
+          <MemoryChip label="BLOCK" value={memory.repeatedBlocker} />
+          <MemoryChip label="PROOF" value={memory.preferredProof} />
+        </View>
+      </Panel>
     </ScrollView>
     {selectedStat ? <StatInfoModal stat={selectedStat} onClose={() => setSelectedStat(null)} /> : null}
     </>
+  );
+}
+
+function MemoryChip({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.memoryChip}>
+      <Text style={styles.memoryChipLabel}>{label}</Text>
+      <Text style={styles.memoryChipValue} numberOfLines={2}>{value}</Text>
+    </View>
   );
 }
 
@@ -1404,9 +1471,13 @@ function LevelUpModal({
 
 function SystemDirectiveModal({
   directive,
+  shareCard,
+  onOpenShareCard,
   onClose,
 }: {
   directive: SystemDirective;
+  shareCard: ShareCardData | null;
+  onOpenShareCard: (card: ShareCardData) => void;
   onClose: () => void;
 }) {
   return (
@@ -1427,6 +1498,15 @@ function SystemDirectiveModal({
           <DirectiveModalRow label="NEXT STEP" detail={directive.nextAction} />
           <DirectiveModalRow label="UNLOCK CLUE" detail={directive.unlockHint} />
         </Panel>
+        {shareCard ? (
+          <Pressable
+            onPress={() => onOpenShareCard(shareCard)}
+            style={({ pressed }) => [styles.directiveShareButton, pressed && styles.shareStatusButtonPressed]}
+          >
+            <SystemIcon name="share-variant" size={16} color="#082F49" />
+            <Text style={styles.directiveShareButtonText}>Preview share card</Text>
+          </Pressable>
+        ) : null}
         <SystemButton label="Got it" onPress={onClose} />
       </PanelIn>
     </Overlay>
@@ -1565,47 +1645,6 @@ function Field({
         multiline={multiline}
         numberOfLines={multiline ? 4 : 1}
         style={[styles.input, multiline && styles.scanInputMulti]}
-      />
-    </View>
-  );
-}
-
-function TimeBudgetField({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const choices = ['30', '60', '90'];
-
-  return (
-    <View style={styles.field}>
-      <Text style={styles.fieldLabel}>Daily quest time</Text>
-      <Text style={styles.fieldHint}>
-        This is the total time the app can ask from you each day. 60 means about one hour.
-      </Text>
-      <View style={styles.timeChoiceRow}>
-        {choices.map((choice) => {
-          const selected = value === choice;
-          return (
-            <Pressable
-              key={choice}
-              onPress={() => onChange(choice)}
-              style={[styles.timeChoice, selected && styles.timeChoiceSelected]}
-            >
-              <Text style={[styles.timeChoiceText, selected && styles.timeChoiceTextSelected]}>{choice} min</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <TextInput
-        value={value}
-        onChangeText={(next) => onChange(next.replace(/[^0-9]/g, '').slice(0, 3))}
-        placeholder="60"
-        placeholderTextColor="#64748B"
-        keyboardType="numeric"
-        style={styles.input}
       />
     </View>
   );

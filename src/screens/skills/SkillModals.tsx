@@ -2,6 +2,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   getSkillEffectSummary,
+  getSkillUnlockClue,
+  getTitleUnlockClue,
   getTitleProgress,
   type GameState,
   type Quest,
@@ -48,6 +50,7 @@ export function ArtifactDetailModal({
     const title = artifact.item;
     const progress = getTitleProgress(game, title.key);
     const progressPct = Math.min(100, Math.round((progress.current / progress.target) * 100));
+    const mysteryName = title.unlocked ? title.name : '??? TITLE';
 
     return (
       <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.9)">
@@ -57,21 +60,21 @@ export function ArtifactDetailModal({
               <SystemIcon name={getTitleIconName(title)} size={30} color={title.unlocked ? '#02101F' : '#6BDBFF'} />
             </PulseIconFrame>
             <View style={{ flex: 1 }}>
-              <Text style={styles.questGateStamp}>{title.unlocked ? 'TITLE UNLOCKED' : 'TITLE LOCKED'}</Text>
-              <Text style={styles.directiveModalTitle}>{title.name}</Text>
+              <Text style={styles.questGateStamp}>{title.unlocked ? 'TITLE UNLOCKED' : 'HIDDEN TITLE'}</Text>
+              <Text style={styles.directiveModalTitle}>{mysteryName}</Text>
               <Text style={styles.artifactOrigin}>{title.origin ? `${title.origin.toUpperCase()} REWARD` : 'CORE TITLE'}</Text>
             </View>
           </View>
           <Panel>
-            <Text style={styles.directiveModalMessage}>{title.unlocked ? title.effect : title.desc}</Text>
+            <Text style={styles.directiveModalMessage}>{title.unlocked ? title.effect : 'The System has detected a locked title signal.'}</Text>
             <View style={styles.titleProgressTrackDetail}>
               <View style={[styles.titleProgressFill, { width: `${progressPct}%` }]} />
             </View>
             <DirectiveModalRow
               label="PROGRESS"
-              detail={title.unlocked ? 'Unlocked.' : `${progress.current}/${progress.target} ${progress.label}`}
+              detail={title.unlocked ? 'Unlocked.' : getTitleUnlockClue(game, title.key)}
             />
-            <DirectiveModalRow label="NOTE" detail={title.desc} />
+            <DirectiveModalRow label="CLUE" detail={title.unlocked ? title.desc : `${progress.current}/${progress.target} ${progress.label}`} />
           </Panel>
           <SystemButton label="Close" onPress={onClose} />
         </PanelIn>
@@ -82,6 +85,7 @@ export function ArtifactDetailModal({
   const skill = artifact.item;
   const runtime = artifact.runtime;
   const canActivate = skill.unlocked && runtime.ready;
+  const mysteryName = skill.unlocked ? `${skill.name} / LV.${skill.level}` : '??? SKILL';
 
   return (
     <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.9)">
@@ -91,17 +95,19 @@ export function ArtifactDetailModal({
             <SystemIcon name={getSkillIconName(skill)} size={30} color="#C8F2FF" />
           </PulseIconFrame>
           <View style={{ flex: 1 }}>
-            <Text style={styles.questGateStamp}>{canActivate ? 'SKILL READY' : skill.unlocked ? 'SKILL LIMITED' : 'LOCKED SKILL'}</Text>
-            <Text style={styles.directiveModalTitle}>{skill.name} / LV.{skill.level}</Text>
+            <Text style={styles.questGateStamp}>{canActivate ? 'SKILL READY' : skill.unlocked ? 'SKILL LIMITED' : 'HIDDEN SKILL'}</Text>
+            <Text style={styles.directiveModalTitle}>{mysteryName}</Text>
             <Text style={styles.artifactOrigin}>{skill.origin ? `${skill.origin.toUpperCase()} SKILL` : 'CORE SKILL'}</Text>
           </View>
         </View>
         <Panel>
-          <Text style={styles.directiveModalMessage}>{skill.desc} {getSkillEffectSummary(game, skill.key)}</Text>
+          <Text style={styles.directiveModalMessage}>
+            {skill.unlocked ? `${skill.desc} ${getSkillEffectSummary(game, skill.key)}` : 'A locked skill signal is nearby. Keep building proof to reveal it.'}
+          </Text>
           <StripeDivider />
           <DirectiveModalRow label="STATUS" detail={runtime.blockedReason ?? 'Ready to use.'} />
           <DirectiveModalRow label="COST" detail={`${runtime.effectiveCost} MP / cooldown ${runtime.effectiveCooldown}h`} />
-          <DirectiveModalRow label="UNLOCK" detail={skill.unlocked ? 'Unlocked.' : skill.unlockRequirement} />
+          <DirectiveModalRow label="UNLOCK" detail={skill.unlocked ? 'Unlocked.' : getSkillUnlockClue(game, skill.key)} />
         </Panel>
         <SystemButton
           label={canActivate ? 'Use skill' : 'Skill unavailable'}

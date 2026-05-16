@@ -6,6 +6,7 @@ import {
   systemPersonas,
   type SystemPersonaKey,
 } from '../../system';
+import type { ReminderPreference } from '../../storage';
 import { Panel } from './Panel';
 import { styles } from './styles';
 
@@ -371,6 +372,8 @@ type NotificationsPanelProps = {
   busy: boolean;
   message: string | null;
   error: string | null;
+  preference: ReminderPreference;
+  onTimeChange: (deltaHour: number) => void;
   onEnable: () => void;
   onDisable: () => void;
 };
@@ -379,14 +382,49 @@ export function NotificationsPanel({
   busy,
   message,
   error,
+  preference,
+  onTimeChange,
   onEnable,
   onDisable,
 }: NotificationsPanelProps) {
+  const timeLabel = formatReminderTime(preference);
+
   return (
     <Panel title="PHONE / REMINDERS">
       <Text style={styles.body}>
-        Daily phone reminder at 8 PM. It only reminds you to open Gatebound and clear one quest.
+        Choose when the Gate calls you back. It only reminds you to open Gatebound and clear one quest.
       </Text>
+      <View style={styles.reminderTimeRow}>
+        <View>
+          <Text style={styles.label}>GATE TIME</Text>
+          <Text style={styles.reminderTimeValue}>{timeLabel}</Text>
+          <Text style={styles.reminderStatus}>{preference.enabled ? 'REMINDER ON' : 'REMINDER OFF'}</Text>
+        </View>
+        <View style={styles.reminderStepper}>
+          <Pressable
+            onPress={() => onTimeChange(-1)}
+            disabled={busy}
+            style={({ pressed }) => [
+              styles.timeButton,
+              busy && styles.disabledButton,
+              pressed && styles.buttonPressed,
+            ]}
+          >
+            <Text style={styles.secondaryButtonText}>-1H</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => onTimeChange(1)}
+            disabled={busy}
+            style={({ pressed }) => [
+              styles.timeButton,
+              busy && styles.disabledButton,
+              pressed && styles.buttonPressed,
+            ]}
+          >
+            <Text style={styles.secondaryButtonText}>+1H</Text>
+          </Pressable>
+        </View>
+      </View>
       <View style={styles.authActionRow}>
         <Pressable
           onPress={onEnable}
@@ -419,6 +457,12 @@ export function NotificationsPanel({
       {message ? <Text style={styles.successText}>{message}</Text> : null}
     </Panel>
   );
+}
+
+function formatReminderTime(preference: ReminderPreference) {
+  const hour12 = preference.hour % 12 || 12;
+  const suffix = preference.hour >= 12 ? 'PM' : 'AM';
+  return `${hour12}:${String(preference.minute).padStart(2, '0')} ${suffix}`;
 }
 
 type LocalCachePanelProps = {

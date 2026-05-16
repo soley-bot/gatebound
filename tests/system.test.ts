@@ -8,7 +8,10 @@ import {
   failQuest,
   getNewlyUnlockedTitles,
   getSkillEffectSummary,
+  getSkillUnlockClue,
   getStatBand,
+  getSystemMemorySummary,
+  getTitleUnlockClue,
   getTitleProgress,
   initializeProfile,
   initializeProfileWithQuests,
@@ -23,6 +26,7 @@ import {
   createFallbackSystemDirective,
   normalizeSystemDirective,
 } from '../src/systemDirector';
+import { buildShareCardData } from '../src/shareCard';
 import { shouldRunDailyReset } from '../src/hooks/useDailyResetCheck';
 
 const assert = {
@@ -94,6 +98,33 @@ test('completeQuest creates mandatory level-up allocation rewards', () => {
   assert.equal(leveled.unallocatedSkillPoints, 0);
   assert.equal(leveled.pendingAllocation?.level, 2);
   assert.equal(leveled.pendingAllocation?.statPoints, 3);
+});
+
+test('system memory summary learns from completed proof without private text', () => {
+  const state = activeState();
+  const completed = completeQuest(state, state.quests[0].id);
+  const summary = getSystemMemorySummary(completed);
+
+  assert.ok(summary.bestCompletionTime.length > 0);
+  assert.ok(summary.strongestHabit.includes('INT'));
+  assert.ok(summary.preferredProof.length > 0);
+});
+
+test('locked rewards expose simple mystery clues', () => {
+  const state = activeState();
+
+  assert.equal(getTitleUnlockClue(state, 'THE_PERSISTENT'), '7 daily clear(s) left');
+  assert.equal(getSkillUnlockClue(state, 'REROLL'), 'Need 1 skill point.');
+});
+
+test('share cards hide private proof and goal text by default', () => {
+  const state = activeState();
+  const card = buildShareCardData(state, 'awakening');
+  const serialized = JSON.stringify(card).toLowerCase();
+
+  assert.equal(serialized.includes('ship ai quests'), false);
+  assert.equal(serialized.includes('show proof'), false);
+  assert.ok(serialized.includes('private proof hidden'));
 });
 
 test('level 3 grants a skill point as well as stat points', () => {

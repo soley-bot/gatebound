@@ -48,6 +48,29 @@ export function getTitleProgress(state: GameState, titleKey: TitleKey): TitlePro
   };
 }
 
+export function getTitleUnlockClue(state: GameState, titleKey: TitleKey): string {
+  const progress = getTitleProgress(state, titleKey);
+  const remaining = Math.max(0, progress.target - progress.current);
+
+  if (progress.complete) return 'Signal ready.';
+  if (titleKey === 'THE_PERSISTENT') return `${remaining} daily clear(s) left`;
+  if (titleKey === 'IRON_WILL') return `${remaining} recovery signal(s) left`;
+  if (titleKey === 'NIGHT_HUNTER') return `${remaining} completed cycle(s) left`;
+  if (titleKey === 'PROOF_BEARER') return `${remaining} proof streak(s) left`;
+
+  return 'Keep clearing gates';
+}
+
+export function getSkillUnlockClue(state: GameState, skillKey: string): string {
+  const skill = state.skills.find((item) => item.key === skillKey);
+
+  if (!skill) return 'Signal missing';
+  if (skill.unlocked) return 'Skill ready';
+  if (skillKey === 'TIME_EXTEND') return state.level >= 3 ? 'Spend 1 skill point' : `Reach level ${3 - state.level} more`;
+
+  return skill.unlockRequirement.replace(/^Spend /, 'Need ');
+}
+
 export function getNewlyUnlockedTitles(previous: GameState, next: GameState): Title[] {
   return next.titles.filter((title) =>
     title.unlocked && !previous.titles.some((previousTitle) =>
