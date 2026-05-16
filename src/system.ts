@@ -26,6 +26,7 @@ import {
 } from './systemProfile';
 import {
   applySystemRewardDrops,
+  applySystemRewardFlavor,
   getNewlyUnlockedTitles,
   getSkillUnlockClue,
   getTitleUnlockClue,
@@ -50,6 +51,7 @@ export {
   normalizeSystemProtocol,
 } from './systemProfile';
 export {
+  applySystemRewardFlavor,
   getNewlyUnlockedTitles,
   getSkillUnlockClue,
   getTitleUnlockClue,
@@ -191,6 +193,15 @@ export type SystemDirective = {
   nextAction: string;
   unlockHint: string;
   protocolPatch?: SystemProtocolPatch;
+};
+
+export type SystemRewardFlavor = {
+  kind: 'title' | 'skill';
+  key: string;
+  name?: string;
+  icon?: string;
+  desc?: string;
+  effect?: string;
 };
 
 export type AiPayloadTask = 'generate_quests' | 'chat' | 'review_proof' | 'director_update';

@@ -1,4 +1,5 @@
 import {
+  LOG_CAP,
   passiveSkillDropPools,
   titleDropPools,
 } from './systemCatalog';
@@ -6,6 +7,8 @@ import type {
   GameState,
   LogEntry,
   LogType,
+  Skill,
+  SystemRewardFlavor,
   Title,
   TitleKey,
   TitleProgress,
@@ -161,8 +164,92 @@ export function applySystemRewardDrops(
     : { ...state, titles, skills };
 }
 
+export function applySystemRewardFlavor(state: GameState, flavorInput: SystemRewardFlavor): GameState {
+  const flavor = normalizeSystemRewardFlavor(flavorInput);
+  if (!flavor) return state;
+
+  if (flavor.kind === 'title') {
+    const target = state.titles.find((title) => title.key === flavor.key);
+    if (!target || !target.unlocked || !isFlavorableOrigin(target.origin)) return state;
+
+    const titles = state.titles.map((title) =>
+      title.key === flavor.key
+        ? {
+            ...title,
+            name: flavor.name ?? title.name,
+            icon: flavor.icon ?? title.icon,
+            desc: flavor.desc ?? title.desc,
+            effect: flavor.effect ?? title.effect,
+            origin: 'ai' as const,
+          }
+        : title,
+    );
+
+    return {
+      ...state,
+      titles,
+      logs: [createRewardLog('RANK', `AI TITLE FLAVOR: ${flavor.name ?? target.name}.`), ...state.logs].slice(0, LOG_CAP),
+    };
+  }
+
+  const target = state.skills.find((skill) => skill.key === flavor.key);
+  if (!target || !target.unlocked || !isFlavorableOrigin(target.origin)) return state;
+
+  const skills = state.skills.map((skill): Skill =>
+    skill.key === flavor.key
+      ? {
+          ...skill,
+          name: flavor.name ?? skill.name,
+          icon: flavor.icon ?? skill.icon,
+          desc: flavor.desc ?? skill.desc,
+          origin: 'ai' as const,
+        }
+      : skill,
+  );
+
+  return {
+    ...state,
+    skills,
+    logs: [createRewardLog('SYS', `AI SKILL FLAVOR: ${flavor.name ?? target.name}.`), ...state.logs].slice(0, LOG_CAP),
+  };
+}
+
 function pickSystemReward<T>(items: readonly T[], state: GameState, salt: string): T {
   const seed = `${state.profile?.focus ?? 'system'}:${state.level}:${state.proofStreak}:${state.completedCycles}:${state.failedQuestCount}:${salt}`;
   const hash = seed.split('').reduce((sum, char) => sum + char.charCodeAt(0), 0);
   return items[hash % items.length];
+}
+
+function normalizeSystemRewardFlavor(input: SystemRewardFlavor): SystemRewardFlavor | null {
+  if (!input || (input.kind !== 'title' && input.kind !== 'skill')) return null;
+  const key = clampRewardText(input.key, '', 80);
+  if (!key) return null;
+
+  return {
+    kind: input.kind,
+    key,
+    name: input.name ? clampRewardText(input.name, '', 36).toUpperCase() : undefined,
+    icon: input.icon ? clampRewardText(input.icon, '', 16) : undefined,
+    desc: input.desc ? clampRewardText(input.desc, '', 120) : undefined,
+    effect: input.effect ? clampRewardText(input.effect, '', 100) : undefined,
+  };
+}
+
+function clampRewardText(value: unknown, fallback: string, maxLength: number) {
+  const text = typeof value === 'string' && value.trim().length > 0 ? value.trim() : fallback;
+  return text.length <= maxLength ? text : `${text.slice(0, Math.max(0, maxLength - 3)).trim()}...`;
+}
+
+function isFlavorableOrigin(origin: unknown) {
+  return origin === 'system' || origin === 'ai';
+}
+
+function createRewardLog(type: LogType, text: string): LogEntry {
+  const timestamp = Date.now();
+  return {
+    id: `${timestamp}-${Math.random().toString(36).slice(2, 8)}`,
+    type,
+    text,
+    timestamp,
+  };
 }

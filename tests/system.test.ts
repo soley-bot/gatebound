@@ -1,5 +1,6 @@
 import {
   SkillKey,
+  applySystemRewardFlavor,
   allocateLevelUp,
   buildSystemContext,
   completeQuest,
@@ -455,6 +456,50 @@ test('new title unlocks are detected after deterministic progression', () => {
   const unlocked = getNewlyUnlockedTitles(state, completed);
 
   assert.ok(unlocked.some((title) => title.key === 'PROOF_BEARER'));
+});
+
+test('AI reward flavor can rename system drops without changing mechanics', () => {
+  const state = {
+    ...activeState(),
+    proofStreak: 1,
+  };
+  const completed = completeQuest(state, state.quests[0].id);
+  const reward = completed.titles.find((title) => title.key === 'SYS_TITLE_FIRST_PROOF');
+
+  assert.ok(reward);
+
+  const flavored = applySystemRewardFlavor(completed, {
+    kind: 'title',
+    key: 'SYS_TITLE_FIRST_PROOF',
+    name: 'FIRST GATE WITNESS',
+    icon: 'diamond',
+    desc: 'The System named the first proof signal.',
+    effect: 'Flavor only. No extra stats or XP.',
+    xp: 9999,
+    level: 99,
+  } as any);
+
+  const nextReward = flavored.titles.find((title) => title.key === 'SYS_TITLE_FIRST_PROOF');
+  assert.equal(nextReward?.name, 'FIRST GATE WITNESS');
+  assert.equal(nextReward?.icon, 'diamond');
+  assert.equal(flavored.xp, completed.xp);
+  assert.equal(flavored.level, completed.level);
+  assert.equal(flavored.rank, completed.rank);
+  assert.equal(flavored.stats.map((stat) => stat.value).join(','), completed.stats.map((stat) => stat.value).join(','));
+});
+
+test('AI reward flavor cannot create rewards before deterministic trigger', () => {
+  const state = activeState();
+  const flavored = applySystemRewardFlavor(state, {
+    kind: 'skill',
+    key: 'SYS_SKILL_PROOF_SENSE',
+    name: 'TRACE MEMORY',
+    icon: 'spark',
+    desc: 'Should not exist yet.',
+  });
+
+  assert.equal(flavored.skills.some((skill) => skill.key === 'SYS_SKILL_PROOF_SENSE'), false);
+  assert.equal(flavored.logs[0]?.text.includes('TRACE MEMORY'), false);
 });
 
 test('initializeProfileWithQuests can use an AI-authored system protocol', () => {

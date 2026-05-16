@@ -45,6 +45,7 @@ import {
   syncLocalStateBackup,
   syncRegenerateQuests,
   syncSystemDirective,
+  syncSystemRewardFlavor,
 } from './src/sync';
 import { useCountdown } from './src/hooks/useCountdown';
 import { useDailyResetCheck } from './src/hooks/useDailyResetCheck';
@@ -93,6 +94,7 @@ import {
   SystemPersonaKey,
   SystemDirective,
   SystemEventType,
+  SystemRewardFlavor,
   TabKey,
   allocateLevelUp,
   buildSystemContext,
@@ -114,6 +116,7 @@ import {
   runDailyReset,
   systemPersonas,
   updateActiveTab,
+  applySystemRewardFlavor,
   useSkill,
 } from './src/system';
 
@@ -132,6 +135,18 @@ const routeTitles: Record<TabKey, string> = {
   Chat: 'CHAT',
   Log: 'LOG',
   Settings: 'SETTINGS',
+};
+
+type RewardFlavorRequest = {
+  kind: 'title' | 'skill';
+  key: string;
+  trigger: string;
+  fallback: {
+    name: string;
+    icon?: string;
+    desc: string;
+    effect?: string;
+  };
 };
 
 export default function App() {
@@ -388,6 +403,9 @@ export default function App() {
               onApplyDirective={(directive) => {
                 setGame((state) => applySystemDirective(state, directive));
               }}
+              onApplyRewardFlavor={(flavor) => {
+                setGame((state) => applySystemRewardFlavor(state, flavor));
+              }}
               onRegenerateQuests={handleRegenerateQuests}
               onReset={resetPrototype}
               onSignOut={handleSignOut}
@@ -567,6 +585,38 @@ function QuickScanScreen({
   );
 }
 
+function getNewSystemRewardFlavorRequests(previous: GameState, next: GameState): RewardFlavorRequest[] {
+  const previousTitleKeys = new Set(previous.titles.map((title) => title.key));
+  const previousSkillKeys = new Set(previous.skills.map((skill) => skill.key));
+  const titleRequests: RewardFlavorRequest[] = next.titles
+    .filter((title) => title.origin === 'system' && !previousTitleKeys.has(title.key))
+    .map((title) => ({
+      kind: 'title',
+      key: title.key,
+      trigger: 'quest_completed',
+      fallback: {
+        name: title.name,
+        icon: title.icon,
+        desc: title.desc,
+        effect: title.effect,
+      },
+    }));
+  const skillRequests: RewardFlavorRequest[] = next.skills
+    .filter((skill) => skill.origin === 'system' && !previousSkillKeys.has(skill.key))
+    .map((skill) => ({
+      kind: 'skill',
+      key: skill.key,
+      trigger: 'quest_completed',
+      fallback: {
+        name: skill.name,
+        icon: skill.icon,
+        desc: skill.desc,
+      },
+    }));
+
+  return [...titleRequests, ...skillRequests].slice(0, 2);
+}
+
 function MainApp({
   game,
   notice,
@@ -578,6 +628,7 @@ function MainApp({
   onUseSkill,
   onDailyReset,
   onApplyDirective,
+  onApplyRewardFlavor,
   onRegenerateQuests,
   onReset,
   onSignOut,
@@ -598,6 +649,7 @@ function MainApp({
   onUseSkill: (skillKey: SkillKey, questId?: string) => void;
   onDailyReset: () => void;
   onApplyDirective: (directive: SystemDirective) => void;
+  onApplyRewardFlavor: (flavor: SystemRewardFlavor) => void;
   onRegenerateQuests: () => void;
   onReset: () => void;
   onSignOut: () => void;
@@ -675,12 +727,27 @@ function MainApp({
     });
   }
 
+  function triggerSystemRewardFlavor(projectedState: GameState, request: RewardFlavorRequest) {
+    const payload = buildCompactAiPayload(projectedState, 'director_update', {
+      type: 'reward_drop',
+      summary: `${request.kind} reward ${request.fallback.name} appeared after ${request.trigger}. AI may rename flavor only.`,
+    });
+
+    void syncSystemRewardFlavor({ ...request, payload }).then((flavor) => {
+      if (flavor) {
+        onApplyRewardFlavor(flavor);
+      }
+    });
+  }
+
   function completeFromModal(quest: Quest) {
     const projectedState = completeQuest(game, quest.id);
     const allComplete = projectedState.quests.every((item) => item.status !== 'pending');
     const shareKind: ShareCardKind | null = allComplete ? 'daily_clear' : projectedState.proofStreak > 0 && projectedState.proofStreak % 3 === 0 ? 'proof_streak' : null;
+    const rewardFlavorRequests = getNewSystemRewardFlavorRequests(game, projectedState);
     successHaptic();
     onCompleteQuest(quest.id);
+    rewardFlavorRequests.forEach((request) => triggerSystemRewardFlavor(projectedState, request));
     triggerSystemDirective('quest_completed', {
       questId: quest.id,
       summary: `${quest.title} completed and accepted.`,

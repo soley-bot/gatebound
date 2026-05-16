@@ -7,6 +7,7 @@ import {
   SystemDirective,
   SystemEventType,
   SystemProtocol,
+  SystemRewardFlavor,
   createSystemProtocol,
   defaultStats,
   normalizeProfile,
@@ -35,6 +36,13 @@ export type GeneratedSystemProtocolResponse = {
 
 export type GeneratedSystemDirectiveResponse = {
   directive: SystemDirective;
+  system_log: string;
+  ai_provider?: string;
+  ai_model?: string;
+};
+
+export type GeneratedRewardFlavorResponse = {
+  flavor: SystemRewardFlavor;
   system_log: string;
   ai_provider?: string;
   ai_model?: string;
@@ -145,6 +153,21 @@ export function generateSystemDirective(eventType: SystemEventType, payload?: un
     event_type: eventType,
     payload,
   });
+}
+
+export function generateRewardFlavor(input: {
+  kind: 'title' | 'skill';
+  key: string;
+  trigger: string;
+  fallback: {
+    name: string;
+    icon?: string;
+    desc: string;
+    effect?: string;
+  };
+  payload?: unknown;
+}) {
+  return invokeFunction<GeneratedRewardFlavorResponse>('generate-reward-flavor', input);
 }
 
 export function reviewProof(input: {
