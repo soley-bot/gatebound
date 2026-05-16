@@ -12,7 +12,7 @@ const fonts = {
 };
 
 const androidStatusInset = Platform.OS === 'android' ? NativeStatusBar.currentHeight ?? 0 : 0;
-const androidBottomInset = Platform.OS === 'android' ? 18 : 0;
+const androidBottomInset = Platform.OS === 'android' ? 44 : 0;
 
 export const styles = StyleSheet.create({
   appShell: {
@@ -240,7 +240,7 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 10,
-    paddingTop: Platform.OS === 'android' ? Math.max(10, androidStatusInset + 6) : 10,
+    paddingTop: Platform.OS === 'android' ? Math.max(16, androidStatusInset + 16) : 10,
     paddingBottom: Platform.OS === 'android' ? 12 : 10,
   },
   phone: {
@@ -304,7 +304,7 @@ export const styles = StyleSheet.create({
   mainApp: {
     flex: 1,
     paddingHorizontal: 14,
-    paddingTop: Platform.OS === 'android' ? 24 : 14,
+    paddingTop: Platform.OS === 'android' ? 40 : 14,
     paddingBottom: Platform.OS === 'android' ? 10 : 14,
     gap: 12,
   },
