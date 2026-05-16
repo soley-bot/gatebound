@@ -104,10 +104,10 @@ export async function syncReviewProof(input: {
   }
 }
 
-export async function syncRegenerateQuests(): Promise<GeneratedQuestResponse | null> {
+export async function syncRegenerateQuests(payload?: unknown): Promise<GeneratedQuestResponse | null> {
   if (!isSupabaseConfigured) return null;
   try {
-    const { data, error } = await generateDailyQuests();
+    const { data, error } = await generateDailyQuests(payload);
     if (error || !data) {
       console.warn('[sync] syncRegenerateQuests failed:', error);
       return null;

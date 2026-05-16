@@ -32,6 +32,7 @@ import {
   createFallbackSystemDirective,
   normalizeSystemDirective,
 } from '../src/systemDirector';
+import { buildDailyQuestPlanningPayload } from '../src/questPlanning';
 import { buildShareCardData } from '../src/shareCard';
 import { shouldRunDailyReset } from '../src/hooks/useDailyResetCheck';
 
@@ -344,6 +345,42 @@ test('compact AI payload carries global protocol without raw history', () => {
   assert.equal(Object.prototype.hasOwnProperty.call(payload.snapshot, 'logs'), false);
   assert.ok(encoded.length <= payload.limits.totalMaxBytes);
   assert.ok(encoded.includes('Asked what to do next.'));
+});
+
+test('daily quest planning payload uses local memory and simple why context', () => {
+  const base = activeState();
+  const state = {
+    ...base,
+    proofStreak: 4,
+    aiMemory: {
+      ...base.aiMemory,
+      bestCompletionHour: 21,
+      repeatedFailures: ['VIT'],
+      preferredQuestStats: ['INT' as const],
+      proofQualityTrend: 'steady' as const,
+      blockers: ['energy tasks after work'],
+      completedHours: [21, 21, 20],
+    },
+  };
+  const payload = buildDailyQuestPlanningPayload(state) as {
+    task: string;
+    snapshot: {
+      memory: {
+        bestCompletionHour?: number;
+        repeatedFailures: string[];
+        preferredQuestStats: string[];
+        blockers: string[];
+      };
+    };
+    event: { summary: string } | null;
+  };
+
+  assert.equal(payload.task, 'generate_quests');
+  assert.equal(payload.snapshot.memory.bestCompletionHour, 21);
+  assert.equal(payload.snapshot.memory.repeatedFailures[0], 'VIT');
+  assert.equal(payload.snapshot.memory.preferredQuestStats[0], 'INT');
+  assert.equal(payload.snapshot.memory.blockers[0], 'energy tasks after work');
+  assert.ok(payload.event?.summary.includes('why'));
 });
 
 test('system event payload stays compact for director updates', () => {

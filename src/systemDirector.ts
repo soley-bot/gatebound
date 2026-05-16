@@ -53,10 +53,12 @@ export function buildCompactAiPayload(state: GameState, task: AiPayloadTask, eve
       proof: quest.verify,
     })),
     memory: {
+      bestCompletionHour: state.aiMemory.bestCompletionHour,
       repeatedFailures: state.aiMemory.repeatedFailures.slice(0, 3),
       preferredQuestStats: state.aiMemory.preferredQuestStats.slice(0, 3),
       proofQualityTrend: state.aiMemory.proofQualityTrend,
       blockers: state.aiMemory.blockers.slice(0, 3),
+      weakestStat: state.aiMemory.weakestStat,
     },
     risk: pendingQuests.length > 0 ? `${pendingQuests.length} pending quest(s) before reset.` : 'No pending quests.',
   };

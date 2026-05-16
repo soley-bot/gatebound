@@ -84,6 +84,7 @@ import {
   type RewardFlavorRequest,
 } from './src/rewardFlavor';
 import { buildBossGatePayload } from './src/bossGate';
+import { buildDailyQuestPlanningPayload } from './src/questPlanning';
 import { buildSystemEvolutionPayload } from './src/systemEvolution';
 import {
   AllocationInput,
@@ -358,7 +359,7 @@ export default function App() {
     setSystemNotice(null);
     try {
       if (isSupabaseConfigured && session) {
-        const result = await syncRegenerateQuests();
+        const result = await syncRegenerateQuests(buildDailyQuestPlanningPayload(game));
         if (result && result.quests && result.quests.length > 0) {
           setRegeneratedQuests((state) => {
             const next = regenerateQuests(state);

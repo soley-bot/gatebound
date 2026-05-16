@@ -156,8 +156,8 @@ export async function saveProfile(profile: Profile) {
   return { error: skillsError?.message ?? null };
 }
 
-export function generateDailyQuests() {
-  return invokeFunction<GeneratedQuestResponse>('generate-daily-quests');
+export function generateDailyQuests(payload?: unknown) {
+  return invokeFunction<GeneratedQuestResponse>('generate-daily-quests', payload ? { payload } : undefined);
 }
 
 export function generateSystemProtocol() {

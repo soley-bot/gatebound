@@ -38,6 +38,13 @@ const xpRanges = {
   boss: { min: 300, max: 600 },
 } as const;
 
+function normalizeClientPayload(input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const text = JSON.stringify(input);
+  if (text.length > 6200) return null;
+  return input;
+}
+
 function clampQuest(quest: Record<string, unknown>) {
   const difficulty = String(quest.difficulty) as keyof typeof xpRanges;
   const range = xpRanges[difficulty] ?? xpRanges.normal;
@@ -73,6 +80,7 @@ Deno.serve(async (req) => {
     const allowed = await enforceDailyAiLimit(auth.user.id, 'generate-daily-quests', 3);
     if (!allowed) return jsonResponse({ error: 'Daily quest generation limit reached.' }, 429);
 
+    const body = await req.json().catch(() => ({}));
     const { data: profile, error: profileError } = await auth.supabase
       .from('profiles')
       .select('*, user_stats(*), ai_memories(*), quests(*)')
@@ -82,7 +90,8 @@ Deno.serve(async (req) => {
     if (profileError) return jsonResponse({ error: profileError.message }, 400);
 
     const defaults = getProviderDefaults();
-    const payload = buildCompactSystemPayload('generate_quests', profile, {
+    const clientPayload = normalizeClientPayload(body.payload);
+    const payload = clientPayload ?? buildCompactSystemPayload('generate_quests', profile, {
       type: 'quest_cycle_requested',
       summary: 'Generate the next compact daily quest set from the active System setup.',
     });
@@ -91,9 +100,11 @@ Deno.serve(async (req) => {
       instructions: [
         'You are THE SYSTEM, a cold but safe self-improvement RPG engine.',
         'Use only the compact System payload. Do not ask for raw logs or full history.',
-        'Follow the user-specific System setup: class, current path, hidden trial, rank path, proof rules, and voice.',
+        'Follow the user-specific System setup: class, current path, hidden trial, rank path, proof rules, voice, and compact memory.',
+        'Use memory to explain why each quest exists: best completion time, repeated failed stat, preferred quest stat, blocker, and proof trend when available.',
         'Generate 3 normal daily quests and 1 optional hard quest tied to the current path.',
-        'Use simple English for quest titles, descriptions, proof instructions, and logs. Avoid hard words like calibration, protocol, artifact, directive, transmission, operator, and objective.',
+        'Every ai_reasoning must be one short phone-readable reason beginning with Assigned because.',
+        'Use simple English for quest titles, descriptions, proof instructions, reasons, and logs. Avoid hard words like calibration, protocol, artifact, directive, transmission, operator, and objective.',
         'Use note, optional photo, and optional timer proof only.',
         'No shame, medical diagnosis, dangerous fitness advice, money penalties, device locks, or extreme punishments.',
         'Respect XP ranges: easy 40-70, normal 80-140, hard 150-240, boss 300-600.',
