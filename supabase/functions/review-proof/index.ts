@@ -30,6 +30,15 @@ Deno.serve(async (req) => {
     return new Response('ok', { headers: corsHeaders });
   }
 
+  try {
+    return await handleReviewProof(req);
+  } catch (error) {
+    console.error('[review-proof] unhandled failure', error);
+    return jsonResponse({ error: toUserFacingAiError(error) }, 502);
+  }
+});
+
+async function handleReviewProof(req: Request) {
   const auth = await requireUser(req);
   if ('error' in auth) return auth.error;
 
@@ -90,35 +99,62 @@ Deno.serve(async (req) => {
     summary: `Proof submitted for ${quest.title}.`,
     questId: body.quest_id,
   });
-  const review = await callAiJson({
-    model: defaults.proofModel,
-    instructions: [
-      'You are THE SYSTEM proof reviewer.',
-      'Use the compact System payload and current quest proof only. Do not request full history.',
-      'Judge only whether the submitted note/photo/timer proof reasonably supports the quest.',
-      'Use simple English in reasoning and system_log. Prefer proof over evidence.',
-      'Rejected proof does not fail a quest unless the backend deadline has passed.',
-      'Be direct, safe, and non-abusive.',
-    ].join(' '),
-    input: {
-      payload,
-      quest: {
-        id: quest.id,
-        title: quest.title,
-        description: quest.description,
-        stat_key: quest.stat_key,
-        difficulty: quest.difficulty,
-        verification_requirements: quest.verification_requirements,
-      },
-      proof: {
-        note: typeof body.note === 'string' ? body.note.slice(0, 1200) : '',
-        timer_seconds: body.timer_seconds ?? null,
-        photo_attached: attachments.length > 0,
-      },
+  const instructions = [
+    'You are THE SYSTEM proof reviewer.',
+    'Use the compact System payload and current quest proof only. Do not request full history.',
+    'Judge only whether the submitted note/photo/timer proof reasonably supports the quest.',
+    'Use simple English in reasoning and system_log. Prefer proof over evidence.',
+    'Rejected proof does not fail a quest unless the backend deadline has passed.',
+    'Be direct, safe, and non-abusive.',
+  ].join(' ');
+  const input = {
+    payload,
+    quest: {
+      id: quest.id,
+      title: quest.title,
+      description: quest.description,
+      stat_key: quest.stat_key,
+      difficulty: quest.difficulty,
+      verification_requirements: quest.verification_requirements,
     },
-    schema: proofSchema,
-    attachments,
-  });
+    proof: {
+      note: typeof body.note === 'string' ? body.note.slice(0, 1200) : '',
+      timer_seconds: body.timer_seconds ?? null,
+      photo_attached: attachments.length > 0,
+    },
+  };
+  let aiModel = defaults.proofModel;
+  let review: { decision: string; reasoning: string; system_log: string };
+
+  try {
+    review = await callAiJson({
+      model: aiModel,
+      instructions,
+      input,
+      schema: proofSchema,
+      attachments,
+    }) as { decision: string; reasoning: string; system_log: string };
+  } catch (error) {
+    console.error('[review-proof] primary proof model failed', error);
+
+    if (defaults.chatModel === defaults.proofModel) {
+      return jsonResponse({ error: toUserFacingAiError(error) }, 502);
+    }
+
+    aiModel = defaults.chatModel;
+    try {
+      review = await callAiJson({
+        model: aiModel,
+        instructions,
+        input,
+        schema: proofSchema,
+        attachments,
+      }) as { decision: string; reasoning: string; system_log: string };
+    } catch (fallbackError) {
+      console.error('[review-proof] fallback model failed', fallbackError);
+      return jsonResponse({ error: toUserFacingAiError(fallbackError) }, 502);
+    }
+  }
 
   if (isRemoteQuestId && remoteQuestResult.data) {
     await service.from('proof_submissions').insert({
@@ -139,8 +175,8 @@ Deno.serve(async (req) => {
     });
   }
 
-  return jsonResponse({ ...review, ai_provider: defaults.provider, ai_model: defaults.proofModel });
-});
+  return jsonResponse({ ...review, ai_provider: defaults.provider, ai_model: aiModel });
+}
 
 function normalizeLocalQuest(input: unknown) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
@@ -204,4 +240,22 @@ function normalizeDifficulty(value: unknown) {
 function clampText(value: unknown, fallback: string, maxLength: number) {
   const text = typeof value === 'string' && value.trim().length > 0 ? value.trim() : fallback;
   return text.length <= maxLength ? text : `${text.slice(0, Math.max(0, maxLength - 3)).trim()}...`;
+}
+
+function toUserFacingAiError(error: unknown) {
+  const message = error instanceof Error ? error.message : 'AI proof check failed.';
+
+  if (/quota|credits|RESOURCE_EXHAUSTED/i.test(message)) {
+    return 'AI proof check is out of quota or credits. Try again later or switch to a configured model.';
+  }
+
+  if (/not configured|api key/i.test(message)) {
+    return 'AI proof check is not configured on the server.';
+  }
+
+  if (/not found|not supported|invalid model/i.test(message)) {
+    return 'AI proof model is not available. The server needs a different proof model.';
+  }
+
+  return `AI proof check failed: ${clampText(message, 'Unknown server error.', 180)}`;
 }
