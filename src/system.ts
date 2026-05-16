@@ -954,6 +954,36 @@ export function normalizeProfile(profile: Partial<Profile>): Profile {
   };
 }
 
+export function createStarterProfile(scanMaterial = ''): Profile {
+  const material = scanMaterial.trim();
+
+  return normalizeProfile({
+    name: 'Unknown Operator',
+    focus: material ? summarizeScanMaterialFocus(material) : 'observe and calibrate',
+    goals: [],
+    systemPersona: 'TACTICIAN',
+    baseline: 'intermediate',
+    pressureLevel: 'standard',
+    dailyMinutes: 60,
+    proofStyle: 'mixed',
+  });
+}
+
+function summarizeScanMaterialFocus(material: string) {
+  const firstSignal = material
+    .split(/[.\r\n]/)
+    .map((line) => line.trim())
+    .find(Boolean) ?? material;
+  const cleaned = firstSignal
+    .replace(/^i\s+(have|am|work|want|need|study|lead|build)\s+/i, '')
+    .replace(/^(a|an|the)\s+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const words = cleaned.split(/\s+/).filter(Boolean).slice(0, 5).join(' ');
+
+  return clampText(words || 'observe and calibrate', 'observe and calibrate', 48).toLowerCase();
+}
+
 export function createSystemProtocol(profileInput: Partial<Profile> | null, stats: Stat[] = defaultStats): SystemProtocol {
   const profile = normalizeProfile(profileInput ?? {});
   const persona = getSystemPersona(profile.systemPersona);

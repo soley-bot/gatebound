@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 'react-
 import { syncSystemChat } from '../sync';
 import { GameState, buildCompactAiPayload, buildSystemContext } from '../system';
 
-type Message = { id: string; role: 'user' | 'system'; text: string; ts: number; nextAction?: string; error?: boolean };
+type Message = { id: string; role: 'user' | 'system'; text: string; ts: number; nextAction?: string; source?: 'ai' | 'local'; error?: boolean };
 
 const quickIntents = [
   { id: 'coach', label: 'NEXT MOVE', prompt: 'What should I do next right now?' },
@@ -30,24 +30,33 @@ export default function SystemChat({ game }: { game: GameState }) {
     const quest = context.activeQuests[0];
     const persona = context.persona.name.toUpperCase();
     const protocol = context.protocol;
+    const normalized = text.trim().toLowerCase();
+    const isGreeting = /^(hi|hello|hey|yo|sup|start)$/.test(normalized);
 
     if (intent === 'quest' && quest) {
       return {
-        message: `${persona} MODE. ${protocol.playerClass}, your target is ${quest.title}. Do the smallest visible proof step first, then submit evidence before the reset window closes.`,
+        message: `${persona} mode. Target: ${quest.title}. Start with the smallest proof step, then submit evidence before reset.`,
         next_action: `Start ${quest.title} for 15 minutes.`,
       };
     }
 
     if (intent === 'review') {
       return {
-        message: `${persona} MODE. The likely weakness is not motivation; it is vague execution. Reduce the next action until it can be proven in one screenshot, note, or timer block.`,
+        message: `${persona} mode. The likely block is vague execution. Make the next move small enough to prove with one note, photo, or timer block.`,
         next_action: 'Choose one proof-backed action under 20 minutes.',
       };
     }
 
+    if (isGreeting) {
+      return {
+        message: `${persona} mode. Signal received. I will keep this compact: one action, one proof, no lecture.`,
+        next_action: quest ? `Open ${quest.title} and submit one proof artifact.` : 'Pull a quest cycle.',
+      };
+    }
+
     return {
-      message: `${persona} MODE. ${protocol.currentArc}. Rank ${context.rank}, level ${context.level}. Clear one pending objective and create proof now.`,
-      next_action: quest ? `Open ${quest.title}.` : 'Pull a quest cycle.',
+      message: `${persona} mode. ${protocol.currentArc}. I read your message as a request for direction, not conversation filler.`,
+      next_action: quest ? `Open ${quest.title} and complete the first visible step.` : 'Pull a quest cycle.',
     };
   };
 
@@ -66,18 +75,15 @@ export default function SystemChat({ game }: { game: GameState }) {
       });
       const res = await syncSystemChat(text, intent, payload);
       const reply = res ?? localReply(text, intent);
-      if (reply.message) {
-        setMessages((prev) => [...prev, { id: makeId(), role: 'system', text: reply.message, nextAction: reply.next_action, ts: Date.now() }]);
-      } else {
-        setMessages((prev) => [
-          ...prev,
-          { id: makeId(), role: 'system', text: reply.message, nextAction: reply.next_action, ts: Date.now() },
-        ]);
-      }
-    } catch {
       setMessages((prev) => [
         ...prev,
-        { id: makeId(), role: 'system', text: 'TRANSMISSION FAILED. The System could not respond.', ts: Date.now(), error: true },
+        { id: makeId(), role: 'system', text: reply.message, nextAction: reply.next_action, source: res ? 'ai' : 'local', ts: Date.now() },
+      ]);
+    } catch {
+      const reply = localReply(text, intent);
+      setMessages((prev) => [
+        ...prev,
+        { id: makeId(), role: 'system', text: reply.message, nextAction: reply.next_action, source: 'local', ts: Date.now() },
       ]);
     } finally {
       setPending(false);
@@ -108,12 +114,13 @@ export default function SystemChat({ game }: { game: GameState }) {
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           onContentSizeChange={scrollToEnd}
+          showsVerticalScrollIndicator={false}
         >
           {messages.length === 0 ? (
             <View style={styles.emptyState}>
-              <Text style={styles.bubbleLabel}>PERSONA / {context.persona.name.toUpperCase()}</Text>
-              <Text style={styles.bubbleText}>{context.protocol.playerClass.toUpperCase()} / {context.protocol.currentArc}</Text>
-              <Text style={styles.bubbleText}>{context.persona.archetype.toUpperCase()} / {context.persona.chatDirective}</Text>
+              <Text style={styles.bubbleLabel}>SYSTEM READY</Text>
+              <Text style={styles.emptyTitle}>{context.persona.name} channel online.</Text>
+              <Text style={styles.bubbleText}>Ask normally. The System will translate it into the next proof-backed move.</Text>
             </View>
           ) : null}
           {messages.map((m) => {
@@ -134,7 +141,7 @@ export default function SystemChat({ game }: { game: GameState }) {
                       m.error && styles.labelError,
                     ]}
                   >
-                    {isUser ? 'USER /' : 'SYSTEM /'}
+                    {isUser ? 'USER' : m.source === 'local' ? 'SYSTEM / LOCAL' : 'SYSTEM / AI'}
                   </Text>
                   <Text style={[styles.bubbleText, m.error && styles.textError]}>{m.text}</Text>
                   {m.nextAction ? (
@@ -219,7 +226,7 @@ const cornerBase = {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    gap: 12,
+    gap: 10,
     padding: 12,
   },
   header: {
@@ -227,7 +234,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: PANEL_BORDER,
     backgroundColor: PANEL_BG,
-    paddingVertical: 12,
+    paddingVertical: 10,
     paddingHorizontal: 14,
     gap: 4,
   },
@@ -255,8 +262,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'flex-end',
     padding: 12,
-    gap: 10,
+    gap: 8,
   },
   emptyState: {
     borderWidth: 1,
@@ -264,6 +273,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(2, 12, 26, 0.72)',
     padding: 12,
     gap: 6,
+  },
+  emptyTitle: {
+    color: TEXT,
+    fontFamily: 'ChakraPetch_700Bold',
+    fontSize: 17,
+    fontWeight: '900',
   },
   row: {
     width: '100%',
@@ -276,7 +291,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   bubble: {
-    maxWidth: '82%',
+    maxWidth: '90%',
     borderWidth: 1,
     paddingVertical: 8,
     paddingHorizontal: 10,
@@ -285,6 +300,8 @@ const styles = StyleSheet.create({
   },
   bubbleUser: {
     borderColor: PRIMARY,
+    minWidth: 76,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
   },
   bubbleSystem: {
     borderColor: SYSTEM_ACCENT,
@@ -347,12 +364,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: PANEL_BORDER,
     backgroundColor: PANEL_BG,
-    padding: 12,
-    gap: 10,
+    padding: 10,
+    gap: 8,
   },
   input: {
-    minHeight: 60,
-    maxHeight: 140,
+    minHeight: 48,
+    maxHeight: 96,
     borderWidth: 1,
     borderColor: 'rgba(107, 219, 255, 0.22)',
     backgroundColor: 'rgba(2, 12, 26, 0.72)',
@@ -361,20 +378,20 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingVertical: 7,
     textAlignVertical: 'top',
   },
   quickRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 6,
   },
   quickButton: {
     borderWidth: 1,
     borderColor: 'rgba(125, 211, 252, 0.32)',
     backgroundColor: 'rgba(56, 189, 248, 0.1)',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 7,
   },
   quickText: {
     color: LABEL,
@@ -386,7 +403,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: PRIMARY,
     backgroundColor: 'rgba(56, 189, 248, 0.16)',
-    paddingVertical: 10,
+    paddingVertical: 9,
     alignItems: 'center',
   },
   transmitPressed: {

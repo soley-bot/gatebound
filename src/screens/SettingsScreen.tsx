@@ -7,7 +7,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import type { Profile } from '../system';
+import {
+  getSystemPersona,
+  systemPersonas,
+  type Profile,
+  type SystemPersonaKey,
+} from '../system';
 
 type Props = {
   profile: Profile | null;
@@ -55,6 +60,7 @@ function SettingsScreen({
   const [goal1, setGoal1] = useState(initialGoals[0] ?? '');
   const [goal2, setGoal2] = useState(initialGoals[1] ?? '');
   const [goal3, setGoal3] = useState(initialGoals[2] ?? '');
+  const [systemPersona, setSystemPersona] = useState<SystemPersonaKey>(profile?.systemPersona ?? 'TACTICIAN');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -67,7 +73,7 @@ function SettingsScreen({
     setSaveSuccess(false);
     const goals = [goal1, goal2, goal3].map((g) => g.trim()).filter((g) => g.length > 0);
     const result = await onUpdateProfile({
-      systemPersona: profile?.systemPersona ?? 'TACTICIAN',
+      systemPersona,
       baseline: profile?.baseline ?? 'intermediate',
       pressureLevel: profile?.pressureLevel ?? 'standard',
       dailyMinutes: profile?.dailyMinutes ?? 60,
@@ -94,8 +100,10 @@ function SettingsScreen({
     setTimeout(() => setResetSent(false), 3000);
   }
 
+  const selectedPersona = getSystemPersona(systemPersona);
+
   return (
-    <ScrollView contentContainerStyle={styles.screenContent}>
+    <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
       <Panel title="ACCOUNT">
         <Text style={styles.label}>EMAIL</Text>
         <View style={styles.readOnly}>
@@ -124,6 +132,27 @@ function SettingsScreen({
         >
           <Text style={styles.dangerButtonText}>SIGN OUT</Text>
         </Pressable>
+      </Panel>
+
+      <Panel title="SYSTEM / PERSONALITY">
+        <Text style={styles.body}>
+          {selectedPersona.name.toUpperCase()} MODE / {selectedPersona.archetype}. {selectedPersona.tone}.
+        </Text>
+        <View style={styles.personaGrid}>
+          {systemPersonas.map((persona) => {
+            const selected = persona.key === systemPersona;
+            return (
+              <Pressable
+                key={persona.key}
+                onPress={() => setSystemPersona(persona.key)}
+                style={[styles.personaTile, selected && styles.personaTileSelected]}
+              >
+                <Text style={[styles.personaName, selected && styles.personaNameSelected]}>{persona.name}</Text>
+                <Text style={styles.personaDetail}>{persona.archetype}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </Panel>
 
       <Panel title="PROFILE / EDIT">
@@ -287,6 +316,43 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 19,
     opacity: 0.78,
+  },
+  personaGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
+  },
+  personaTile: {
+    width: '48%',
+    minHeight: 66,
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.22)',
+    backgroundColor: 'rgba(2, 6, 23, 0.46)',
+    padding: 10,
+    justifyContent: 'space-between',
+  },
+  personaTileSelected: {
+    borderColor: '#38BDF8',
+    backgroundColor: 'rgba(56, 189, 248, 0.17)',
+  },
+  personaName: {
+    color: '#DBF3FF',
+    fontFamily: 'ChakraPetch_700Bold',
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  personaNameSelected: {
+    color: '#F8FAFC',
+    textShadowColor: 'rgba(107, 219, 255, 0.55)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 10,
+  },
+  personaDetail: {
+    color: 'rgba(186, 230, 253, 0.58)',
+    fontFamily: 'JetBrainsMono_400Regular',
+    fontSize: 10,
+    lineHeight: 14,
   },
   readOnly: {
     marginTop: 8,

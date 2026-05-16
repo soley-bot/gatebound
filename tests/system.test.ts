@@ -7,6 +7,7 @@ import {
   completeQuest,
   createEmptyState,
   createFallbackSystemDirective,
+  createStarterProfile,
   failQuest,
   getNewlyUnlockedTitles,
   getSkillEffectSummary,
@@ -207,6 +208,24 @@ test('createEmptyState contains beta progression defaults', () => {
   assert.equal(state.skills.length >= 5, true);
   assert.equal(state.dailyResetHour, 4);
   assert.equal(Array.isArray(state.aiMemory.completedHours), true);
+});
+
+test('starter profile allows zero-input cold start quests', () => {
+  const profile = createStarterProfile();
+  const state = initializeProfile(profile);
+
+  assert.equal(profile.name, 'Unknown Operator');
+  assert.equal(profile.focus, 'observe and calibrate');
+  assert.equal(profile.goals.length, 0);
+  assert.equal(state.scanComplete, true);
+  assert.equal(state.quests.length > 0, true);
+  assert.ok(state.systemProtocol.hiddenTrial.includes('observe and calibrate'));
+});
+
+test('starter profile condenses pasted scan material into a short focus', () => {
+  const profile = createStarterProfile('I have a master of education leadership. I work in education for over 10 years.');
+
+  assert.equal(profile.focus, 'master of education leadership');
 });
 
 test('profile scan applies baseline stats and system persona', () => {

@@ -137,7 +137,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
     <View style={styles.panel}>
       <Text style={styles.bracketLabel}>[ PROOF / SUBMISSION ]</Text>
       <Text style={styles.panelTitle}>{questTitle}</Text>
-      <Text style={styles.requirements}>{verificationRequirements}</Text>
+      <Text style={styles.requirements} numberOfLines={3}>{verificationRequirements}</Text>
 
       <View style={styles.field}>
         <Text style={styles.fieldLabel}>[ PROOF NOTE ]</Text>

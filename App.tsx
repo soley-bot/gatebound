@@ -78,9 +78,9 @@ import {
   createEmptyState,
   createFallbackSystemDirective,
   createQuestFromGeneratedInput,
+  createStarterProfile,
   getNewlyUnlockedTitles,
   getSkillEffectSummary,
-  getStatBand,
   getSystemPersona,
   getTitleProgress,
   initializeProfile,
@@ -251,10 +251,10 @@ export default function App() {
       }
 
       setGame(initializeProfile(profile));
-      setSystemNotice('LOCAL FALLBACK ACTIVE / Supabase session unavailable.');
+      setSystemNotice(null);
     } catch (error) {
       setGame(initializeProfile(profile));
-      setSystemNotice(error instanceof Error ? `REMOTE SYSTEM FAILED / ${error.message}` : 'REMOTE SYSTEM FAILED / local fallback active.');
+      setSystemNotice(null);
     } finally {
       setIsGenerating(false);
     }
@@ -655,6 +655,8 @@ function QuickScanScreen({
 }) {
   const [name, setName] = useState('');
   const [focus, setFocus] = useState('');
+  const [scanMaterial, setScanMaterial] = useState('');
+  const [showManualSetup, setShowManualSetup] = useState(false);
   const [goalOne, setGoalOne] = useState('');
   const [goalTwo, setGoalTwo] = useState('');
   const [goalThree, setGoalThree] = useState('');
@@ -666,6 +668,10 @@ function QuickScanScreen({
 
   const canSubmit = name.trim().length > 0 && focus.trim().length > 0;
   const selectedPersona = getSystemPersona(systemPersona);
+
+  function beginStarterScan() {
+    onComplete(createStarterProfile(scanMaterial));
+  }
 
   function submitProfile() {
     if (!canSubmit) {
@@ -686,71 +692,108 @@ function QuickScanScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.scanContent} showsVerticalScrollIndicator={false}>
-      <SystemHeader eyebrow="SYSTEM INITIALIZATION" title="Profile Scan" subtitle="Configure the operator, pressure level, and System voice before the first quest cycle." />
+      <SystemHeader eyebrow="SYSTEM INITIALIZATION" title="Awakening Scan" subtitle="Start with a starter protocol. The System personalizes after observing quests, proof, and chat." />
 
       <Panel>
-        <Text style={styles.panelTitle}>OPERATOR FILE</Text>
+        <Text style={styles.panelTitle}>SIGNAL ACQUISITION</Text>
         <Text style={styles.bodyText}>
-          USER. These choices control starting stats, quest pressure, proof style, and how The System speaks to you.
+          No profile input is required. The first cycle uses basic tasks, then recalibrates as behavioral evidence accumulates.
         </Text>
 
-        <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Dara" />
-        <Field label="Current mission" value={focus} onChangeText={setFocus} placeholder="e.g. build my mobile app" />
-        <Field label="Goal 1" value={goalOne} onChangeText={setGoalOne} placeholder="Most important 6 month outcome" />
-        <Field label="Goal 2" value={goalTwo} onChangeText={setGoalTwo} placeholder="Secondary outcome" />
-        <Field label="Goal 3" value={goalThree} onChangeText={setGoalThree} placeholder="Optional third outcome" />
-      </Panel>
+        <View style={styles.directiveBlock}>
+          <Text style={styles.directiveLine}>› STARTER PROTOCOL / BASIC QUESTS</Text>
+          <Text style={styles.directiveLine}>› OBSERVES / COMPLETION, FAILURE, PROOF, CHAT</Text>
+          <Text style={styles.directiveLine}>› RECALIBRATES / ARC, CLASS, PRESSURE, VOICE</Text>
+        </View>
 
-      <Panel>
-        <Text style={styles.panelTitle}>SYSTEM PERSONALITY</Text>
-        <Text style={styles.bodyText}>{selectedPersona.name.toUpperCase()} / {selectedPersona.archetype}. {selectedPersona.tone}.</Text>
-        <OptionGrid
-          options={systemPersonas.map((persona) => ({ value: persona.key, label: persona.name, detail: persona.archetype }))}
-          value={systemPersona}
-          onChange={(value) => setSystemPersona(value as SystemPersonaKey)}
-        />
-      </Panel>
-
-      <Panel>
-        <Text style={styles.panelTitle}>CALIBRATION</Text>
-        <Text style={styles.bodyText}>Baseline controls starting stats on a 0-100 scale. Pressure controls quest intensity.</Text>
-        <OptionGrid
-          options={[
-            { value: 'beginner', label: 'Beginner', detail: 'lower stats' },
-            { value: 'intermediate', label: 'Intermediate', detail: 'balanced' },
-            { value: 'advanced', label: 'Advanced', detail: 'higher start' },
-          ]}
-          value={baseline}
-          onChange={(value) => setBaseline(value as BaselineKey)}
-        />
-        <OptionGrid
-          options={[
-            { value: 'low', label: 'Low pressure', detail: 'gentler' },
-            { value: 'standard', label: 'Standard', detail: 'balanced' },
-            { value: 'hard', label: 'Hard', detail: 'stricter' },
-          ]}
-          value={pressureLevel}
-          onChange={(value) => setPressureLevel(value as PressureLevel)}
-        />
-        <Field label="Daily time budget minutes" value={dailyMinutes} onChangeText={(value) => setDailyMinutes(value.replace(/[^0-9]/g, ''))} placeholder="60" />
-        <OptionGrid
-          options={[
-            { value: 'note', label: 'Note', detail: 'written proof' },
-            { value: 'photo', label: 'Photo', detail: 'visual proof' },
-            { value: 'timer', label: 'Timer', detail: 'time proof' },
-            { value: 'mixed', label: 'Mixed', detail: 'flexible' },
-          ]}
-          value={proofStyle}
-          onChange={(value) => setProofStyle(value as ProofStyle)}
+        <Field
+          label="Optional scan material"
+          value={scanMaterial}
+          onChangeText={setScanMaterial}
+          placeholder="Paste notes, goals, or leave blank"
+          multiline
         />
 
         {notice ? <Text style={styles.authMessage}>{notice}</Text> : null}
         <SystemButton
-          label={isGenerating ? 'Generating AI quests...' : 'Complete scan'}
-          onPress={submitProfile}
-          disabled={!canSubmit || isGenerating}
+          label={isGenerating ? 'Generating starter protocol...' : 'Begin scan'}
+          onPress={beginStarterScan}
+          disabled={isGenerating}
         />
+        <Pressable
+          style={styles.authSwitchButton}
+          onPress={() => setShowManualSetup((current) => !current)}
+        >
+          <Text style={styles.authSwitchText}>{showManualSetup ? 'Hide manual calibration' : 'Manual calibration'}</Text>
+        </Pressable>
       </Panel>
+
+      {showManualSetup ? (
+        <>
+          <Panel>
+            <Text style={styles.panelTitle}>OPERATOR OVERRIDE</Text>
+            <Text style={styles.bodyText}>
+              Optional. Use this only when the starter protocol is too broad.
+            </Text>
+
+            <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Dara" />
+            <Field label="Current mission" value={focus} onChangeText={setFocus} placeholder="e.g. build my mobile app" />
+            <Field label="Goal 1" value={goalOne} onChangeText={setGoalOne} placeholder="Most important 6 month outcome" />
+            <Field label="Goal 2" value={goalTwo} onChangeText={setGoalTwo} placeholder="Secondary outcome" />
+            <Field label="Goal 3" value={goalThree} onChangeText={setGoalThree} placeholder="Optional third outcome" />
+          </Panel>
+
+          <Panel>
+            <Text style={styles.panelTitle}>SYSTEM PERSONALITY</Text>
+            <Text style={styles.bodyText}>{selectedPersona.name.toUpperCase()} / {selectedPersona.archetype}. {selectedPersona.tone}.</Text>
+            <OptionGrid
+              options={systemPersonas.map((persona) => ({ value: persona.key, label: persona.name, detail: persona.archetype }))}
+              value={systemPersona}
+              onChange={(value) => setSystemPersona(value as SystemPersonaKey)}
+            />
+          </Panel>
+
+          <Panel>
+            <Text style={styles.panelTitle}>CALIBRATION</Text>
+            <Text style={styles.bodyText}>Baseline controls starting stats on a 0-100 scale. Pressure controls quest intensity.</Text>
+            <OptionGrid
+              options={[
+                { value: 'beginner', label: 'Beginner', detail: 'lower stats' },
+                { value: 'intermediate', label: 'Intermediate', detail: 'balanced' },
+                { value: 'advanced', label: 'Advanced', detail: 'higher start' },
+              ]}
+              value={baseline}
+              onChange={(value) => setBaseline(value as BaselineKey)}
+            />
+            <OptionGrid
+              options={[
+                { value: 'low', label: 'Low pressure', detail: 'gentler' },
+                { value: 'standard', label: 'Standard', detail: 'balanced' },
+                { value: 'hard', label: 'Hard', detail: 'stricter' },
+              ]}
+              value={pressureLevel}
+              onChange={(value) => setPressureLevel(value as PressureLevel)}
+            />
+            <Field label="Daily time budget minutes" value={dailyMinutes} onChangeText={(value) => setDailyMinutes(value.replace(/[^0-9]/g, ''))} placeholder="60" />
+            <OptionGrid
+              options={[
+                { value: 'note', label: 'Note', detail: 'written proof' },
+                { value: 'photo', label: 'Photo', detail: 'visual proof' },
+                { value: 'timer', label: 'Timer', detail: 'time proof' },
+                { value: 'mixed', label: 'Mixed', detail: 'flexible' },
+              ]}
+              value={proofStyle}
+              onChange={(value) => setProofStyle(value as ProofStyle)}
+            />
+
+            <SystemButton
+              label={isGenerating ? 'Generating AI quests...' : 'Use manual calibration'}
+              onPress={submitProfile}
+              disabled={!canSubmit || isGenerating}
+            />
+          </Panel>
+        </>
+      ) : null}
     </ScrollView>
   );
 }
@@ -1075,6 +1118,11 @@ function StatusOverviewScreen({ game }: { game: GameState }) {
   const statPointTotal = game.stats.reduce((sum, stat) => sum + stat.value, 0);
   const context = buildSystemContext(game);
   const persona = profile ? getSystemPersona(profile.systemPersona) : getSystemPersona('TACTICIAN');
+  const completedQuestCount = game.quests.filter((quest) => quest.status === 'complete').length;
+  const activeQuest = game.quests.find((quest) => quest.status === 'pending');
+  const activeArc = context.protocol.currentArc || `${profile?.focus ?? 'Observation'} Arc`;
+  const hiddenTrial = context.protocol.hiddenTrial || 'Complete one visible proof artifact before the next reset.';
+  const nextObjective = activeQuest?.title ?? (game.quests.length ? 'Await next quest cycle' : 'Calibrate starter protocol');
 
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
@@ -1099,11 +1147,12 @@ function StatusOverviewScreen({ game }: { game: GameState }) {
       </Panel>
 
       <Panel>
-        <BracketLabel>MISSION / DIRECTIVE</BracketLabel>
-        <Text style={styles.heroTitle}>{profile?.focus}</Text>
-        <Text style={styles.bodyText}>
-          {persona.archetype.toUpperCase()} / {persona.tone}. Daily budget {profile?.dailyMinutes ?? 60}m · proof {profile?.proofStyle ?? 'mixed'} · pressure {profile?.pressureLevel ?? 'standard'}.
-        </Text>
+        <View style={styles.identityHeader}>
+          <BracketLabel>ACTIVE / ARC</BracketLabel>
+          <Text style={styles.idText}>FIELD READ</Text>
+        </View>
+        <Text style={styles.heroTitle} numberOfLines={2} adjustsFontSizeToFit>{activeArc}</Text>
+        <Text style={styles.bodyText} numberOfLines={3}>{hiddenTrial}</Text>
         {profile?.goals?.length ? (
           <View style={styles.goalList}>
             {profile.goals.map((goal, index) => (
@@ -1113,16 +1162,6 @@ function StatusOverviewScreen({ game }: { game: GameState }) {
         ) : null}
       </Panel>
 
-      <Panel>
-        <View style={styles.identityHeader}>
-          <BracketLabel>SYSTEM / PROTOCOL</BracketLabel>
-          <Text style={styles.idText}>GLOBAL AI / COMPACT</Text>
-        </View>
-        <TraitRow title="Class" body={context.protocol.playerClass} />
-        <TraitRow title="Current Arc" body={context.protocol.currentArc} />
-        <TraitRow title="Hidden Trial" body={context.protocol.hiddenTrial} />
-        <TraitRow title="Context Budget" body={`Protocol ${context.protocol.tokenBudget.protocolMaxBytes}B · snapshot ${context.protocol.tokenBudget.snapshotMaxBytes}B · total ${context.protocol.tokenBudget.totalMaxBytes}B.`} />
-      </Panel>
 
       <Panel>
         <ResourceBar label="HP" value={game.hp} max={100} color="#FF5C72" />
@@ -1153,29 +1192,25 @@ function StatusOverviewScreen({ game }: { game: GameState }) {
             <Text style={styles.rewardMiniValue}>{game.proofStreak}</Text>
           </View>
         </View>
-        <TraitRow title="Rank promotion" body="Rank uses milestones, not XP alone: level, completed cycles, and boss streaks all matter." />
       </Panel>
 
       <Panel>
         <View style={styles.identityHeader}>
           <BracketLabel>ATTRIBUTES</BracketLabel>
-          <Text style={styles.idText}>0-100 SCALE / {statPointTotal}</Text>
+          <Text style={styles.idText}>POINTS / {statPointTotal}</Text>
         </View>
         {game.stats.map((stat, index) => (
-          <StatRow key={stat.key} label={`${stat.key} / ${stat.label} · ${getStatBand(stat.value).label}`} value={stat.value} last={index === game.stats.length - 1} />
+          <StatRow key={stat.key} label={`${stat.key} / ${stat.label}`} value={stat.value} last={index === game.stats.length - 1} />
         ))}
-        <TraitRow title="Stat scale" body="0-9 Dormant, 10-19 Novice, 20-39 Trained, 40-59 Adept, 60-79 Elite, 80-100 Master." />
       </Panel>
 
       <Panel>
-        <BracketLabel>SYSTEM / DIRECTIVE</BracketLabel>
+        <BracketLabel>ACTIVE / ORDERS</BracketLabel>
         <View style={styles.directiveBlock}>
-          <Text style={styles.directiveLine}>› COMPLETION REQUIRED / {game.quests.filter((quest) => quest.status === 'complete').length} OF {game.quests.length} QUESTS</Text>
-          <Text style={styles.directiveLine}>› SKILLS SCALE WITH INT AND AGI</Text>
-          <Text style={styles.directiveLine}>› FAILURE TRIGGERS XP LOSS AND STAT DECAY</Text>
+          <Text style={styles.directiveLine} numberOfLines={2}>› NEXT GATE / {nextObjective}</Text>
+          <Text style={styles.directiveLine}>› CYCLE CLEAR / {completedQuestCount} OF {game.quests.length} QUESTS</Text>
+          <Text style={styles.directiveLine}>› SYSTEM VOICE / {persona.name}</Text>
         </View>
-        <TraitRow title="Skill logic" body="INT lowers MP cost. AGI lowers cooldown. VIT, STR, SNS, and CHA influence quest pressure, penalties, proof, and social objectives." />
-        <TraitRow title="Manual Evidence" body="Private beta proof supports note, optional photo, and optional timer evidence." />
       </Panel>
     </ScrollView>
   );
@@ -1536,14 +1571,100 @@ function QuestDetailModal({
   return (
     <Overlay onClose={onClose}>
       <View style={styles.modalCard}>
+        <View style={styles.modalShell}>
+          <View style={styles.modalTopRow}>
+            <BracketLabel>{showProof ? 'PROOF / GATE' : 'QUEST / GATE'}</BracketLabel>
+            <Pressable onPress={onClose} style={styles.closeButton}>
+              <Text style={styles.closeButtonText}>X</Text>
+            </Pressable>
+          </View>
+
+          <ScrollView
+            style={styles.modalScroll}
+            contentContainerStyle={styles.modalScrollContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {showProof ? (
+              <ProofForm
+                questId={quest.id}
+                questTitle={quest.title}
+                verificationRequirements={quest.verify}
+                onSubmitted={(result) => {
+                  setShowProof(false);
+                  onProofReviewed(result.decision);
+                  if (result.decision === 'accepted') {
+                    onVerify();
+                  }
+                }}
+                onCancel={() => setShowProof(false)}
+              />
+            ) : (
+              <>
+                <StripeDivider />
+                <Text style={styles.questGateStamp}>OBJECTIVE DETECTED</Text>
+                <Text style={styles.modalTitle}>{quest.title}</Text>
+                <Text style={styles.modalDesc}>{quest.description}</Text>
+
+                {quest.breakdown && quest.breakdown.length > 0 ? (
+                  <View style={styles.verifyBlock}>
+                    <Text style={styles.verifyHeading}>BREAKDOWN</Text>
+                    {quest.breakdown.map((step, index) => (
+                      <Text key={index} style={styles.verifyLine}>{'> '} {step}</Text>
+                    ))}
+                  </View>
+                ) : null}
+
+                <View style={styles.rewardGrid}>
+                  <RewardCell label="EXP" value={`+${quest.xpReward}`} color="#FFD24D" />
+                  <RewardCell label="STAT" value={quest.statKey} color="#C8F2FF" />
+                  <RewardCell label="STAKE" value={String(quest.stake)} color="#FF5C72" />
+                  <RewardCell label="DIFFICULTY" value={quest.difficulty.toUpperCase()} color="#C4B5FD" />
+                </View>
+              </>
+            )}
+          </ScrollView>
+
+          <View style={styles.modalFooter}>
+            {showProof ? (
+              <Pressable onPress={() => setShowProof(false)} style={styles.modalTextButton}>
+                <Text style={styles.modalTextButtonText}>OBJECTIVE BRIEF</Text>
+              </Pressable>
+            ) : (
+              <SystemButton label="Open proof gate" onPress={() => setShowProof(true)} />
+            )}
+          </View>
+        </View>
+      </View>
+    </Overlay>
+  );
+}
+
+function LegacyQuestDetailModal({
+  quest,
+  onClose,
+  onProofReviewed,
+  onVerify,
+}: {
+  quest: Quest;
+  onClose: () => void;
+  onProofReviewed: (decision: ProofDecision) => void;
+  onVerify: () => void;
+}) {
+  const [showProof, setShowProof] = useState(false);
+
+  return (
+    <Overlay onClose={onClose}>
+      <View style={styles.modalCard}>
         <Panel>
           <View style={styles.modalTopRow}>
-            <BracketLabel>QUEST / INFO</BracketLabel>
+            <BracketLabel>{showProof ? 'PROOF / GATE' : 'QUEST / GATE'}</BracketLabel>
             <Pressable onPress={onClose} style={styles.closeButton}>
               <Text style={styles.closeButtonText}>×</Text>
             </Pressable>
           </View>
           <StripeDivider />
+          <Text style={styles.questGateStamp}>OBJECTIVE DETECTED</Text>
           <Text style={styles.modalTitle}>{quest.title}</Text>
           <Text style={styles.modalDesc}>{quest.description}</Text>
 
@@ -1580,7 +1701,7 @@ function QuestDetailModal({
               onCancel={() => setShowProof(false)}
             />
           ) : (
-            <SystemButton label="✓ Submit proof" onPress={() => setShowProof(true)} />
+            <SystemButton label="Open proof gate" onPress={() => setShowProof(true)} />
           )}
         </Panel>
       </View>
@@ -1592,7 +1713,7 @@ function RewardCell({ label, value, color }: { label: string; value: string; col
   return (
     <View style={styles.rewardCell}>
       <Text style={styles.rewardLabel}>{label}</Text>
-      <Text style={[styles.rewardValue, { color }]}>{value}</Text>
+      <Text style={[styles.rewardValue, { color }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>{value}</Text>
     </View>
   );
 }
@@ -1769,7 +1890,7 @@ function BootSequence({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0);
 
   useEffect(() => {
-    if (step >= 4) {
+    if (step >= 3) {
       return;
     }
 
@@ -1781,11 +1902,11 @@ function BootSequence({ onDone }: { onDone: () => void }) {
   }, [step]);
 
   return (
-    <Pressable onPress={() => step >= 4 && onDone()} style={styles.bootScreen}>
-      <FlickerText style={styles.notificationRule}>???? NOTIFICATION ????</FlickerText>
+    <View style={styles.bootScreen}>
+      <FlickerText style={styles.notificationRule}>[[ SYSTEM NOTIFICATION ]]</FlickerText>
       {step >= 1 ? (
         <PanelIn>
-          <Text style={styles.bootTitle}>YOU HAVE{'\n'}ACQUIRED THE{'\n'}EXCLUSIVE QUEST.</Text>
+          <Text style={styles.bootTitle}>EXCLUSIVE QUEST{'\n'}HAS BEEN{'\n'}ISSUED.</Text>
         </PanelIn>
       ) : null}
       {step >= 2 ? (
@@ -1794,16 +1915,14 @@ function BootSequence({ onDone }: { onDone: () => void }) {
         </PanelIn>
       ) : null}
       {step >= 3 ? (
-        <PanelIn>
-          <Text style={styles.bootPrompt}>DO YOU WISH TO ACCEPT?</Text>
+        <PanelIn style={styles.bootAcceptModal}>
+          <Text style={styles.bootModalLabel}>SYSTEM CONTRACT</Text>
+          <Text style={styles.bootPrompt}>OBSERVATION PROTOCOL WILL BEGIN</Text>
+          <Text style={styles.bootModalCopy}>Starter quests will be issued. Future calibration will be based on proof, chat, completion, and failure signals.</Text>
+          <SystemButton label="Initiate awakening" onPress={onDone} />
         </PanelIn>
       ) : null}
-      {step >= 4 ? (
-        <PanelIn>
-          <SystemButton label="? Accept" onPress={onDone} />
-        </PanelIn>
-      ) : null}
-    </Pressable>
+    </View>
   );
 }
 
@@ -1937,12 +2056,14 @@ function Field({
   onChangeText,
   placeholder,
   secureTextEntry = false,
+  multiline = false,
 }: {
   label: string;
   value: string;
   onChangeText: (value: string) => void;
   placeholder: string;
   secureTextEntry?: boolean;
+  multiline?: boolean;
 }) {
   return (
     <View style={styles.field}>
@@ -1954,7 +2075,9 @@ function Field({
         placeholderTextColor="#64748B"
         secureTextEntry={secureTextEntry}
         autoCapitalize="none"
-        style={styles.input}
+        multiline={multiline}
+        numberOfLines={multiline ? 4 : 1}
+        style={[styles.input, multiline && styles.scanInputMulti]}
       />
     </View>
   );
@@ -2487,6 +2610,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
+  scanInputMulti: {
+    minHeight: 96,
+    textAlignVertical: 'top',
+  },
   optionGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -2528,7 +2655,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 48,
     marginTop: 16,
-    borderRadius: 13,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(219, 243, 255, 0.62)',
     backgroundColor: '#38BDF8',
     paddingHorizontal: 14,
   },
@@ -3370,6 +3499,49 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 360,
+    maxHeight: '88%',
+    backgroundColor: 'rgba(2, 10, 24, 0.98)',
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.38)',
+    shadowColor: '#38BDF8',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.35,
+    shadowRadius: 24,
+    overflow: 'hidden',
+  },
+  modalShell: {
+    padding: 16,
+    gap: 12,
+    maxHeight: '100%',
+    minHeight: 0,
+  },
+  modalScroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+    maxHeight: '100%',
+  },
+  modalScrollContent: {
+    paddingBottom: 2,
+  },
+  modalFooter: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(107, 219, 255, 0.16)',
+    paddingTop: 12,
+  },
+  modalTextButton: {
+    minHeight: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.32)',
+    backgroundColor: 'rgba(7, 24, 48, 0.7)',
+  },
+  modalTextButtonText: {
+    color: '#BAE6FD',
+    fontFamily: fonts.monoBold,
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 1.8,
   },
   modalTopRow: {
     flexDirection: 'row',
@@ -3393,14 +3565,22 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   modalTitle: {
-    marginTop: 8,
+    marginTop: 6,
     color: '#C8F2FF',
     fontFamily: fonts.displayBold,
-    fontSize: 20,
+    fontSize: 24,
     fontWeight: '900',
     textShadowColor: 'rgba(107, 219, 255, 0.75)',
     textShadowOffset: { width: 0, height: 0 },
     textShadowRadius: 10,
+  },
+  questGateStamp: {
+    marginTop: 10,
+    color: '#38BDF8',
+    fontFamily: fonts.monoBold,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 2,
   },
   modalDesc: {
     marginTop: 8,
@@ -3429,15 +3609,18 @@ const styles = StyleSheet.create({
   },
   rewardGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
     marginTop: 16,
   },
   rewardCell: {
-    flex: 1,
+    width: '48%',
+    minHeight: 72,
     borderWidth: 1,
     borderColor: 'rgba(107, 219, 255, 0.32)',
     backgroundColor: 'rgba(107, 219, 255, 0.06)',
     padding: 10,
+    justifyContent: 'space-between',
   },
   rewardLabel: {
     color: 'rgba(219, 243, 255, 0.52)',
@@ -3448,7 +3631,7 @@ const styles = StyleSheet.create({
   rewardValue: {
     marginTop: 4,
     fontFamily: fonts.displayBold,
-    fontSize: 18,
+    fontSize: 22,
     fontWeight: '900',
     textShadowColor: 'rgba(107, 219, 255, 0.75)',
     textShadowOffset: { width: 0, height: 0 },
@@ -3674,11 +3857,43 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '900',
   },
+  bootAcceptModal: {
+    width: '86%',
+    maxWidth: 340,
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.74)',
+    backgroundColor: 'rgba(2, 10, 24, 0.96)',
+    padding: 18,
+    gap: 10,
+    shadowColor: '#38BDF8',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.48,
+    shadowRadius: 26,
+  },
+  bootModalLabel: {
+    textAlign: 'center',
+    color: '#38BDF8',
+    fontFamily: fonts.monoBold,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
   bootPrompt: {
     color: '#C8F2FF',
     fontFamily: fonts.monoBold,
-    fontSize: 11,
+    fontSize: 16,
     fontWeight: '900',
+    textAlign: 'center',
+    textShadowColor: 'rgba(107, 219, 255, 0.55)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 12,
+  },
+  bootModalCopy: {
+    color: 'rgba(219, 243, 255, 0.66)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 11,
+    lineHeight: 17,
+    textAlign: 'center',
   },
   statusMetricGrid: {
     flexDirection: 'row',

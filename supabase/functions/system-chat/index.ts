@@ -28,44 +28,52 @@ Deno.serve(async (req) => {
     return new Response('ok', { headers: corsHeaders });
   }
 
-  const auth = await requireUser(req);
-  if ('error' in auth) return auth.error;
+  try {
+    const auth = await requireUser(req);
+    if ('error' in auth) return auth.error;
 
-  const allowed = await enforceDailyAiLimit(auth.user.id, 'system-chat', 30);
-  if (!allowed) return jsonResponse({ error: 'Daily System chat limit reached.' }, 429);
+    const body = await req.json();
+    const allowed = await enforceDailyAiLimit(auth.user.id, 'system-chat', 30);
+    if (!allowed) return jsonResponse({ error: 'Daily System chat limit reached.' }, 429);
+    const clientPayload = body.payload && JSON.stringify(body.payload).length <= 5200 ? body.payload : null;
 
-  const body = await req.json();
-  const { data: context, error } = await auth.supabase
-    .from('profiles')
-    .select('*, user_stats(*), user_skills(*), quests(*), ai_memories(*)')
-    .eq('user_id', auth.user.id)
-    .single();
+    const { data: context, error } = await auth.supabase
+      .from('profiles')
+      .select('*, user_stats(*), user_skills(*), quests(*), ai_memories(*)')
+      .eq('user_id', auth.user.id)
+      .maybeSingle();
 
-  if (error) return jsonResponse({ error: error.message }, 400);
+    if (error && !clientPayload) return jsonResponse({ error: error.message }, 400);
+    if (!context && !clientPayload) return jsonResponse({ error: 'System profile is not calibrated yet.' }, 400);
 
-  const defaults = getProviderDefaults();
-  const clientPayload = body.payload && JSON.stringify(body.payload).length <= 5200 ? body.payload : null;
-  const compactPayload = clientPayload ?? buildCompactSystemPayload('chat', context, {
-    type: 'user_message',
-    summary: typeof body.message === 'string' ? body.message : 'User requested System guidance.',
-  });
-  const reply = await callAiJson({
-    model: defaults.chatModel,
-    instructions: [
-      'You are THE SYSTEM inside a self-improvement RPG app.',
-      personaDirective(context.system_persona),
-      'Use the compact System payload, not raw history. Treat system_protocol as the global ruleset.',
-      'Do not produce generic motivation. Use class, arc, hidden trial, stats, active quests, rank, streaks, and stated focus.',
-      'Keep the message under 90 words. Give one concrete next action the app can display separately.',
-      'Stay safe, constructive, and non-abusive. No medical, financial, or dangerous advice.',
-    ].join(' '),
-    input: {
-      message: body.message,
-      intent: body.intent ?? 'coach',
-      payload: compactPayload,
-    },
-    schema: chatSchema,
-  });
+    const defaults = getProviderDefaults();
+    const compactPayload = clientPayload ?? buildCompactSystemPayload('chat', context ?? {}, {
+      type: 'user_message',
+      summary: typeof body.message === 'string' ? body.message : 'User requested System guidance.',
+    });
+    const reply = await callAiJson({
+      model: defaults.chatModel,
+      instructions: [
+        'You are THE SYSTEM inside a self-improvement RPG app.',
+        personaDirective(String(context?.system_persona ?? 'TACTICIAN')),
+        'Use the compact System payload, not raw history. Treat system_protocol as the global ruleset.',
+        'If the payload came from local app state, still answer from that payload instead of asking for setup.',
+        'Do not produce generic motivation. Use class, arc, hidden trial, stats, active quests, rank, streaks, and stated focus.',
+        'Keep the message under 90 words. Give one concrete next action the app can display separately.',
+        'Stay safe, constructive, and non-abusive. No medical, financial, or dangerous advice.',
+      ].join(' '),
+      input: {
+        message: body.message,
+        intent: body.intent ?? 'coach',
+        payload: compactPayload,
+      },
+      schema: chatSchema,
+    });
 
-  return jsonResponse({ ...reply, ai_provider: defaults.provider, ai_model: defaults.chatModel });
+    return jsonResponse({ ...reply, ai_provider: defaults.provider, ai_model: defaults.chatModel });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'System chat failed.';
+    console.error('system-chat failed', error);
+    return jsonResponse({ error: message }, 500);
+  }
 });

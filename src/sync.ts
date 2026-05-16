@@ -86,7 +86,10 @@ export async function syncRegenerateQuests(): Promise<GeneratedQuestResponse | n
 export async function syncSystemChat(message: string, intent = 'coach', payload?: unknown): Promise<{ message: string; next_action?: string } | null> {
   if (!isSupabaseConfigured) return null;
   try {
-    const { data, error } = await systemChat(message, intent, payload);
+    const timeout = new Promise<{ data: null; error: string }>((resolve) => {
+      setTimeout(() => resolve({ data: null, error: 'System chat timed out.' }), 12000);
+    });
+    const { data, error } = await Promise.race([systemChat(message, intent, payload), timeout]);
     if (error || !data) {
       console.warn('[sync] syncSystemChat failed:', error);
       return null;
