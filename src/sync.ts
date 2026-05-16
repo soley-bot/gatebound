@@ -16,6 +16,7 @@ import {
 import { isSupabaseConfigured, supabase } from './supabase';
 import { AllocationInput, BossGateFlavor, GameState, SkillKey, SystemDirective, SystemEventType, SystemEvolutionFlavor, SystemRewardFlavor } from './system';
 import { normalizeSystemDirective } from './systemDirector';
+import { normalizeProofReview, type ProofReview } from './proofReview';
 
 export async function syncCompleteQuest(questId: string): Promise<void> {
   if (!isSupabaseConfigured) return;
@@ -78,29 +79,24 @@ export async function syncReviewProof(input: {
     verification_requirements: string[];
   };
   payload?: unknown;
-}): Promise<{ decision: string; reasoning: string; system_log: string; error?: string } | null> {
-  if (!isSupabaseConfigured) return { decision: '', reasoning: '', system_log: '', error: 'Supabase is not configured.' };
-  if (!supabase) return { decision: '', reasoning: '', system_log: '', error: 'Supabase is not configured.' };
+}): Promise<ProofReview | null> {
+  if (!isSupabaseConfigured) return normalizeProofReview({ error: 'Supabase is not configured.' });
+  if (!supabase) return normalizeProofReview({ error: 'Supabase is not configured.' });
   try {
     const { data: sessionData } = await supabase.auth.getSession();
     if (!sessionData.session) {
-      return { decision: '', reasoning: '', system_log: '', error: 'Sign in in Settings to use AI proof check.' };
+      return normalizeProofReview({ error: 'Sign in in Settings to use AI proof check.' });
     }
 
     const { data, error } = await reviewProof(input);
     if (error || !data) {
       console.warn('[sync] syncReviewProof failed:', error);
-      return { decision: '', reasoning: '', system_log: '', error: error ?? 'AI proof check failed.' };
+      return normalizeProofReview({ error: error ?? 'AI proof check failed.' });
     }
-    return data as { decision: string; reasoning: string; system_log: string };
+    return normalizeProofReview(data as Partial<ProofReview>);
   } catch (err) {
     console.warn('[sync] syncReviewProof failed:', err);
-    return {
-      decision: '',
-      reasoning: '',
-      system_log: '',
-      error: err instanceof Error ? err.message : 'AI proof check failed.',
-    };
+    return normalizeProofReview({ error: err instanceof Error ? err.message : 'AI proof check failed.' });
   }
 }
 

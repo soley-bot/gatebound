@@ -33,6 +33,7 @@ import {
   normalizeSystemDirective,
 } from '../src/systemDirector';
 import { buildDailyQuestPlanningPayload } from '../src/questPlanning';
+import { normalizeProofReview } from '../src/proofReview';
 import { buildShareCardData } from '../src/shareCard';
 import { shouldRunDailyReset } from '../src/hooks/useDailyResetCheck';
 
@@ -381,6 +382,26 @@ test('daily quest planning payload uses local memory and simple why context', ()
   assert.equal(payload.snapshot.memory.preferredQuestStats[0], 'INT');
   assert.equal(payload.snapshot.memory.blockers[0], 'energy tasks after work');
   assert.ok(payload.event?.summary.includes('why'));
+});
+
+test('proof review normalizes quality and next proof guidance', () => {
+  const review = normalizeProofReview({
+    decision: 'accepted',
+    reasoning: 'Good enough, but the note is brief.',
+    system_log: 'Proof accepted.',
+    quality: 'accepted_weak',
+    suggested_next_proof: 'Add a timer or one photo next time.',
+  });
+  const fallback = normalizeProofReview({
+    decision: 'accepted',
+    reasoning: 'Done.',
+    system_log: 'Accepted.',
+  });
+
+  assert.equal(review.quality, 'accepted_weak');
+  assert.equal(review.suggested_next_proof, 'Add a timer or one photo next time.');
+  assert.equal(fallback.quality, 'accepted_strong');
+  assert.ok(fallback.suggested_next_proof.length > 0);
 });
 
 test('system event payload stays compact for director updates', () => {

@@ -5,10 +5,12 @@ import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
 const proofSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['decision', 'reasoning', 'system_log'],
+  required: ['decision', 'quality', 'reasoning', 'suggested_next_proof', 'system_log'],
   properties: {
     decision: { type: 'string', enum: ['accepted', 'rejected', 'needs_more_evidence'] },
+    quality: { type: 'string', enum: ['accepted_strong', 'accepted_weak', 'needs_more_detail', 'rejected'] },
     reasoning: { type: 'string' },
+    suggested_next_proof: { type: 'string' },
     system_log: { type: 'string' },
   },
 };
@@ -103,6 +105,8 @@ async function handleReviewProof(req: Request) {
     'You are THE SYSTEM proof reviewer.',
     'Use the compact System payload and current quest proof only. Do not request full history.',
     'Judge only whether the submitted note/photo/timer proof reasonably supports the quest.',
+    'Classify proof quality: accepted_strong for clear proof, accepted_weak for acceptable but thin proof, needs_more_detail when the user should add detail, rejected when it does not match.',
+    'Return suggested_next_proof as one short practical improvement for next time.',
     'Use simple English in reasoning and system_log. Prefer proof over evidence.',
     'Rejected proof does not fail a quest unless the backend deadline has passed.',
     'Be direct, safe, and non-abusive.',
@@ -124,7 +128,13 @@ async function handleReviewProof(req: Request) {
     },
   };
   let aiModel = defaults.proofModel;
-  let review: { decision: string; reasoning: string; system_log: string };
+  let review: {
+    decision: string;
+    quality: string;
+    reasoning: string;
+    suggested_next_proof: string;
+    system_log: string;
+  };
 
   try {
     review = await callAiJson({
@@ -133,7 +143,13 @@ async function handleReviewProof(req: Request) {
       input,
       schema: proofSchema,
       attachments,
-    }) as { decision: string; reasoning: string; system_log: string };
+    }) as {
+      decision: string;
+      quality: string;
+      reasoning: string;
+      suggested_next_proof: string;
+      system_log: string;
+    };
   } catch (error) {
     console.error('[review-proof] primary proof model failed', error);
 
@@ -149,7 +165,13 @@ async function handleReviewProof(req: Request) {
         input,
         schema: proofSchema,
         attachments,
-      }) as { decision: string; reasoning: string; system_log: string };
+      }) as {
+        decision: string;
+        quality: string;
+        reasoning: string;
+        suggested_next_proof: string;
+        system_log: string;
+      };
     } catch (fallbackError) {
       console.error('[review-proof] fallback model failed', fallbackError);
       return jsonResponse({ error: toUserFacingAiError(fallbackError) }, 502);

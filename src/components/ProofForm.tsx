@@ -5,6 +5,7 @@ import { uploadProofPhoto } from '../backend';
 import { successHaptic, tapHaptic, warningHaptic } from '../deviceFeedback';
 import { ProofActionRow } from './proof/ProofActionRow';
 import { loadPicker, type Picker } from './proof/picker';
+import { getProofQualityLabel, type ProofQuality } from '../proofReview';
 
 type Decision = 'accepted' | 'rejected' | 'needs_more_evidence';
 type ProofQuestPayload = {
@@ -26,6 +27,13 @@ type Props = {
   onCancel: () => void;
 };
 
+type ProofFormResult = {
+  decision: Decision;
+  reasoning: string;
+  quality?: ProofQuality;
+  suggested_next_proof?: string;
+};
+
 export default function ProofForm({ questId, questTitle, verificationRequirements, quest, payload, onSubmitted, onCancel }: Props) {
   const [note, setNote] = useState('');
   const [timerSeconds, setTimerSeconds] = useState('');
@@ -33,7 +41,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
   const [picker] = useState<Picker | null>(() => loadPicker());
   const [phase, setPhase] = useState<'idle' | 'uploading' | 'submitting' | 'done' | 'fallback'>('idle');
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ decision: Decision; reasoning: string } | null>(null);
+  const [result, setResult] = useState<ProofFormResult | null>(null);
 
   const canEdit = phase === 'idle' || phase === 'fallback';
   const canSubmit = note.trim().length >= 10 && canEdit;
@@ -117,7 +125,14 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
     }
     setPhase('submitting');
     const seconds = timerSeconds.trim().length > 0 ? Number(timerSeconds) : undefined;
-    let response: { decision: string; reasoning: string; system_log: string; error?: string } | null = null;
+    let response: {
+      decision: string;
+      reasoning: string;
+      system_log: string;
+      quality?: ProofQuality;
+      suggested_next_proof?: string;
+      error?: string;
+    } | null = null;
     try {
       response = await syncReviewProof({
         quest_id: questId,
@@ -136,7 +151,12 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
       warningHaptic();
       return;
     }
-    setResult({ decision: response.decision as Decision, reasoning: response.reasoning });
+    setResult({
+      decision: response.decision as Decision,
+      reasoning: response.reasoning,
+      quality: response.quality,
+      suggested_next_proof: response.suggested_next_proof,
+    });
     setPhase('done');
     response.decision === 'accepted' ? successHaptic() : warningHaptic();
   }
@@ -183,7 +203,9 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
     : '#DBF3FF';
 
   const decisionLabel = result
-    ? result.decision === 'accepted'
+    ? result.quality
+      ? getProofQualityLabel(result.quality)
+      : result.decision === 'accepted'
       ? '[ ACCEPTED ]'
       : result.decision === 'rejected'
       ? '[ REJECTED ]'
@@ -291,6 +313,12 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
         <View style={[styles.resultBlock, { borderColor: decisionColor }]}>
           <Text style={[styles.resultLabel, { color: decisionColor }]}>{decisionLabel}</Text>
           <Text style={styles.resultReasoning}>{result.reasoning}</Text>
+          {result.suggested_next_proof ? (
+            <View style={styles.nextProofBox}>
+              <Text style={styles.nextProofLabel}>NEXT PROOF</Text>
+              <Text style={styles.nextProofText}>{result.suggested_next_proof}</Text>
+            </View>
+          ) : null}
           <View style={styles.resultActions}>
             {result.decision !== 'accepted' ? (
               <Pressable
@@ -486,6 +514,24 @@ const styles = StyleSheet.create({
     fontFamily: 'JetBrainsMono_400Regular',
     fontSize: 12,
     lineHeight: 18,
+  },
+  nextProofBox: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(107, 219, 255, 0.18)',
+    paddingTop: 7,
+    gap: 3,
+  },
+  nextProofLabel: {
+    color: '#BAE6FD',
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 9,
+    letterSpacing: 1.4,
+  },
+  nextProofText: {
+    color: '#FDE68A',
+    fontFamily: 'JetBrainsMono_600SemiBold',
+    fontSize: 11,
+    lineHeight: 16,
   },
   resultActions: {
     flexDirection: 'row',
