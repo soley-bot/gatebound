@@ -8,8 +8,10 @@ import {
   createEmptyState,
   createFallbackSystemDirective,
   failQuest,
+  getNewlyUnlockedTitles,
   getSkillEffectSummary,
   getStatBand,
+  getTitleProgress,
   initializeProfile,
   initializeProfileWithQuests,
   normalizeSystemProtocol,
@@ -362,6 +364,31 @@ test('fallback system directive works when remote AI is unavailable', () => {
   assert.ok(directive.systemMessage.length > 0);
   assert.ok(directive.nextAction.length > 0);
   assert.ok(directive.unlockHint.length > 0);
+});
+
+test('title progress exposes deterministic evolution requirements', () => {
+  const state = {
+    ...activeState(),
+    proofStreak: 7,
+  };
+  const progress = getTitleProgress(state, 'PROOF_BEARER');
+
+  assert.equal(progress.current, 7);
+  assert.equal(progress.target, 10);
+  assert.equal(progress.complete, false);
+  assert.ok(progress.label.includes('proof'));
+});
+
+test('new title unlocks are detected after deterministic progression', () => {
+  const state = {
+    ...activeState(),
+    proofStreak: 9,
+  };
+  const completed = completeQuest(state, state.quests[0].id);
+  const unlocked = getNewlyUnlockedTitles(state, completed);
+
+  assert.equal(unlocked.length, 1);
+  assert.equal(unlocked[0].key, 'PROOF_BEARER');
 });
 
 test('initializeProfileWithQuests can use an AI-authored system protocol', () => {

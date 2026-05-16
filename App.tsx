@@ -78,9 +78,11 @@ import {
   createEmptyState,
   createFallbackSystemDirective,
   createQuestFromGeneratedInput,
+  getNewlyUnlockedTitles,
   getSkillEffectSummary,
   getStatBand,
   getSystemPersona,
+  getTitleProgress,
   initializeProfile,
   initializeProfileWithQuests,
   normalizeSystemProtocol,
@@ -794,6 +796,7 @@ function MainApp({
   const [directive, setDirective] = useState<SystemDirective | null>(null);
   const [booting, setBooting] = useState(!game.bootShown);
   const [floatingText, setFloatingText] = useState<string | null>(null);
+  const unlockedTitleKeysRef = useRef(game.titles.filter((title) => title.unlocked).map((title) => title.key));
   const nextPendingDueAt = game.quests
     .filter((quest) => quest.status === 'pending')
     .reduce<number | null>((min, quest) => (min === null ? quest.dueAt : Math.min(min, quest.dueAt)), null);
@@ -805,6 +808,24 @@ function MainApp({
       triggerSystemDirective('daily_reset', { summary: 'Daily reset applied to unfinished quests.' });
     }
   });
+
+  useEffect(() => {
+    const previousKeys = unlockedTitleKeysRef.current;
+    const previousTitles = game.titles.map((title) => ({
+      ...title,
+      unlocked: previousKeys.includes(title.key),
+    }));
+    const newlyUnlocked = getNewlyUnlockedTitles({ ...game, titles: previousTitles }, game);
+    const currentKeys = game.titles.filter((title) => title.unlocked).map((title) => title.key);
+
+    unlockedTitleKeysRef.current = currentKeys;
+
+    if (newlyUnlocked.length > 0) {
+      triggerSystemDirective('title_unlocked', {
+        summary: `${newlyUnlocked.map((title) => title.name).join(', ')} title signal unlocked.`,
+      });
+    }
+  }, [game.titles]);
 
   function triggerSystemDirective(
     eventType: SystemEventType,
@@ -1330,10 +1351,24 @@ function SkillsScreen({
                   <View style={[styles.skillIconDiamond, !title.unlocked && styles.skillIconDiamondLocked]}>
                     <Text style={[styles.skillIconText, !title.unlocked && styles.skillIconTextLocked]}>◆</Text>
                   </View>
-                  <Text style={styles.skillLevel}>{title.unlocked ? 'OWNED' : 'LOCKED'}</Text>
+                  <Text style={styles.skillLevel}>{title.unlocked ? 'OWNED' : 'EVOLVING'}</Text>
                 </View>
                 <Text style={styles.skillName}>{title.name}</Text>
                 <Text style={styles.skillDesc}>{title.unlocked ? title.effect : title.desc}</Text>
+                {(() => {
+                  const progress = getTitleProgress(game, title.key);
+                  const progressPct = Math.min(100, Math.round((progress.current / progress.target) * 100));
+                  return (
+                    <>
+                      <View style={styles.titleProgressTrack}>
+                        <View style={[styles.titleProgressFill, { width: `${progressPct}%` }]} />
+                      </View>
+                      <Text style={styles.skillDesc}>
+                        {title.unlocked ? 'EVOLUTION SIGNAL COMPLETE' : `${progress.current}/${progress.target} ${progress.label}`}
+                      </Text>
+                    </>
+                  );
+                })()}
               </View>
             ))}
           </View>
@@ -3201,6 +3236,16 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '400',
     lineHeight: 13.5,
+  },
+  titleProgressTrack: {
+    height: 4,
+    marginTop: 8,
+    backgroundColor: 'rgba(107, 219, 255, 0.12)',
+    overflow: 'hidden',
+  },
+  titleProgressFill: {
+    height: 4,
+    backgroundColor: '#C4B5FD',
   },
   activeSkillList: {
     gap: 10,

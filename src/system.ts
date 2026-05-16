@@ -160,6 +160,13 @@ export type Title = {
   effect: string;
 };
 
+export type TitleProgress = {
+  current: number;
+  target: number;
+  label: string;
+  complete: boolean;
+};
+
 export type ActiveEffects = {
   shieldCharges: number;
   overdriveCharges: number;
@@ -1048,6 +1055,46 @@ export function normalizeSystemProtocol(
 
 export function getStatBand(value: number): StatBand {
   return statBands.find(({ min, max }) => value >= min && value <= max)?.band ?? statBands[statBands.length - 1].band;
+}
+
+export function getTitleProgress(state: GameState, titleKey: TitleKey): TitleProgress {
+  const progressByTitle: Record<TitleKey, { current: number; target: number; label: string }> = {
+    THE_PERSISTENT: {
+      current: state.dailyStreak,
+      target: 7,
+      label: 'daily completion streak',
+    },
+    IRON_WILL: {
+      current: state.failedQuestCount,
+      target: 3,
+      label: 'recorded recovery failures',
+    },
+    NIGHT_HUNTER: {
+      current: state.completedCycles,
+      target: 5,
+      label: 'completed quest cycles',
+    },
+    PROOF_BEARER: {
+      current: state.proofStreak,
+      target: 10,
+      label: 'accepted proof streak',
+    },
+  };
+  const progress = progressByTitle[titleKey];
+
+  return {
+    ...progress,
+    current: Math.max(0, progress.current),
+    complete: progress.current >= progress.target,
+  };
+}
+
+export function getNewlyUnlockedTitles(previous: GameState, next: GameState): Title[] {
+  return next.titles.filter((title) =>
+    title.unlocked && !previous.titles.some((previousTitle) =>
+      previousTitle.key === title.key && previousTitle.unlocked,
+    ),
+  );
 }
 
 export function getSystemPersona(key: SystemPersonaKey): SystemPersona {
