@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 'react-native';
 import { syncSystemChat } from '../sync';
-import { GameState, buildSystemContext } from '../system';
+import { GameState, Quest, SkillKey, buildSystemContext } from '../system';
 import { buildCompactAiPayload } from '../systemDirector';
+import { normalizeChatResponse, type ChatAction } from '../chatActions';
 import { MessageBubble, TypingBubble } from './chat/MessageBubble';
 import { PanelCorners } from './chat/PanelCorners';
 import { quickIntents } from './chat/quickIntents';
@@ -15,9 +16,13 @@ function makeId() {
 export default function SystemChat({
   game,
   onKeyboardChange,
+  onOpenQuest,
+  onUseSkill,
 }: {
   game: GameState;
   onKeyboardChange?: (open: boolean) => void;
+  onOpenQuest?: (quest: Quest) => void;
+  onUseSkill?: (skillKey: SkillKey, questId?: string) => void;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [pending, setPending] = useState(false);
@@ -85,6 +90,11 @@ export default function SystemChat({
       return {
         message: `${tone.quest} Start with the part you can finish clearly, not the whole quest. Use a note, timer, or photo so the app has something real to check.`,
         next_action: `Work on ${quest.title} for 15 minutes, then submit proof.`,
+        action: {
+          type: 'split_quest',
+          label: 'Split quest',
+          quest_id: quest.id,
+        },
       };
     }
 
@@ -92,6 +102,11 @@ export default function SystemChat({
       return {
         message: `${tone.review} Pick one action small enough that you cannot argue with it. The goal is not a perfect comeback, it is one small restart with proof.`,
         next_action: 'Choose one action under 20 minutes and add proof.',
+        action: {
+          type: 'tomorrow_focus',
+          label: 'Show focus',
+          content: `Tomorrow: clear one small ${game.aiMemory.weakestStat} quest early, then protect one proof note.`,
+        },
       };
     }
 
@@ -99,13 +114,63 @@ export default function SystemChat({
       return {
         message: tone.opener,
         next_action: quest ? `Open ${quest.title} and submit proof.` : 'Create new quests.',
+        action: quest ? {
+          type: 'open_quest',
+          label: 'Open quest',
+          quest_id: quest.id,
+        } : undefined,
       };
     }
 
     return {
       message: `${tone.general} In your current path, ${protocol.currentArc}, the useful version is the one that leaves proof instead of staying in your head.`,
       next_action: quest ? `Open ${quest.title} and complete the first clear step.` : 'Create new quests.',
+      action: quest ? {
+        type: 'draft_proof',
+        label: 'Draft proof',
+        quest_id: quest.id,
+        content: `I worked on ${quest.title} by completing: `,
+      } : undefined,
     };
+  };
+
+  const runChatAction = (message: ChatMessage) => {
+    if (!message.action) return;
+    const action = message.action;
+    const quest = action.questId ? game.quests.find((item) => item.id === action.questId) : undefined;
+
+    if (action.type === 'open_quest' && quest) {
+      onOpenQuest?.(quest);
+      return;
+    }
+
+    if (action.type === 'split_quest' && quest) {
+      try {
+        onUseSkill?.('BREAKDOWN', quest.id);
+        pushLocalActionResult('Quest split applied. Open the quest to see smaller steps.');
+      } catch (error) {
+        pushLocalActionResult(error instanceof Error ? error.message : 'Split quest is not ready yet.');
+      }
+      return;
+    }
+
+    if (action.type === 'draft_proof') {
+      setInput(action.content ?? '');
+      pushLocalActionResult('Proof draft placed in the message box. Edit it before submitting proof.');
+      return;
+    }
+
+    if (action.type === 'explain_stat' || action.type === 'tomorrow_focus') {
+      pushLocalActionResult(action.content ?? action.label);
+    }
+  };
+
+  const pushLocalActionResult = (text: string) => {
+    setMessages((prev) => [
+      ...prev,
+      { id: makeId(), role: 'system', text, source: 'local', ts: Date.now() },
+    ]);
+    scrollToEnd();
   };
 
   const onSubmit = async (overrideText?: string, intent = 'coach') => {
@@ -125,16 +190,16 @@ export default function SystemChat({
         ].join('\n'),
       });
       const res = await syncSystemChat(text, intent, payload);
-      const reply = res ?? localReply(text, intent);
+      const reply = normalizeChatResponse(res ?? localReply(text, intent), game);
       setMessages((prev) => [
         ...prev,
-        { id: makeId(), role: 'system', text: reply.message, nextAction: reply.next_action, source: res ? 'ai' : 'local', ts: Date.now() },
+        { id: makeId(), role: 'system', text: reply.message, nextAction: reply.next_action, action: reply.action, source: res ? 'ai' : 'local', ts: Date.now() },
       ]);
     } catch {
-      const reply = localReply(text, intent);
+      const reply = normalizeChatResponse(localReply(text, intent), game);
       setMessages((prev) => [
         ...prev,
-        { id: makeId(), role: 'system', text: reply.message, nextAction: reply.next_action, source: 'local', ts: Date.now() },
+        { id: makeId(), role: 'system', text: reply.message, nextAction: reply.next_action, action: reply.action, source: 'local', ts: Date.now() },
       ]);
     } finally {
       setPending(false);
@@ -181,7 +246,7 @@ export default function SystemChat({
               <Text style={styles.bubbleText}>Type normally. The reply will connect to your quests, goals, and proof.</Text>
             </View>
           ) : null}
-          {messages.map((m) => <MessageBubble key={m.id} message={m} />)}
+          {messages.map((m) => <MessageBubble key={m.id} message={m} onAction={runChatAction} />)}
           {pending && <TypingBubble />}
         </ScrollView>
       </View>

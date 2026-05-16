@@ -115,7 +115,7 @@ export async function syncRegenerateQuests(payload?: unknown): Promise<Generated
   }
 }
 
-export async function syncSystemChat(message: string, intent = 'coach', payload?: unknown): Promise<{ message: string; next_action?: string } | null> {
+export async function syncSystemChat(message: string, intent = 'coach', payload?: unknown): Promise<{ message: string; next_action?: string; action?: unknown } | null> {
   if (!isSupabaseConfigured) return null;
   if (!supabase) return null;
   try {
@@ -130,7 +130,7 @@ export async function syncSystemChat(message: string, intent = 'coach', payload?
       console.warn('[sync] syncSystemChat failed:', error);
       return null;
     }
-    return data as { message: string; next_action?: string };
+    return data as { message: string; next_action?: string; action?: unknown };
   } catch (err) {
     console.warn('[sync] syncSystemChat failed:', err);
     return null;

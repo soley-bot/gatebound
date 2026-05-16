@@ -33,6 +33,7 @@ import {
   normalizeSystemDirective,
 } from '../src/systemDirector';
 import { buildDailyQuestPlanningPayload } from '../src/questPlanning';
+import { normalizeChatResponse } from '../src/chatActions';
 import { normalizeProofReview } from '../src/proofReview';
 import { buildShareCardData } from '../src/shareCard';
 import { shouldRunDailyReset } from '../src/hooks/useDailyResetCheck';
@@ -402,6 +403,45 @@ test('proof review normalizes quality and next proof guidance', () => {
   assert.equal(review.suggested_next_proof, 'Add a timer or one photo next time.');
   assert.equal(fallback.quality, 'accepted_strong');
   assert.ok(fallback.suggested_next_proof.length > 0);
+});
+
+test('chat response allows only safe local actions', () => {
+  const state = activeState();
+  const questId = state.quests[0].id;
+  const openQuest = normalizeChatResponse({
+    message: 'Start here.',
+    next_action: 'Open the first quest.',
+    action: {
+      type: 'open_quest',
+      label: 'Open quest',
+      quest_id: questId,
+      content: 'unused',
+    },
+  }, state);
+  const denied = normalizeChatResponse({
+    message: 'Bad action.',
+    next_action: 'Mutate stats.',
+    action: {
+      type: 'grant_xp',
+      label: 'Grant XP',
+      quest_id: questId,
+    },
+  }, state);
+  const wrongQuest = normalizeChatResponse({
+    message: 'Wrong quest.',
+    next_action: 'Open missing quest.',
+    action: {
+      type: 'open_quest',
+      label: 'Open missing',
+      quest_id: 'not-real',
+    },
+  }, state);
+
+  assert.equal(openQuest.action?.type, 'open_quest');
+  assert.equal(openQuest.action?.questId, questId);
+  assert.equal(openQuest.action?.content, undefined);
+  assert.equal(denied.action, undefined);
+  assert.equal(wrongQuest.action, undefined);
 });
 
 test('system event payload stays compact for director updates', () => {

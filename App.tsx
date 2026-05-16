@@ -828,7 +828,22 @@ function MainApp({
           />
         ) : null}
         {game.activeTab === 'Chat' ? (
-          <SystemChat game={game} onKeyboardChange={setChatKeyboardOpen} />
+          <SystemChat
+            game={game}
+            onKeyboardChange={setChatKeyboardOpen}
+            onOpenQuest={setOpenQuest}
+            onUseSkill={(skillKey, questId) => {
+              try {
+                onUseSkill(skillKey, questId);
+                setFloatingText('ACTION APPLIED');
+              } catch (error) {
+                setFloatingText(error instanceof Error ? error.message : 'ACTION DENIED');
+                setTimeout(() => setFloatingText(null), 1400);
+                throw error;
+              }
+              setTimeout(() => setFloatingText(null), 1400);
+            }}
+          />
         ) : null}
         {game.activeTab === 'Log' ? (
           <LogScreen

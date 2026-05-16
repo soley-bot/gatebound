@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { ChatMessage } from './types';
 
 const PRIMARY = '#38BDF8';
@@ -8,7 +8,13 @@ const SYSTEM_ACCENT = '#C4B5FD';
 const ERROR = '#FF5C72';
 const ACCENT = '#6BDBFF';
 
-export function MessageBubble({ message }: { message: ChatMessage }) {
+export function MessageBubble({
+  message,
+  onAction,
+}: {
+  message: ChatMessage;
+  onAction?: (message: ChatMessage) => void;
+}) {
   const isUser = message.role === 'user';
 
   return (
@@ -35,6 +41,16 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
             <Text style={styles.bubbleLabel}>NEXT /</Text>
             <Text style={styles.nextActionText}>{message.nextAction}</Text>
           </View>
+        ) : null}
+        {message.action && !isUser ? (
+          <Pressable
+            onPress={() => onAction?.(message)}
+            style={({ pressed }) => [styles.actionButton, pressed && styles.actionButtonPressed]}
+          >
+            <Text style={styles.actionButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
+              {message.action.label}
+            </Text>
+          </Pressable>
         ) : null}
       </View>
     </View>
@@ -124,6 +140,26 @@ const styles = StyleSheet.create({
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 11,
     lineHeight: 16,
+  },
+  actionButton: {
+    marginTop: 6,
+    minHeight: 34,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.55)',
+    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 9,
+  },
+  actionButtonPressed: {
+    backgroundColor: 'rgba(56, 189, 248, 0.28)',
+  },
+  actionButtonText: {
+    color: PRIMARY,
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 10,
+    letterSpacing: 1,
+    textAlign: 'center',
   },
   typingText: {
     color: LABEL,

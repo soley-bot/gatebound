@@ -5,10 +5,22 @@ import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
 const chatSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['message', 'next_action'],
+  required: ['message', 'next_action', 'action'],
   properties: {
     message: { type: 'string' },
     next_action: { type: 'string' },
+    action: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['type', 'label', 'quest_id', 'stat_key', 'content'],
+      properties: {
+        type: { type: 'string', enum: ['none', 'open_quest', 'draft_proof', 'split_quest', 'explain_stat', 'tomorrow_focus'] },
+        label: { type: 'string', maxLength: 32 },
+        quest_id: { type: 'string', maxLength: 90 },
+        stat_key: { type: 'string', enum: ['STR', 'AGI', 'VIT', 'INT', 'SNS', 'CHA', ''] },
+        content: { type: 'string', maxLength: 180 },
+      },
+    },
   },
 };
 
@@ -93,6 +105,10 @@ Deno.serve(async (req) => {
         'Do not scold the user or describe their message as filler.',
         'Keep the message conversational and under 85 words. Give one concrete next_action the app can display separately.',
         'The next_action should be short, actionable, and proof-friendly. Do not repeat the whole message there.',
+        'Return action.type as none unless a safe local action clearly helps.',
+        'Allowed actions only: open_quest, draft_proof, split_quest, explain_stat, tomorrow_focus.',
+        'Only use quest_id values from payload.snapshot.active_quests. Never invent quest ids. Use empty strings for unused quest_id, stat_key, or content.',
+        'Actions must never grant XP, change stats, change rank, complete quests, accept proof, delete data, or bypass app rules.',
         'Stay safe, constructive, and non-abusive. No medical, financial, or dangerous advice.',
       ].join(' '),
       input: {
