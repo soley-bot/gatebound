@@ -19,16 +19,20 @@ function compute(deadlineMs: number) {
   };
 }
 
-export function useCountdown(deadlineMs: number) {
+export function useCountdown(deadlineMs: number, enabled = true) {
   const [state, setState] = useState(() => compute(deadlineMs));
 
   useEffect(() => {
+    if (!enabled) {
+      return undefined;
+    }
+
     setState(compute(deadlineMs));
     const id = setInterval(() => {
       setState(compute(deadlineMs));
     }, 1000);
     return () => clearInterval(id);
-  }, [deadlineMs]);
+  }, [deadlineMs, enabled]);
 
   return state;
 }

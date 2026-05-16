@@ -1087,12 +1087,15 @@ function QuestsScreen({
 }) {
   const pendingCount = game.quests.filter((quest) => quest.status === 'pending').length;
   const totalCount = Math.max(game.quests.length, 1);
+  const allComplete = pendingCount === 0 && game.quests.length > 0;
   const earliestDue = game.quests
     .filter((quest) => quest.status === 'pending')
     .reduce<number | null>((min, quest) => (min === null ? quest.dueAt : Math.min(min, quest.dueAt)), null);
   const deadline = earliestDue ?? calculateCycleDeadline(Date.now(), game.dailyResetHour);
-  const countdown = useCountdown(deadline);
-  const allComplete = pendingCount === 0 && game.quests.length > 0;
+  const countdown = useCountdown(deadline, !allComplete);
+  const timerTitle = allComplete ? 'DAILY CLEAR' : countdown.expired ? 'DAILY RESET PASSED' : 'DAILY RESET IN';
+  const timerValue = allComplete ? 'DONE' : countdown.formatted;
+  const timerHint = allComplete ? 'QUESTS CLEAR' : countdown.expired ? 'PENALTY PENDING' : 'TIME LEFT';
 
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
@@ -1100,11 +1103,11 @@ function QuestsScreen({
         <View style={styles.questHeader}>
           <View style={styles.questHeaderTitleBlock}>
             <BracketLabel>DAILY / QUEST / LOG</BracketLabel>
-            <Text style={styles.questCycleTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>{countdown.expired ? 'DAILY RESET PASSED' : 'DAILY RESET IN'}</Text>
+            <Text style={styles.questCycleTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>{timerTitle}</Text>
           </View>
           <View style={styles.timerBlock}>
-            <Text style={styles.timerText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>{countdown.formatted}</Text>
-            <Text style={styles.timerWarn}>{countdown.expired ? 'PENALTY PENDING' : 'TIME LEFT'}</Text>
+            <Text style={styles.timerText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>{timerValue}</Text>
+            <Text style={styles.timerWarn}>{timerHint}</Text>
           </View>
         </View>
         <StripeDivider />
