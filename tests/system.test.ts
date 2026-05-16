@@ -2,15 +2,19 @@ import {
   SkillKey,
   allocateLevelUp,
   buildCompactAiPayload,
+  buildSystemEventPayload,
   buildSystemContext,
   completeQuest,
   createEmptyState,
+  createFallbackSystemDirective,
   failQuest,
   getSkillEffectSummary,
   getStatBand,
   initializeProfile,
   initializeProfileWithQuests,
   normalizeSystemProtocol,
+  applySystemDirective,
+  normalizeSystemDirective,
   runDailyReset,
   useSkill,
 } from '../src/system';
@@ -278,6 +282,86 @@ test('compact AI payload carries global protocol without raw history', () => {
   assert.equal(Object.prototype.hasOwnProperty.call(payload.snapshot, 'logs'), false);
   assert.ok(encoded.length <= payload.limits.totalMaxBytes);
   assert.ok(encoded.includes('Asked what to do next.'));
+});
+
+test('system event payload stays compact for director updates', () => {
+  const state = {
+    ...activeState(),
+    logs: Array.from({ length: 30 }).map((_, index) => ({
+      id: `log-${index}`,
+      type: 'AI' as const,
+      text: `Verbose event history ${index} that should not be shipped to the model.`,
+      timestamp: 1000 + index,
+    })),
+  };
+  const payload = buildSystemEventPayload(state, 'quest_completed', {
+    questId: state.quests[0].id,
+    summary: 'Quest completed and proof accepted.',
+  });
+  const encoded = JSON.stringify(payload);
+
+  assert.equal(payload.task, 'director_update');
+  assert.equal(payload.event?.type, 'quest_completed');
+  assert.ok(encoded.length <= payload.limits.totalMaxBytes);
+  assert.equal(Object.prototype.hasOwnProperty.call(payload.snapshot, 'logs'), false);
+});
+
+test('system directive cannot mutate mechanics', () => {
+  const state = activeState();
+  const before = {
+    xp: state.xp,
+    level: state.level,
+    rank: state.rank,
+    stats: state.stats.map((stat) => stat.value).join(','),
+  };
+  const next = applySystemDirective(state, {
+    notificationTitle: 'ARC SHIFT',
+    systemMessage: 'Narrative changed only.',
+    nextAction: 'Continue the current objective.',
+    unlockHint: 'No mechanical unlock granted.',
+    protocolPatch: {
+      currentArc: 'Proof Gate Arc',
+      hiddenTrial: 'Keep evidence clean.',
+    },
+  });
+
+  assert.equal(next.xp, before.xp);
+  assert.equal(next.level, before.level);
+  assert.equal(next.rank, before.rank);
+  assert.equal(next.stats.map((stat) => stat.value).join(','), before.stats);
+  assert.equal(next.systemProtocol.currentArc, 'Proof Gate Arc');
+  assert.ok(next.lastDirective?.systemMessage.includes('Narrative'));
+});
+
+test('system directive protocol patch allows narrative fields only', () => {
+  const state = activeState();
+  const directive = normalizeSystemDirective({
+    notificationTitle: 'PATCH',
+    systemMessage: 'Unsafe patch requested.',
+    nextAction: 'Ignore unsafe fields.',
+    unlockHint: 'Narrative-only patch accepted.',
+    protocolPatch: {
+      currentArc: 'New Arc',
+      rankPath: ['S: injected'],
+      tokenBudget: { totalMaxBytes: 999999 },
+      playerClass: 'Injected Class',
+    } as any,
+  });
+  const next = applySystemDirective(state, directive);
+
+  assert.equal(next.systemProtocol.currentArc, 'New Arc');
+  assert.equal(next.systemProtocol.playerClass, state.systemProtocol.playerClass);
+  assert.equal(next.systemProtocol.rankPath.join('|'), state.systemProtocol.rankPath.join('|'));
+  assert.equal(next.systemProtocol.tokenBudget.totalMaxBytes, 5200);
+});
+
+test('fallback system directive works when remote AI is unavailable', () => {
+  const directive = createFallbackSystemDirective(activeState(), 'daily_reset');
+
+  assert.ok(directive.notificationTitle.length > 0);
+  assert.ok(directive.systemMessage.length > 0);
+  assert.ok(directive.nextAction.length > 0);
+  assert.ok(directive.unlockHint.length > 0);
 });
 
 test('initializeProfileWithQuests can use an AI-authored system protocol', () => {

@@ -114,10 +114,30 @@ export type SystemProtocol = {
   updatedAt: number;
 };
 
+export type SystemEventType =
+  | 'quest_completed'
+  | 'level_up'
+  | 'title_unlocked'
+  | 'daily_reset'
+  | 'proof_reviewed';
+
+export type SystemProtocolPatch = Partial<Pick<
+  SystemProtocol,
+  'currentArc' | 'hiddenTrial' | 'questDoctrine' | 'skillTreeFocus' | 'systemVoice'
+>>;
+
+export type SystemDirective = {
+  notificationTitle: string;
+  systemMessage: string;
+  nextAction: string;
+  unlockHint: string;
+  protocolPatch?: SystemProtocolPatch;
+};
+
 export type AiPayloadTask = 'generate_quests' | 'chat' | 'review_proof' | 'director_update';
 
 export type AiPayloadEvent = {
-  type: string;
+  type: string | SystemEventType;
   summary: string;
   questId?: string;
   proofDecision?: ProofDecision;
@@ -220,6 +240,7 @@ export type GameState = {
   lastQuestGenAt: number | null;
   bootShown: boolean;
   lastPenalty: PenaltyDetails | null;
+  lastDirective: SystemDirective | null;
 };
 
 const LOG_CAP = 100;
@@ -472,6 +493,7 @@ export function createEmptyState(): GameState {
     lastQuestGenAt: null,
     bootShown: false,
     lastPenalty: null,
+    lastDirective: null,
   };
 }
 
@@ -1135,6 +1157,98 @@ export function buildCompactAiPayload(state: GameState, task: AiPayloadTask, eve
   return trimPayloadToBudget(payload);
 }
 
+export function buildSystemEventPayload(
+  state: GameState,
+  eventType: SystemEventType,
+  event: Partial<Omit<AiPayloadEvent, 'type'>> = {},
+) {
+  return buildCompactAiPayload(state, 'director_update', {
+    type: eventType,
+    summary: event.summary ?? getSystemEventSummary(state, eventType),
+    questId: event.questId,
+    proofDecision: event.proofDecision,
+    xpDelta: event.xpDelta,
+  });
+}
+
+export function normalizeSystemDirective(
+  input: (Partial<Omit<SystemDirective, 'protocolPatch'>> & { protocolPatch?: unknown }) | null | undefined,
+  fallbackEvent: SystemEventType = 'quest_completed',
+): SystemDirective {
+  const fallback = fallbackDirectiveCopy[fallbackEvent];
+  const directive = input ?? {};
+  const protocolPatch = normalizeProtocolPatch(directive.protocolPatch);
+
+  return {
+    notificationTitle: clampText(directive.notificationTitle, fallback.notificationTitle, 48),
+    systemMessage: clampText(directive.systemMessage, fallback.systemMessage, 240),
+    nextAction: clampText(directive.nextAction, fallback.nextAction, 120),
+    unlockHint: clampText(directive.unlockHint, fallback.unlockHint, 120),
+    ...(Object.keys(protocolPatch).length > 0 ? { protocolPatch } : {}),
+  };
+}
+
+export function createFallbackSystemDirective(state: GameState, eventType: SystemEventType): SystemDirective {
+  const protocol = normalizeSystemProtocol(state.systemProtocol, state.profile, state.stats);
+  const pendingCount = state.quests.filter((quest) => quest.status === 'pending').length;
+  const title = state.titles.find((item) => item.unlocked)?.name ?? `${state.rank}-RANK`;
+  const nextQuest = state.quests.find((quest) => quest.status === 'pending');
+  const fallbackByEvent: Record<SystemEventType, SystemDirective> = {
+    quest_completed: {
+      notificationTitle: 'QUEST RESULT',
+      systemMessage: `${protocol.playerClass} proof accepted. ${protocol.currentArc} remains active until the cycle is cleared.`,
+      nextAction: nextQuest ? `Open ${nextQuest.title}.` : 'Regenerate or wait for the next quest cycle.',
+      unlockHint: pendingCount > 0 ? `${pendingCount} objective(s) remain before cycle closure.` : 'Cycle clear signals title evolution later.',
+    },
+    level_up: {
+      notificationTitle: 'LEVEL THRESHOLD',
+      systemMessage: `Level ${state.level} reached. Deterministic allocation is required before growth can stabilize.`,
+      nextAction: 'Allocate every pending stat and skill point.',
+      unlockHint: 'Repeated proof streaks and boss clears reveal future class paths.',
+    },
+    title_unlocked: {
+      notificationTitle: 'TITLE SIGNAL',
+      systemMessage: `${title} resonance detected. The title is evidence of repeated behavior, not a random reward.`,
+      nextAction: 'Inspect Status and continue the active arc.',
+      unlockHint: protocol.hiddenTrial,
+    },
+    daily_reset: {
+      notificationTitle: 'PENALTY DIRECTIVE',
+      systemMessage: 'Daily reset closed the gate. Unfinished objectives were converted into in-app consequences only.',
+      nextAction: 'Review failed objectives, then start a smaller proof-backed action.',
+      unlockHint: 'Recovery streaks can unlock resistance-oriented titles.',
+    },
+    proof_reviewed: {
+      notificationTitle: 'PROOF REVIEW',
+      systemMessage: `Evidence has been evaluated under ${protocol.playerClass} rules. Proof quality now affects future directives.`,
+      nextAction: 'If accepted, complete the quest. If rejected, submit clearer evidence.',
+      unlockHint: 'A strong proof streak sharpens the next title signal.',
+    },
+  };
+
+  return normalizeSystemDirective(fallbackByEvent[eventType], eventType);
+}
+
+export function applySystemDirective(state: GameState, directiveInput: SystemDirective): GameState {
+  const directive = normalizeSystemDirective(directiveInput);
+  const protocolPatch = directive.protocolPatch ?? {};
+  const systemProtocol = normalizeSystemProtocol({
+    ...state.systemProtocol,
+    ...protocolPatch,
+    updatedAt: Object.keys(protocolPatch).length > 0 ? Date.now() : state.systemProtocol.updatedAt,
+  }, state.profile, state.stats);
+
+  return {
+    ...state,
+    systemProtocol,
+    lastDirective: directive,
+    logs: capLogs([
+      createLog('AI', `${directive.notificationTitle}: ${directive.systemMessage}`),
+      ...state.logs,
+    ]),
+  };
+}
+
 export function createLog(type: LogType, text: string): LogEntry {
   return {
     id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -1491,6 +1605,79 @@ function cloneSkills(skills: Skill[]) {
 
 function cloneTitles(titles: Title[]) {
   return titles.map((title) => ({ ...title }));
+}
+
+const fallbackDirectiveCopy: Record<SystemEventType, SystemDirective> = {
+  quest_completed: {
+    notificationTitle: 'QUEST RESULT',
+    systemMessage: 'Proof accepted. The active arc has advanced by one confirmed action.',
+    nextAction: 'Open the next pending quest.',
+    unlockHint: 'Clear more proof-backed quests to reveal title signals.',
+  },
+  level_up: {
+    notificationTitle: 'LEVEL THRESHOLD',
+    systemMessage: 'A growth threshold has been reached. Allocation remains deterministic.',
+    nextAction: 'Allocate pending points.',
+    unlockHint: 'Skill evolution unlocks through repeated proof and level thresholds.',
+  },
+  title_unlocked: {
+    notificationTitle: 'TITLE SIGNAL',
+    systemMessage: 'A title resonance was detected from repeated behavior.',
+    nextAction: 'Inspect the Status window.',
+    unlockHint: 'Titles foreshadow future class paths.',
+  },
+  daily_reset: {
+    notificationTitle: 'PENALTY DIRECTIVE',
+    systemMessage: 'The cycle closed and unfinished objectives were resolved by app rules.',
+    nextAction: 'Start a smaller recovery objective.',
+    unlockHint: 'Recovery can unlock resistance-oriented titles.',
+  },
+  proof_reviewed: {
+    notificationTitle: 'PROOF REVIEW',
+    systemMessage: 'Evidence was reviewed. The System will use the result as behavioral signal.',
+    nextAction: 'Continue only with clear evidence.',
+    unlockHint: 'Consistent accepted proof unlocks stronger recognition.',
+  },
+};
+
+function getSystemEventSummary(state: GameState, eventType: SystemEventType) {
+  const pendingCount = state.quests.filter((quest) => quest.status === 'pending').length;
+  const summaries: Record<SystemEventType, string> = {
+    quest_completed: `Quest completed. ${pendingCount} pending quest(s) remain.`,
+    level_up: `Level ${state.level} reached with ${state.unallocatedStatPoints} stat point(s) and ${state.unallocatedSkillPoints} skill point(s) pending.`,
+    title_unlocked: 'A title unlock signal was detected from deterministic progression rules.',
+    daily_reset: `Daily reset ran with ${state.failedQuestCount} total failed quest(s) recorded.`,
+    proof_reviewed: 'A quest proof review finished and needs a compact System reaction.',
+  };
+
+  return summaries[eventType];
+}
+
+function normalizeProtocolPatch(input: unknown): SystemProtocolPatch {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return {};
+  }
+
+  const patch = input as Record<string, unknown>;
+  const normalized: SystemProtocolPatch = {};
+
+  if (typeof patch.currentArc === 'string') {
+    normalized.currentArc = clampText(patch.currentArc, '', 72);
+  }
+  if (typeof patch.hiddenTrial === 'string') {
+    normalized.hiddenTrial = clampText(patch.hiddenTrial, '', 120);
+  }
+  if (Array.isArray(patch.questDoctrine)) {
+    normalized.questDoctrine = clampStringList(patch.questDoctrine, [], 4, 140);
+  }
+  if (Array.isArray(patch.skillTreeFocus)) {
+    normalized.skillTreeFocus = clampStringList(patch.skillTreeFocus, [], 4, 100);
+  }
+  if (typeof patch.systemVoice === 'string') {
+    normalized.systemVoice = clampText(patch.systemVoice, '', 180);
+  }
+
+  return normalized;
 }
 
 function compactEvent(event: AiPayloadEvent): AiPayloadEvent {

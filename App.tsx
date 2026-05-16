@@ -46,6 +46,7 @@ import {
   syncCompleteQuest,
   syncDailyReset,
   syncRegenerateQuests,
+  syncSystemDirective,
   syncUseSkill,
 } from './src/sync';
 import { useCountdown } from './src/hooks/useCountdown';
@@ -63,13 +64,19 @@ import {
   BaselineKey,
   PressureLevel,
   ProofStyle,
+  ProofDecision,
   SystemPersonaKey,
+  SystemDirective,
+  SystemEventType,
   TabKey,
+  applySystemDirective,
   allocateLevelUp,
+  buildSystemEventPayload,
   buildSystemContext,
   calculateCycleDeadline,
   completeQuest,
   createEmptyState,
+  createFallbackSystemDirective,
   createQuestFromGeneratedInput,
   getSkillEffectSummary,
   getStatBand,
@@ -349,6 +356,9 @@ export default function App() {
               onDailyReset={() => {
                 setGame((state) => runDailyReset(state));
                 void syncDailyReset();
+              }}
+              onApplyDirective={(directive) => {
+                setGame((state) => applySystemDirective(state, directive));
               }}
               onRegenerateQuests={handleRegenerateQuests}
               onReset={resetPrototype}
@@ -753,6 +763,7 @@ function MainApp({
   onAllocateLevelUp,
   onUseSkill,
   onDailyReset,
+  onApplyDirective,
   onRegenerateQuests,
   onReset,
   onSignOut,
@@ -769,6 +780,7 @@ function MainApp({
   onAllocateLevelUp: (allocation: AllocationInput) => void;
   onUseSkill: (skillKey: SkillKey, questId?: string) => void;
   onDailyReset: () => void;
+  onApplyDirective: (directive: SystemDirective) => void;
   onRegenerateQuests: () => void;
   onReset: () => void;
   onSignOut: () => void;
@@ -779,6 +791,7 @@ function MainApp({
   const [openQuest, setOpenQuest] = useState<Quest | null>(null);
   const [levelUp, setLevelUp] = useState(false);
   const [penalty, setPenalty] = useState(false);
+  const [directive, setDirective] = useState<SystemDirective | null>(null);
   const [booting, setBooting] = useState(!game.bootShown);
   const [floatingText, setFloatingText] = useState<string | null>(null);
   const nextPendingDueAt = game.quests
@@ -789,16 +802,45 @@ function MainApp({
     if (game.quests.some((quest) => quest.status === 'pending')) {
       onDailyReset();
       setPenalty(true);
+      triggerSystemDirective('daily_reset', { summary: 'Daily reset applied to unfinished quests.' });
     }
   });
 
+  function triggerSystemDirective(
+    eventType: SystemEventType,
+    event: Partial<{ summary: string; questId: string; proofDecision: ProofDecision; xpDelta: number }> = {},
+  ) {
+    const payload = buildSystemEventPayload(game, eventType, event);
+    const fallback = createFallbackSystemDirective(game, eventType);
+
+    setDirective(fallback);
+    void syncSystemDirective(eventType, payload).then((remoteDirective) => {
+      const nextDirective = remoteDirective ?? fallback;
+      onApplyDirective(nextDirective);
+      if (remoteDirective) {
+        setDirective(remoteDirective);
+      }
+    });
+  }
+
   function completeFromModal(quest: Quest) {
     onCompleteQuest(quest.id);
+    triggerSystemDirective('quest_completed', {
+      questId: quest.id,
+      summary: `${quest.title} completed and accepted.`,
+      xpDelta: quest.xpReward,
+    });
     setOpenQuest(null);
     setFloatingText(`+${quest.xpReward} EXP`);
 
     if (Math.floor((game.xp + quest.xpReward) / 200) + 1 > game.level) {
-      setTimeout(() => setLevelUp(true), 520);
+      setTimeout(() => {
+        setLevelUp(true);
+        triggerSystemDirective('level_up', {
+          questId: quest.id,
+          summary: `${quest.title} pushed the user past the next level threshold.`,
+        });
+      }, 520);
     }
 
     setTimeout(() => setFloatingText(null), 1400);
@@ -854,6 +896,7 @@ function MainApp({
             onTriggerPenalty={() => {
               onDailyReset();
               setPenalty(true);
+              triggerSystemDirective('daily_reset', { summary: 'Manual daily reset test triggered from Log.' });
             }}
           />
         ) : null}
@@ -892,6 +935,13 @@ function MainApp({
         <QuestDetailModal
           quest={openQuest}
           onClose={() => setOpenQuest(null)}
+          onProofReviewed={(decision) => {
+            triggerSystemDirective('proof_reviewed', {
+              questId: openQuest.id,
+              proofDecision: decision,
+              summary: `${openQuest.title} proof returned ${decision}.`,
+            });
+          }}
           onVerify={() => completeFromModal(openQuest)}
         />
       ) : null}
@@ -901,10 +951,16 @@ function MainApp({
           onAllocate={(allocation) => {
             onAllocateLevelUp(allocation);
             setLevelUp(false);
+            triggerSystemDirective('level_up', {
+              summary: `Level ${game.level} allocation confirmed by the user.`,
+            });
           }}
         />
       ) : null}
       {penalty ? <PenaltyModal details={game.lastPenalty} onClose={() => setPenalty(false)} /> : null}
+      {directive && !levelUp && !penalty && !booting ? (
+        <SystemDirectiveModal directive={directive} onClose={() => setDirective(null)} />
+      ) : null}
       {booting ? <BootSequence onDone={() => { setBooting(false); onMarkBootShown(); }} /> : null}
     </View>
   );
@@ -1432,10 +1488,12 @@ function LogEntryRow({ entry }: { entry: GameState['logs'][number] }) {
 function QuestDetailModal({
   quest,
   onClose,
+  onProofReviewed,
   onVerify,
 }: {
   quest: Quest;
   onClose: () => void;
+  onProofReviewed: (decision: ProofDecision) => void;
   onVerify: () => void;
 }) {
   const [showProof, setShowProof] = useState(false);
@@ -1479,6 +1537,7 @@ function QuestDetailModal({
               verificationRequirements={quest.verify}
               onSubmitted={(result) => {
                 setShowProof(false);
+                onProofReviewed(result.decision);
                 if (result.decision === 'accepted') {
                   onVerify();
                 }
@@ -1592,6 +1651,40 @@ function LevelUpModal({
     </Overlay>
   );
 }
+
+function SystemDirectiveModal({
+  directive,
+  onClose,
+}: {
+  directive: SystemDirective;
+  onClose: () => void;
+}) {
+  return (
+    <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.86)">
+      <PanelIn style={styles.directiveModal}>
+        <FlickerText style={styles.notificationRule}>SYSTEM DIRECTIVE</FlickerText>
+        <Text style={styles.directiveModalTitle}>{directive.notificationTitle}</Text>
+        <Panel>
+          <TypedLine text={directive.systemMessage} style={styles.directiveModalMessage} speed={14} />
+          <StripeDivider />
+          <DirectiveModalRow label="NEXT ACTION" detail={directive.nextAction} />
+          <DirectiveModalRow label="UNLOCK HINT" detail={directive.unlockHint} />
+        </Panel>
+        <SystemButton label="Acknowledge directive" onPress={onClose} />
+      </PanelIn>
+    </Overlay>
+  );
+}
+
+function DirectiveModalRow({ label, detail }: { label: string; detail: string }) {
+  return (
+    <View style={styles.directiveModalRow}>
+      <Text style={styles.directiveModalLabel}>{label}</Text>
+      <Text style={styles.directiveModalDetail}>{detail}</Text>
+    </View>
+  );
+}
+
 function PenaltyModal({ details, onClose }: { details: GameState['lastPenalty']; onClose: () => void }) {
   const statDetail = details && details.statLosses.length > 0
     ? details.statLosses.map(({ key, amount }) => `${key} -${amount}`).join(' / ')
@@ -3401,6 +3494,49 @@ const styles = StyleSheet.create({
     fontFamily: fonts.displayBold,
     fontSize: 17,
     fontWeight: '900',
+  },
+  directiveModal: {
+    width: '100%',
+    maxWidth: 380,
+    alignItems: 'stretch',
+    gap: 14,
+  },
+  directiveModalTitle: {
+    textAlign: 'center',
+    color: '#C4B5FD',
+    fontFamily: fonts.displayBold,
+    fontSize: 34,
+    fontWeight: '900',
+    textShadowColor: 'rgba(196, 181, 253, 0.75)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 18,
+  },
+  directiveModalMessage: {
+    color: '#DBF3FF',
+    fontFamily: fonts.monoRegular,
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 19,
+  },
+  directiveModalRow: {
+    gap: 5,
+    paddingVertical: 7,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(107, 219, 255, 0.16)',
+  },
+  directiveModalLabel: {
+    color: '#BAE6FD',
+    fontFamily: fonts.monoBold,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1.4,
+  },
+  directiveModalDetail: {
+    color: 'rgba(219, 243, 255, 0.72)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 18,
   },
   penaltyRule: {
     textAlign: 'center',

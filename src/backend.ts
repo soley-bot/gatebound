@@ -1,4 +1,16 @@
-import { AllocationInput, GeneratedQuestInput, Profile, SkillKey, SystemProtocol, createSystemProtocol, defaultStats, normalizeProfile, skillCatalog } from './system';
+import {
+  AllocationInput,
+  GeneratedQuestInput,
+  Profile,
+  SkillKey,
+  SystemDirective,
+  SystemEventType,
+  SystemProtocol,
+  createSystemProtocol,
+  defaultStats,
+  normalizeProfile,
+  skillCatalog,
+} from './system';
 import { requireSupabase } from './supabase';
 
 type EdgeFunctionResult<T> = {
@@ -15,6 +27,13 @@ export type GeneratedQuestResponse = {
 
 export type GeneratedSystemProtocolResponse = {
   protocol: SystemProtocol;
+  system_log: string;
+  ai_provider?: string;
+  ai_model?: string;
+};
+
+export type GeneratedSystemDirectiveResponse = {
+  directive: SystemDirective;
   system_log: string;
   ai_provider?: string;
   ai_model?: string;
@@ -118,6 +137,13 @@ export function generateDailyQuests() {
 
 export function generateSystemProtocol() {
   return invokeFunction<GeneratedSystemProtocolResponse>('generate-system-protocol');
+}
+
+export function generateSystemDirective(eventType: SystemEventType, payload?: unknown) {
+  return invokeFunction<GeneratedSystemDirectiveResponse>('generate-system-directive', {
+    event_type: eventType,
+    payload,
+  });
 }
 
 export function reviewProof(input: {

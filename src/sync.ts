@@ -2,6 +2,7 @@ import {
   allocateRemoteLevelUp,
   completeRemoteQuest,
   generateDailyQuests,
+  generateSystemDirective,
   reviewProof,
   runRemoteDailyReset,
   systemChat,
@@ -9,7 +10,7 @@ import {
   GeneratedQuestResponse,
 } from './backend';
 import { isSupabaseConfigured } from './supabase';
-import { AllocationInput, SkillKey } from './system';
+import { AllocationInput, SkillKey, SystemDirective, SystemEventType, normalizeSystemDirective } from './system';
 
 export async function syncCompleteQuest(questId: string): Promise<void> {
   if (!isSupabaseConfigured) return;
@@ -93,6 +94,21 @@ export async function syncSystemChat(message: string, intent = 'coach', payload?
     return data as { message: string; next_action?: string };
   } catch (err) {
     console.warn('[sync] syncSystemChat failed:', err);
+    return null;
+  }
+}
+
+export async function syncSystemDirective(eventType: SystemEventType, payload?: unknown): Promise<SystemDirective | null> {
+  if (!isSupabaseConfigured) return null;
+  try {
+    const { data, error } = await generateSystemDirective(eventType, payload);
+    if (error || !data?.directive) {
+      console.warn('[sync] syncSystemDirective failed:', error);
+      return null;
+    }
+    return normalizeSystemDirective(data.directive, eventType);
+  } catch (err) {
+    console.warn('[sync] syncSystemDirective failed:', err);
     return null;
   }
 }
