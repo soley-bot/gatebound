@@ -12,10 +12,20 @@ export type TabKey = 'Status' | 'Quests' | 'Skills' | 'Log' | 'Chat' | 'Settings
 
 export type SkillKey = 'REROLL' | 'SHIELD' | 'OVERDRIVE' | 'TIME_EXTEND' | 'BREAKDOWN';
 
+export type SystemPersonaKey = 'MONARCH' | 'TACTICIAN' | 'MENTOR' | 'RIVAL';
+export type BaselineKey = 'beginner' | 'intermediate' | 'advanced';
+export type PressureLevel = 'low' | 'standard' | 'hard';
+export type ProofStyle = 'note' | 'photo' | 'timer' | 'mixed';
+
 export type Profile = {
   name: string;
   focus: string;
   goals: string[];
+  systemPersona: SystemPersonaKey;
+  baseline: BaselineKey;
+  pressureLevel: PressureLevel;
+  dailyMinutes: number;
+  proofStyle: ProofStyle;
 };
 
 export type Stat = {
@@ -44,6 +54,7 @@ export type Quest = {
 };
 
 export type GeneratedQuestInput = {
+  id?: string;
   title: string;
   description: string;
   stat_key: StatKey;
@@ -52,6 +63,7 @@ export type GeneratedQuestInput = {
   stake: number;
   verification_requirements: string[];
   ai_reasoning: string;
+  due_at?: string;
 };
 
 export type Skill = {
@@ -68,6 +80,21 @@ export type Skill = {
   cooldownUntil: number | null;
   unlockRequirement: string;
   desc: string;
+};
+
+export type SystemPersona = {
+  key: SystemPersonaKey;
+  name: string;
+  archetype: string;
+  tone: string;
+  chatDirective: string;
+  questDirective: string;
+};
+
+export type StatBand = {
+  label: 'Dormant' | 'Novice' | 'Trained' | 'Adept' | 'Elite' | 'Master';
+  range: string;
+  description: string;
 };
 
 export type TitleKey = 'THE_PERSISTENT' | 'IRON_WILL' | 'NIGHT_HUNTER' | 'PROOF_BEARER';
@@ -114,6 +141,7 @@ export type AiMemory = {
   strongestStat: StatKey;
   weakestStat: StatKey;
   blockers: string[];
+  completedHours: number[];
 };
 
 export type LogEntry = {
@@ -154,10 +182,17 @@ export type GameState = {
   respecCredits: number;
   aiMemory: AiMemory;
   lastResetAt: number | null;
+  lastTickAt: number | null;
   lastQuestGenAt: number | null;
   bootShown: boolean;
   lastPenalty: PenaltyDetails | null;
 };
+
+const LOG_CAP = 100;
+
+function capLogs(logs: LogEntry[]): LogEntry[] {
+  return logs.length > LOG_CAP ? logs.slice(0, LOG_CAP) : logs;
+}
 
 const rankMilestones = [
   { rank: 'S', level: 50, completedCycles: 180, bossStreak: 12 },
@@ -182,6 +217,50 @@ export const defaultStats: Stat[] = [
   { key: 'INT', label: 'Intellect', value: 16 },
   { key: 'SNS', label: 'Sense', value: 10 },
   { key: 'CHA', label: 'Charisma', value: 11 },
+];
+
+export const statBands: Array<{ min: number; max: number; band: StatBand }> = [
+  { min: 0, max: 9, band: { label: 'Dormant', range: '0-9', description: 'Untrained. The System sees this as unstable.' } },
+  { min: 10, max: 19, band: { label: 'Novice', range: '10-19', description: 'Early control. Usable, but easy to disrupt.' } },
+  { min: 20, max: 39, band: { label: 'Trained', range: '20-39', description: 'Reliable under normal pressure.' } },
+  { min: 40, max: 59, band: { label: 'Adept', range: '40-59', description: 'Strong enough to alter skill efficiency.' } },
+  { min: 60, max: 79, band: { label: 'Elite', range: '60-79', description: 'High performance. The System adapts around it.' } },
+  { min: 80, max: 100, band: { label: 'Master', range: '80-100', description: 'Rare control. Major mechanical advantage.' } },
+];
+
+export const systemPersonas: SystemPersona[] = [
+  {
+    key: 'MONARCH',
+    name: 'Monarch',
+    archetype: 'cold ruler',
+    tone: 'commanding, severe, concise',
+    chatDirective: 'Issue orders, name the weakness, and end with one non-negotiable next action.',
+    questDirective: 'Generate ambitious quests with visible proof and high accountability.',
+  },
+  {
+    key: 'TACTICIAN',
+    name: 'Tactician',
+    archetype: 'battle strategist',
+    tone: 'analytical, precise, tactical',
+    chatDirective: 'Diagnose the situation, give a short plan, and explain why the next move matters.',
+    questDirective: 'Generate practical quests with clear sequencing and measurable outcomes.',
+  },
+  {
+    key: 'MENTOR',
+    name: 'Mentor',
+    archetype: 'strict teacher',
+    tone: 'firm, calm, protective',
+    chatDirective: 'Correct gently, reduce confusion, and give one achievable next step.',
+    questDirective: 'Generate sustainable quests that build discipline without overwhelming the user.',
+  },
+  {
+    key: 'RIVAL',
+    name: 'Rival',
+    archetype: 'provoking challenger',
+    tone: 'competitive, sharp, energetic',
+    chatDirective: 'Challenge excuses, keep it safe, and turn the answer into a dare with a clear finish line.',
+    questDirective: 'Generate quests that feel like direct challenges with fast feedback.',
+  },
 ];
 
 export const skillCatalog: Skill[] = [
@@ -262,6 +341,26 @@ export const skillCatalog: Skill[] = [
   },
 ];
 
+const baselineStats: Record<BaselineKey, Stat[]> = {
+  beginner: [
+    { key: 'STR', label: 'Strength', value: 9 },
+    { key: 'AGI', label: 'Agility', value: 9 },
+    { key: 'VIT', label: 'Vitality', value: 10 },
+    { key: 'INT', label: 'Intellect', value: 12 },
+    { key: 'SNS', label: 'Sense', value: 8 },
+    { key: 'CHA', label: 'Charisma', value: 8 },
+  ],
+  intermediate: defaultStats,
+  advanced: [
+    { key: 'STR', label: 'Strength', value: 22 },
+    { key: 'AGI', label: 'Agility', value: 24 },
+    { key: 'VIT', label: 'Vitality', value: 26 },
+    { key: 'INT', label: 'Intellect', value: 28 },
+    { key: 'SNS', label: 'Sense', value: 21 },
+    { key: 'CHA', label: 'Charisma', value: 21 },
+  ],
+};
+
 const defaultTitles: Title[] = [
   {
     key: 'THE_PERSISTENT',
@@ -327,6 +426,7 @@ export function createEmptyState(): GameState {
     respecCredits: 0,
     aiMemory: createDefaultMemory(stats),
     lastResetAt: null,
+    lastTickAt: null,
     lastQuestGenAt: null,
     bootShown: false,
     lastPenalty: null,
@@ -335,26 +435,58 @@ export function createEmptyState(): GameState {
 
 export function initializeProfile(profile: Profile): GameState {
   const base = createEmptyState();
-  const quests = generateQuests(profile, 1, base.stats);
+  const now = Date.now();
+  const normalizedProfile = normalizeProfile(profile);
+  const stats = cloneStats(baselineStats[normalizedProfile.baseline]);
+  const quests = generateQuests(normalizedProfile, 1, stats);
 
   return {
     ...base,
-    profile,
+    profile: normalizedProfile,
+    stats,
     quests,
     scanComplete: true,
     questCycle: 1,
-    logs: [
+    lastQuestGenAt: now,
+    logs: capLogs([
       createLog('SYS', 'PROFILE SCAN COMPLETE. Parameters recorded.'),
-      createLog('AI', `USER ${profile.name.toUpperCase()}. Initial quest cycle generated for ${profile.focus}.`),
-    ],
+      createLog('AI', `USER ${normalizedProfile.name.toUpperCase()}. Initial quest cycle generated for ${normalizedProfile.focus}.`),
+    ]),
   };
 }
 
 export function initializeProfileWithQuests(profile: Profile, generatedQuests: GeneratedQuestInput[]): GameState {
   const base = createEmptyState();
+  const normalizedProfile = normalizeProfile(profile);
+  const stats = cloneStats(baselineStats[normalizedProfile.baseline]);
   const dueAt = calculateCycleDeadline();
-  const quests = generatedQuests.map((quest, index): Quest => ({
-    id: `ai-cycle-1-quest-${index + 1}`,
+  const quests = generatedQuests.map((quest, index) => createQuestFromGeneratedInput(quest, 1, index, dueAt));
+
+  return recalculateDerivedState({
+    ...base,
+    profile: normalizedProfile,
+    stats,
+    quests,
+    scanComplete: true,
+    questCycle: 1,
+    lastQuestGenAt: Date.now(),
+    logs: [
+      createLog('AI', `AI QUEST CYCLE GENERATED. ${quests.length} objective(s) received from The System.`),
+      createLog('SYS', 'PROFILE SCAN COMPLETE. Remote parameters recorded.'),
+    ],
+  });
+}
+
+export function createQuestFromGeneratedInput(
+  quest: GeneratedQuestInput,
+  cycle: number,
+  index: number,
+  fallbackDueAt = calculateCycleDeadline(),
+): Quest {
+  const parsedDueAt = quest.due_at ? Date.parse(quest.due_at) : Number.NaN;
+
+  return {
+    id: quest.id ?? `ai-cycle-${cycle}-quest-${index + 1}`,
     title: quest.title,
     description: quest.description,
     statKey: quest.stat_key,
@@ -365,22 +497,9 @@ export function initializeProfileWithQuests(profile: Profile, generatedQuests: G
     reasoning: quest.ai_reasoning,
     status: 'pending',
     difficulty: quest.difficulty,
-    dueAt,
+    dueAt: Number.isFinite(parsedDueAt) ? parsedDueAt : fallbackDueAt,
     proofDecision: 'not_submitted',
-  }));
-
-  return recalculateDerivedState({
-    ...base,
-    profile,
-    quests,
-    scanComplete: true,
-    questCycle: 1,
-    lastQuestGenAt: Date.now(),
-    logs: [
-      createLog('AI', `AI QUEST CYCLE GENERATED. ${quests.length} objective(s) received from The System.`),
-      createLog('SYS', 'PROFILE SCAN COMPLETE. Remote parameters recorded.'),
-    ],
-  });
+  };
 }
 
 export function regenerateQuests(state: GameState): GameState {
@@ -626,14 +745,17 @@ export function useSkill(state: GameState, skillKey: SkillKey, questId?: string,
     throw new Error(`${skillKey} is cooling down.`);
   }
 
-  if (state.mp < skill.mpCost) {
+  const mpCost = calculateSkillMpCost(state, skill);
+  const cooldownHours = calculateSkillCooldownHours(state, skill);
+
+  if (state.mp < mpCost) {
     throw new Error(`Not enough MP for ${skillKey}.`);
   }
 
-  const cooldownUntil = timestamp + skill.cooldownHours * 60 * 60 * 1000;
+  const cooldownUntil = timestamp + cooldownHours * 60 * 60 * 1000;
   let nextState: GameState = {
     ...state,
-    mp: state.mp - skill.mpCost,
+    mp: state.mp - mpCost,
     skills: state.skills.map((item) =>
       item.key === skillKey ? { ...item, cooldownUntil } : item,
     ),
@@ -726,6 +848,7 @@ export function normalizeSavedState(state: Partial<GameState>): GameState {
       ...state.activeEffects,
     },
     activeTab,
+    profile: state.profile ? normalizeProfile(state.profile as Profile) : null,
     pendingAllocation: state.pendingAllocation ?? null,
     aiMemory: {
       ...empty.aiMemory,
@@ -734,6 +857,71 @@ export function normalizeSavedState(state: Partial<GameState>): GameState {
   } as GameState;
 
   return recalculateDerivedState(merged);
+}
+
+export function normalizeProfile(profile: Partial<Profile>): Profile {
+  return {
+    name: profile.name?.trim() || 'Unknown User',
+    focus: profile.focus?.trim() || 'build discipline',
+    goals: Array.isArray(profile.goals) ? profile.goals.filter(Boolean) : [],
+    systemPersona: isSystemPersona(profile.systemPersona) ? profile.systemPersona : 'TACTICIAN',
+    baseline: isBaseline(profile.baseline) ? profile.baseline : 'intermediate',
+    pressureLevel: isPressureLevel(profile.pressureLevel) ? profile.pressureLevel : 'standard',
+    dailyMinutes: Number.isFinite(profile.dailyMinutes) ? Math.max(15, Math.min(240, Math.round(profile.dailyMinutes ?? 60))) : 60,
+    proofStyle: isProofStyle(profile.proofStyle) ? profile.proofStyle : 'mixed',
+  };
+}
+
+export function getStatBand(value: number): StatBand {
+  return statBands.find(({ min, max }) => value >= min && value <= max)?.band ?? statBands[statBands.length - 1].band;
+}
+
+export function getSystemPersona(key: SystemPersonaKey): SystemPersona {
+  return systemPersonas.find((persona) => persona.key === key) ?? systemPersonas[1];
+}
+
+export function getSkillEffectSummary(state: GameState, skillKey: SkillKey) {
+  const skill = state.skills.find((item) => item.key === skillKey);
+
+  if (!skill) return 'Skill unavailable.';
+
+  const cost = calculateSkillMpCost(state, skill);
+  const cooldown = calculateSkillCooldownHours(state, skill);
+  const parts = [
+    `INT lowers MP cost (${cost}/${skill.mpCost} MP).`,
+    `AGI lowers cooldown (${cooldown}/${skill.cooldownHours}h).`,
+  ];
+
+  if (skillKey === 'SHIELD') parts.push('VIT improves failure resistance.');
+  if (skillKey === 'OVERDRIVE') parts.push('STR improves execution pressure rewards.');
+  if (skillKey === 'BREAKDOWN') parts.push('SNS improves breakdown clarity.');
+  if (skillKey === 'TIME_EXTEND') parts.push('SNS improves deadline control.');
+
+  return parts.join(' ');
+}
+
+export function buildSystemContext(state: GameState) {
+  const profile = normalizeProfile(state.profile ?? {});
+  const persona = getSystemPersona(profile.systemPersona);
+
+  return {
+    persona,
+    profile,
+    rank: state.rank,
+    level: state.level,
+    title: state.titles.find((title) => title.unlocked)?.name ?? 'UNRANKED HUNTER',
+    statScale: '0-100',
+    stats: state.stats.map((stat) => ({
+      ...stat,
+      band: getStatBand(stat.value).label,
+    })),
+    skillEffects: state.skills.map((skill) => ({
+      key: skill.key,
+      cost: calculateSkillMpCost(state, skill),
+      cooldownHours: calculateSkillCooldownHours(state, skill),
+    })),
+    activeQuests: state.quests.filter((quest) => quest.status === 'pending'),
+  };
 }
 
 export function createLog(type: LogType, text: string): LogEntry {
@@ -767,6 +955,22 @@ function calculateRank(state: Pick<GameState, 'level' | 'completedCycles' | 'bos
     state.completedCycles >= threshold.completedCycles &&
     state.bossStreak >= threshold.bossStreak
   )?.rank ?? 'E';
+}
+
+function calculateSkillMpCost(state: GameState, skill: Skill) {
+  const intellect = getStatValue(state, 'INT');
+  const discount = Math.min(8, Math.floor(intellect / 10));
+  return Math.max(1, skill.mpCost - discount);
+}
+
+function calculateSkillCooldownHours(state: GameState, skill: Skill) {
+  const agility = getStatValue(state, 'AGI');
+  const reduction = Math.min(8, Math.floor(agility / 12));
+  return Math.max(1, skill.cooldownHours - reduction);
+}
+
+function getStatValue(state: Pick<GameState, 'stats'>, key: StatKey) {
+  return state.stats.find((stat) => stat.key === key)?.value ?? 0;
 }
 
 function adjustStat(stats: Stat[], statKey: StatKey, delta: number) {
@@ -995,6 +1199,7 @@ function createDefaultMemory(stats: Stat[]): AiMemory {
     strongestStat: getStrongestStat(stats),
     weakestStat: getWeakestStat(stats),
     blockers: [],
+    completedHours: [],
   };
 }
 
@@ -1014,6 +1219,22 @@ function createMemoryFromState(state: GameState): AiMemory {
     strongestStat: getStrongestStat(state.stats),
     weakestStat: getWeakestStat(state.stats),
   };
+}
+
+function isSystemPersona(value: unknown): value is SystemPersonaKey {
+  return typeof value === 'string' && systemPersonas.some((persona) => persona.key === value);
+}
+
+function isBaseline(value: unknown): value is BaselineKey {
+  return value === 'beginner' || value === 'intermediate' || value === 'advanced';
+}
+
+function isPressureLevel(value: unknown): value is PressureLevel {
+  return value === 'low' || value === 'standard' || value === 'hard';
+}
+
+function isProofStyle(value: unknown): value is ProofStyle {
+  return value === 'note' || value === 'photo' || value === 'timer' || value === 'mixed';
 }
 
 function hasTitle(state: GameState, titleKey: TitleKey) {

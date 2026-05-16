@@ -1,14 +1,18 @@
 import {
   SkillKey,
   allocateLevelUp,
+  buildSystemContext,
   completeQuest,
   createEmptyState,
   failQuest,
+  getSkillEffectSummary,
+  getStatBand,
   initializeProfile,
   initializeProfileWithQuests,
   runDailyReset,
   useSkill,
 } from '../src/system';
+import { shouldRunDailyReset } from '../src/hooks/useDailyResetCheck';
 
 const assert = {
   equal(actual: unknown, expected: unknown) {
@@ -39,6 +43,11 @@ function activeState() {
     name: 'Dara',
     focus: 'build The System',
     goals: ['ship AI quests', 'train every day', 'show proof'],
+    systemPersona: 'TACTICIAN',
+    baseline: 'intermediate',
+    pressureLevel: 'standard',
+    dailyMinutes: 60,
+    proofStyle: 'mixed',
   });
 }
 
@@ -138,7 +147,7 @@ test('useSkill applies gameplay effects and cooldowns', () => {
 
   const used = useSkill(state, 'OVERDRIVE');
 
-  assert.equal(used.mp, 60);
+  assert.equal(used.mp, 61);
   assert.equal(used.activeEffects.overdriveCharges, 1);
   assert.ok(used.skills.find((skill) => skill.key === 'OVERDRIVE')?.cooldownUntil);
   assert.throws(() => useSkill(used, 'OVERDRIVE'));
@@ -189,6 +198,59 @@ test('createEmptyState contains beta progression defaults', () => {
   assert.equal(state.unallocatedSkillPoints, 0);
   assert.equal(state.skills.length >= 5, true);
   assert.equal(state.dailyResetHour, 4);
+  assert.equal(Array.isArray(state.aiMemory.completedHours), true);
+});
+
+test('profile scan applies baseline stats and system persona', () => {
+  const state = initializeProfile({
+    name: 'Dara',
+    focus: 'build The System',
+    goals: ['ship AI quests'],
+    systemPersona: 'MONARCH',
+    baseline: 'beginner',
+    pressureLevel: 'hard',
+    dailyMinutes: 45,
+    proofStyle: 'photo',
+  });
+
+  assert.equal(state.profile?.systemPersona, 'MONARCH');
+  assert.equal(state.stats.find((stat) => stat.key === 'INT')?.value, 12);
+  assert.equal(state.stats.find((stat) => stat.key === 'VIT')?.value, 10);
+});
+
+test('stat bands explain the 0 to 100 scale', () => {
+  assert.equal(getStatBand(12).label, 'Novice');
+  assert.equal(getStatBand(42).label, 'Adept');
+  assert.equal(getStatBand(82).label, 'Master');
+});
+
+test('stats change skill cost and cooldowns', () => {
+  const state = {
+    ...activeState(),
+    mp: 100,
+    stats: activeState().stats.map((stat) =>
+      stat.key === 'AGI' ? { ...stat, value: 40 } : stat.key === 'INT' ? { ...stat, value: 45 } : stat,
+    ),
+    skills: activeState().skills.map((skill) =>
+      skill.key === 'REROLL' ? { ...skill, unlocked: true, level: 1 } : skill,
+    ),
+  };
+
+  const used = useSkill(state, 'REROLL', state.quests[0].id, 1000);
+  const summary = getSkillEffectSummary(state, 'REROLL');
+
+  assert.equal(used.mp, 89);
+  assert.equal(used.skills.find((skill) => skill.key === 'REROLL')?.cooldownUntil, 1000 + 9 * 60 * 60 * 1000);
+  assert.ok(summary.includes('INT lowers MP cost'));
+});
+
+test('system context carries persona and user operating profile', () => {
+  const state = activeState();
+  const context = buildSystemContext(state);
+
+  assert.equal(context.persona.name, 'Tactician');
+  assert.equal(context.profile.pressureLevel, 'standard');
+  assert.equal(context.statScale, '0-100');
 });
 
 test('initializeProfileWithQuests accepts AI generated quest payloads', () => {
@@ -197,9 +259,15 @@ test('initializeProfileWithQuests accepts AI generated quest payloads', () => {
       name: 'Dara',
       focus: 'ship cloud quests',
       goals: ['finish auth'],
+      systemPersona: 'MENTOR',
+      baseline: 'advanced',
+      pressureLevel: 'standard',
+      dailyMinutes: 60,
+      proofStyle: 'note',
     },
     [
       {
+        id: 'db-quest-123',
         title: 'Cloud Link',
         description: 'Connect the app to the backend.',
         stat_key: 'INT',
@@ -208,14 +276,27 @@ test('initializeProfileWithQuests accepts AI generated quest payloads', () => {
         stake: 3,
         verification_requirements: ['note', 'timer'],
         ai_reasoning: 'Backend integration is the current bottleneck.',
+        due_at: '2026-05-16T21:00:00.000Z',
       },
     ],
   );
 
   assert.equal(state.scanComplete, true);
   assert.equal(state.quests.length, 1);
+  assert.equal(state.quests[0].id, 'db-quest-123');
   assert.equal(state.quests[0].title, 'Cloud Link');
   assert.equal(state.quests[0].statKey, 'INT');
   assert.equal(state.quests[0].xpReward, 120);
+  assert.equal(state.quests[0].dueAt, new Date('2026-05-16T21:00:00.000Z').getTime());
   assert.equal(state.logs[0].text.includes('AI QUEST CYCLE GENERATED'), true);
+});
+
+test('shouldRunDailyReset waits for the quest due time before firing', () => {
+  const now = new Date('2026-05-16T10:00:00.000Z').getTime();
+  const futureDueAt = new Date('2026-05-16T21:00:00.000Z').getTime();
+  const pastDueAt = new Date('2026-05-16T04:00:00.000Z').getTime();
+
+  assert.equal(shouldRunDailyReset(now, futureDueAt, null), false);
+  assert.equal(shouldRunDailyReset(now, pastDueAt, null), true);
+  assert.equal(shouldRunDailyReset(now, pastDueAt, now), false);
 });

@@ -5,6 +5,7 @@ type AiJsonOptions = {
   instructions: string;
   input: unknown;
   schema: Record<string, unknown>;
+  attachments?: Array<{ mimeType: string; base64: string }>;
 };
 
 type ProviderDefaults = {
@@ -58,13 +59,14 @@ export async function callAiJson(options: AiJsonOptions) {
   return callGoogleJson(options);
 }
 
-async function callOpenAiJson({ model, instructions, input, schema }: AiJsonOptions) {
+async function callOpenAiJson({ model, instructions, input, schema, attachments = [] }: AiJsonOptions) {
   const apiKey = Deno.env.get('OPENAI_API_KEY');
 
   if (!apiKey) {
     throw new Error('OPENAI_API_KEY is not configured.');
   }
 
+  const textInput = JSON.stringify(input);
   const response = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
     headers: {
@@ -74,7 +76,21 @@ async function callOpenAiJson({ model, instructions, input, schema }: AiJsonOpti
     body: JSON.stringify({
       model,
       instructions,
-      input: JSON.stringify(input),
+      input: attachments.length > 0
+        ? [
+            {
+              role: 'user',
+              content: [
+                { type: 'input_text', text: textInput },
+                ...attachments.map((attachment) => ({
+                  type: 'input_image',
+                  image_url: `data:${attachment.mimeType};base64,${attachment.base64}`,
+                  detail: 'auto',
+                })),
+              ],
+            },
+          ]
+        : textInput,
       text: {
         format: {
           type: 'json_schema',
@@ -100,7 +116,7 @@ async function callOpenAiJson({ model, instructions, input, schema }: AiJsonOpti
   return JSON.parse(text);
 }
 
-async function callGoogleJson({ model, instructions, input, schema }: AiJsonOptions) {
+async function callGoogleJson({ model, instructions, input, schema, attachments = [] }: AiJsonOptions) {
   const apiKey = Deno.env.get('GOOGLE_API_KEY') ?? Deno.env.get('GEMINI_API_KEY');
 
   if (!apiKey) {
@@ -123,7 +139,15 @@ async function callGoogleJson({ model, instructions, input, schema }: AiJsonOpti
         contents: [
           {
             role: 'user',
-            parts: [{ text: JSON.stringify(input) }],
+            parts: [
+              { text: JSON.stringify(input) },
+              ...attachments.map((attachment) => ({
+                inlineData: {
+                  mimeType: attachment.mimeType,
+                  data: attachment.base64,
+                },
+              })),
+            ],
           },
         ],
         generationConfig: {

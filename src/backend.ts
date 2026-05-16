@@ -1,4 +1,4 @@
-import { AllocationInput, GeneratedQuestInput, Profile, SkillKey, defaultStats, skillCatalog } from './system';
+import { AllocationInput, GeneratedQuestInput, Profile, SkillKey, defaultStats, normalizeProfile, skillCatalog } from './system';
 import { requireSupabase } from './supabase';
 
 type EdgeFunctionResult<T> = {
@@ -65,19 +65,14 @@ export async function signOut() {
 
 export async function saveProfile(profile: Profile) {
   const client = requireSupabase();
+  const normalizedProfile = normalizeProfile(profile);
   const { data: userData, error: userError } = await client.auth.getUser();
 
   if (userError || !userData.user) {
     return { error: userError?.message ?? 'Not signed in.' };
   }
 
-  const { error } = await client.from('profiles').upsert({
-    user_id: userData.user.id,
-    display_name: profile.name,
-    focus: profile.focus,
-    goals: profile.goals,
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  });
+  const { error } = await upsertProfileRow(userData.user.id, normalizedProfile);
 
   if (error) {
     return { error: error.message };
@@ -123,8 +118,8 @@ export function reviewProof(input: {
   return invokeFunction('review-proof', input);
 }
 
-export function systemChat(message: string) {
-  return invokeFunction('system-chat', { message });
+export function systemChat(message: string, intent = 'coach') {
+  return invokeFunction('system-chat', { message, intent });
 }
 
 export function completeRemoteQuest(questId: string) {
@@ -161,19 +156,14 @@ export async function resendConfirmation(email: string) {
 
 export async function updateProfile(profile: Profile) {
   const client = requireSupabase();
+  const normalizedProfile = normalizeProfile(profile);
   const { data: userData, error: userError } = await client.auth.getUser();
 
   if (userError || !userData.user) {
     return { error: userError?.message ?? 'Not signed in.' };
   }
 
-  const { error } = await client.from('profiles').upsert({
-    user_id: userData.user.id,
-    display_name: profile.name,
-    focus: profile.focus,
-    goals: profile.goals,
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  });
+  const { error } = await upsertProfileRow(userData.user.id, normalizedProfile);
 
   return { error: error?.message ?? null };
 }
@@ -187,11 +177,13 @@ export async function uploadProofPhoto(localUri: string, questId: string) {
   }
 
   const ext = localUri.split('.').pop()?.split('?')[0] ?? 'jpg';
+  const contentType = getImageContentType(ext);
   const path = `${userData.user.id}/${questId}-${Date.now()}.${ext}`;
-  const blob = await fetch(localUri).then((r) => r.blob());
+  const response = await fetch(localUri);
+  const arrayBuffer = await response.arrayBuffer();
 
-  const { error } = await client.storage.from('quest-proof').upload(path, blob, {
-    contentType: blob.type || `image/${ext}`,
+  const { error } = await client.storage.from('quest-proof').upload(path, arrayBuffer, {
+    contentType: response.headers.get('content-type') ?? contentType,
     upsert: false,
   });
 
@@ -200,4 +192,38 @@ export async function uploadProofPhoto(localUri: string, questId: string) {
   }
 
   return { path, error: null };
+}
+
+function getImageContentType(ext: string) {
+  const normalized = ext.toLowerCase();
+
+  if (normalized === 'png') return 'image/png';
+  if (normalized === 'webp') return 'image/webp';
+  return 'image/jpeg';
+}
+
+async function upsertProfileRow(userId: string, profile: Profile) {
+  const client = requireSupabase();
+  const baseRow = {
+    user_id: userId,
+    display_name: profile.name,
+    focus: profile.focus,
+    goals: profile.goals,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+  const fullRow = {
+    ...baseRow,
+    system_persona: profile.systemPersona,
+    baseline: profile.baseline,
+    pressure_level: profile.pressureLevel,
+    daily_minutes: profile.dailyMinutes,
+    proof_style: profile.proofStyle,
+  };
+  const result = await client.from('profiles').upsert(fullRow);
+
+  if (!result.error || !/column .* does not exist|schema cache/i.test(result.error.message)) {
+    return result;
+  }
+
+  return client.from('profiles').upsert(baseRow);
 }

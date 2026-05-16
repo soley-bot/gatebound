@@ -60,6 +60,17 @@ function nextResetAt() {
   return reset;
 }
 
+function personaDirectives(key: string) {
+  const directives: Record<string, string> = {
+    MONARCH: 'Persona: Monarch, a cold ruler. Quests should feel commanding, ambitious, and uncompromising while staying safe.',
+    TACTICIAN: 'Persona: Tactician, a battle strategist. Quests should be practical, sequenced, and measurable.',
+    MENTOR: 'Persona: Mentor, a strict teacher. Quests should be sustainable, clear, and firm without being harsh.',
+    RIVAL: 'Persona: Rival, a provoking challenger. Quests should feel competitive, energetic, and direct while staying safe.',
+  };
+
+  return directives[key] ?? directives.TACTICIAN;
+}
+
 Deno.serve(async (req) => {
   try {
     if (req.method === 'OPTIONS') {
@@ -85,7 +96,10 @@ Deno.serve(async (req) => {
       model: defaults.questModel,
       instructions: [
         'You are THE SYSTEM, a cold but safe self-improvement RPG engine.',
+        personaDirectives(profile.system_persona),
         'Generate 3 normal daily quests and 1 optional hard quest.',
+        `User daily time budget: ${profile.daily_minutes ?? 60} minutes.`,
+        `Pressure level: ${profile.pressure_level ?? 'standard'}. Proof preference: ${profile.proof_style ?? 'mixed'}.`,
         'Use note, optional photo, and optional timer proof only.',
         'No shame, medical diagnosis, dangerous fitness advice, money penalties, device locks, or extreme punishments.',
         'Respect XP ranges: easy 40-70, normal 80-140, hard 150-240, boss 300-600.',
@@ -139,7 +153,7 @@ Deno.serve(async (req) => {
     const { data: insertedQuests, error: insertError } = await service
       .from('quests')
       .insert(rows)
-      .select('id, title, description, stat_key, difficulty, xp_reward, stake, verification_requirements, ai_reasoning');
+      .select('id, title, description, stat_key, difficulty, xp_reward, stake, verification_requirements, ai_reasoning, due_at');
 
     if (insertError) return jsonResponse({ error: insertError.message }, 400);
 

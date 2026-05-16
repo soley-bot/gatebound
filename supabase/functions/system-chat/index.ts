@@ -4,11 +4,23 @@ import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
 const chatSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['message'],
+  required: ['message', 'next_action'],
   properties: {
     message: { type: 'string' },
+    next_action: { type: 'string' },
   },
 };
+
+function personaDirective(key: string) {
+  const directives: Record<string, string> = {
+    MONARCH: 'Monarch: speak like a cold ruler. Command, do not ramble. End with one order.',
+    TACTICIAN: 'Tactician: speak like a battle strategist. Diagnose, plan, then assign one move.',
+    MENTOR: 'Mentor: speak like a strict teacher. Clarify, steady the user, then assign one achievable step.',
+    RIVAL: 'Rival: speak like a competitive challenger. Provoke safely, challenge excuses, then set a finish line.',
+  };
+
+  return directives[key] ?? directives.TACTICIAN;
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -33,8 +45,18 @@ Deno.serve(async (req) => {
   const defaults = getProviderDefaults();
   const reply = await callAiJson({
     model: defaults.chatModel,
-    instructions: 'You are THE SYSTEM. Speak coldly and directly, but remain safe, constructive, and non-abusive.',
-    input: { message: body.message, context },
+    instructions: [
+      'You are THE SYSTEM inside a self-improvement RPG app.',
+      personaDirective(context.system_persona),
+      'Do not produce generic motivation. Use the user stats, active quests, rank, streaks, and stated focus.',
+      'Keep the message under 90 words. Give one concrete next action the app can display separately.',
+      'Stay safe, constructive, and non-abusive. No medical, financial, or dangerous advice.',
+    ].join(' '),
+    input: {
+      message: body.message,
+      intent: body.intent ?? 'coach',
+      context,
+    },
     schema: chatSchema,
   });
 

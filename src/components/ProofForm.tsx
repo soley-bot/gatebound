@@ -57,7 +57,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
           return;
         }
       }
-      const res = await picker.launchImageLibraryAsync({ mediaTypes: 'Images', quality: 0.8 });
+      const res = await picker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
       if (res && !res.canceled) {
         const uri = res.assets && res.assets[0] ? res.assets[0].uri : res.uri;
         if (uri) setPhotoUri(uri);

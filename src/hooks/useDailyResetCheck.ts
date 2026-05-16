@@ -1,25 +1,50 @@
 import { useEffect, useRef } from 'react';
 
+export function shouldRunDailyReset(
+  nowMs: number,
+  nextDeadlineAt: number | null,
+  lastResetAt: number | null,
+) {
+  if (nextDeadlineAt === null || nowMs < nextDeadlineAt) {
+    return false;
+  }
+
+  return lastResetAt === null || lastResetAt < nextDeadlineAt;
+}
+
 export function useDailyResetCheck(
   lastResetAt: number | null,
-  resetHour: number,
+  nextDeadlineAt: number | null,
   onShouldReset: () => void,
 ): void {
-  const firedRef = useRef(false);
+  const firedForDeadlineRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!onShouldReset) return;
-    if (firedRef.current) return;
-    const now = new Date();
-    const boundary = new Date(now);
-    boundary.setHours(resetHour, 0, 0, 0);
-    if (now.getTime() < boundary.getTime()) {
-      boundary.setDate(boundary.getDate() - 1);
+    if (nextDeadlineAt === null) {
+      firedForDeadlineRef.current = null;
+      return undefined;
     }
-    const boundaryMs = boundary.getTime();
-    if (lastResetAt === null || lastResetAt < boundaryMs) {
-      firedRef.current = true;
-      onShouldReset();
+
+    if (lastResetAt !== null && lastResetAt >= nextDeadlineAt) {
+      firedForDeadlineRef.current = null;
+      return undefined;
     }
-  }, [lastResetAt, resetHour, onShouldReset]);
+
+    function check() {
+      if (
+        nextDeadlineAt !== null &&
+        firedForDeadlineRef.current !== nextDeadlineAt &&
+        shouldRunDailyReset(Date.now(), nextDeadlineAt, lastResetAt)
+      ) {
+        firedForDeadlineRef.current = nextDeadlineAt;
+        onShouldReset();
+      }
+    }
+
+    check();
+    const delayMs = Math.max(0, nextDeadlineAt - Date.now());
+    const timeout = setTimeout(check, delayMs);
+
+    return () => clearTimeout(timeout);
+  }, [lastResetAt, nextDeadlineAt, onShouldReset]);
 }

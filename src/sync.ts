@@ -82,15 +82,15 @@ export async function syncRegenerateQuests(): Promise<GeneratedQuestResponse | n
   }
 }
 
-export async function syncSystemChat(message: string): Promise<{ message: string } | null> {
+export async function syncSystemChat(message: string, intent = 'coach'): Promise<{ message: string; next_action?: string } | null> {
   if (!isSupabaseConfigured) return null;
   try {
-    const { data, error } = await systemChat(message);
+    const { data, error } = await systemChat(message, intent);
     if (error || !data) {
       console.warn('[sync] syncSystemChat failed:', error);
       return null;
     }
-    return data as { message: string };
+    return data as { message: string; next_action?: string };
   } catch (err) {
     console.warn('[sync] syncSystemChat failed:', err);
     return null;

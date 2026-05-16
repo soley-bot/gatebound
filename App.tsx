@@ -31,6 +31,7 @@ import {
 import {
   generateDailyQuests,
   requestPasswordReset,
+  resendConfirmation,
   saveProfile,
   signInWithEmail,
   signOut,
@@ -58,16 +59,26 @@ import {
   Quest,
   SkillKey,
   StatKey,
+  BaselineKey,
+  PressureLevel,
+  ProofStyle,
+  SystemPersonaKey,
   TabKey,
   allocateLevelUp,
+  buildSystemContext,
   calculateCycleDeadline,
   completeQuest,
   createEmptyState,
+  createQuestFromGeneratedInput,
+  getSkillEffectSummary,
+  getStatBand,
+  getSystemPersona,
   initializeProfile,
   initializeProfileWithQuests,
   normalizeSavedState,
   regenerateQuests,
   runDailyReset,
+  systemPersonas,
   updateActiveTab,
   useSkill,
 } from './src/system';
@@ -245,11 +256,14 @@ export default function App() {
   }
 
   async function handleUpdateProfile(profile: Profile) {
-    setGame((state) => state.profile ? { ...state, profile } : state);
     if (isSupabaseConfigured && session) {
       const result = await updateProfile(profile);
+      if (!result.error) {
+        setGame((state) => state.profile ? { ...state, profile } : state);
+      }
       return { error: result.error };
     }
+    setGame((state) => state.profile ? { ...state, profile } : state);
     return { error: null };
   }
 
@@ -271,21 +285,9 @@ export default function App() {
             const dueAt = calculateCycleDeadline();
             return {
               ...next,
-              quests: result.quests.map((quest, index): Quest => ({
-                id: `ai-cycle-${next.questCycle}-quest-${index + 1}`,
-                title: quest.title,
-                description: quest.description,
-                statKey: quest.stat_key,
-                xpReward: quest.xp_reward,
-                stake: quest.stake,
-                verify: quest.verification_requirements.join(' / '),
-                penalty: 'In-app XP loss, stat decay, and streak interruption.',
-                reasoning: quest.ai_reasoning,
-                status: 'pending',
-                difficulty: quest.difficulty,
-                dueAt,
-                proofDecision: 'not_submitted',
-              })),
+              quests: result.quests.map((quest, index): Quest =>
+                createQuestFromGeneratedInput(quest, next.questCycle, index, dueAt),
+              ),
               lastQuestGenAt: Date.now(),
             };
           });
@@ -638,8 +640,14 @@ function QuickScanScreen({
   const [goalOne, setGoalOne] = useState('');
   const [goalTwo, setGoalTwo] = useState('');
   const [goalThree, setGoalThree] = useState('');
+  const [systemPersona, setSystemPersona] = useState<SystemPersonaKey>('TACTICIAN');
+  const [baseline, setBaseline] = useState<BaselineKey>('intermediate');
+  const [pressureLevel, setPressureLevel] = useState<PressureLevel>('standard');
+  const [dailyMinutes, setDailyMinutes] = useState('60');
+  const [proofStyle, setProofStyle] = useState<ProofStyle>('mixed');
 
   const canSubmit = name.trim().length > 0 && focus.trim().length > 0;
+  const selectedPersona = getSystemPersona(systemPersona);
 
   function submitProfile() {
     if (!canSubmit) {
@@ -650,25 +658,73 @@ function QuickScanScreen({
       name: name.trim(),
       focus: focus.trim(),
       goals: [goalOne.trim(), goalTwo.trim(), goalThree.trim()].filter(Boolean),
+      systemPersona,
+      baseline,
+      pressureLevel,
+      dailyMinutes: Number(dailyMinutes) || 60,
+      proofStyle,
     });
   }
 
   return (
     <ScrollView contentContainerStyle={styles.scanContent} showsVerticalScrollIndicator={false}>
-      <SystemHeader eyebrow="SYSTEM INITIALIZATION" title="Profile Scan" subtitle="User parameters are required before quest generation." />
+      <SystemHeader eyebrow="SYSTEM INITIALIZATION" title="Profile Scan" subtitle="Configure the operator, pressure level, and System voice before the first quest cycle." />
 
       <Panel>
-        <Text style={styles.panelTitle}>INPUT REQUIRED</Text>
+        <Text style={styles.panelTitle}>OPERATOR FILE</Text>
         <Text style={styles.bodyText}>
-          USER. The System will generate a simulated quest cycle from these fields.
-          Precision improves pressure.
+          USER. These choices control starting stats, quest pressure, proof style, and how The System speaks to you.
         </Text>
 
         <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Dara" />
-        <Field label="Main focus area" value={focus} onChangeText={setFocus} placeholder="e.g. build my mobile app" />
-        <Field label="Goal 1" value={goalOne} onChangeText={setGoalOne} placeholder="Most important 6 month goal" />
-        <Field label="Goal 2" value={goalTwo} onChangeText={setGoalTwo} placeholder="Second objective" />
-        <Field label="Goal 3" value={goalThree} onChangeText={setGoalThree} placeholder="Third objective" />
+        <Field label="Current mission" value={focus} onChangeText={setFocus} placeholder="e.g. build my mobile app" />
+        <Field label="Goal 1" value={goalOne} onChangeText={setGoalOne} placeholder="Most important 6 month outcome" />
+        <Field label="Goal 2" value={goalTwo} onChangeText={setGoalTwo} placeholder="Secondary outcome" />
+        <Field label="Goal 3" value={goalThree} onChangeText={setGoalThree} placeholder="Optional third outcome" />
+      </Panel>
+
+      <Panel>
+        <Text style={styles.panelTitle}>SYSTEM PERSONALITY</Text>
+        <Text style={styles.bodyText}>{selectedPersona.name.toUpperCase()} / {selectedPersona.archetype}. {selectedPersona.tone}.</Text>
+        <OptionGrid
+          options={systemPersonas.map((persona) => ({ value: persona.key, label: persona.name, detail: persona.archetype }))}
+          value={systemPersona}
+          onChange={(value) => setSystemPersona(value as SystemPersonaKey)}
+        />
+      </Panel>
+
+      <Panel>
+        <Text style={styles.panelTitle}>CALIBRATION</Text>
+        <Text style={styles.bodyText}>Baseline controls starting stats on a 0-100 scale. Pressure controls quest intensity.</Text>
+        <OptionGrid
+          options={[
+            { value: 'beginner', label: 'Beginner', detail: 'lower stats' },
+            { value: 'intermediate', label: 'Intermediate', detail: 'balanced' },
+            { value: 'advanced', label: 'Advanced', detail: 'higher start' },
+          ]}
+          value={baseline}
+          onChange={(value) => setBaseline(value as BaselineKey)}
+        />
+        <OptionGrid
+          options={[
+            { value: 'low', label: 'Low pressure', detail: 'gentler' },
+            { value: 'standard', label: 'Standard', detail: 'balanced' },
+            { value: 'hard', label: 'Hard', detail: 'stricter' },
+          ]}
+          value={pressureLevel}
+          onChange={(value) => setPressureLevel(value as PressureLevel)}
+        />
+        <Field label="Daily time budget minutes" value={dailyMinutes} onChangeText={(value) => setDailyMinutes(value.replace(/[^0-9]/g, ''))} placeholder="60" />
+        <OptionGrid
+          options={[
+            { value: 'note', label: 'Note', detail: 'written proof' },
+            { value: 'photo', label: 'Photo', detail: 'visual proof' },
+            { value: 'timer', label: 'Timer', detail: 'time proof' },
+            { value: 'mixed', label: 'Mixed', detail: 'flexible' },
+          ]}
+          value={proofStyle}
+          onChange={(value) => setProofStyle(value as ProofStyle)}
+        />
 
         {notice ? <Text style={styles.authMessage}>{notice}</Text> : null}
         <SystemButton
@@ -719,8 +775,11 @@ function MainApp({
   const [penalty, setPenalty] = useState(false);
   const [booting, setBooting] = useState(!game.bootShown);
   const [floatingText, setFloatingText] = useState<string | null>(null);
+  const nextPendingDueAt = game.quests
+    .filter((quest) => quest.status === 'pending')
+    .reduce<number | null>((min, quest) => (min === null ? quest.dueAt : Math.min(min, quest.dueAt)), null);
 
-  useDailyResetCheck(game.lastResetAt, game.dailyResetHour, () => {
+  useDailyResetCheck(game.lastResetAt, nextPendingDueAt, () => {
     if (game.quests.some((quest) => quest.status === 'pending')) {
       onDailyReset();
       setPenalty(true);
@@ -759,7 +818,7 @@ function MainApp({
       ) : null}
 
       <View style={styles.contentFrame}>
-        {game.activeTab === 'Status' ? <StatusScreen game={game} /> : null}
+        {game.activeTab === 'Status' ? <StatusOverviewScreen game={game} /> : null}
         {game.activeTab === 'Quests' ? (
           <QuestsScreen
             game={game}
@@ -782,7 +841,7 @@ function MainApp({
             }}
           />
         ) : null}
-        {game.activeTab === 'Chat' ? <SystemChat /> : null}
+        {game.activeTab === 'Chat' ? <SystemChat game={game} /> : null}
         {game.activeTab === 'Log' ? (
           <LogScreen
             game={game}
@@ -921,6 +980,107 @@ function StatusScreen({ game }: { game: GameState }) {
           <Text style={styles.directiveLine}>› FAILURE TRIGGERS XP LOSS AND STAT DECAY</Text>
         </View>
         <TraitRow title="Prototype Hunter" body="Rank uses milestones, not XP alone: level, completed cycles, and boss streaks all matter." />
+        <TraitRow title="Manual Evidence" body="Private beta proof supports note, optional photo, and optional timer evidence." />
+      </Panel>
+    </ScrollView>
+  );
+}
+
+function StatusOverviewScreen({ game }: { game: GameState }) {
+  const xpProgress = (game.xp % 200) / 200;
+  const profile = game.profile;
+  const statPointTotal = game.stats.reduce((sum, stat) => sum + stat.value, 0);
+  const context = buildSystemContext(game);
+  const persona = profile ? getSystemPersona(profile.systemPersona) : getSystemPersona('TACTICIAN');
+
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
+      <Panel>
+        <View style={styles.identityHeader}>
+          <BracketLabel>STATUS / WINDOW</BracketLabel>
+          <Text style={styles.idText}>ID / 0028-{String(game.questCycle).padStart(3, '0')}</Text>
+        </View>
+        <View style={styles.identityBody}>
+          <RankDiamond rank={game.rank} />
+          <View style={styles.identityNameBlock}>
+            <Text style={styles.identityLabel}>RANK / TITLE</Text>
+            <Text style={styles.identityName}>Rank {game.rank} · Level {game.level}</Text>
+            <Text style={styles.identityTitle}>{context.title}</Text>
+            <Text style={styles.identityLabel}>OPERATOR / {profile?.name}</Text>
+          </View>
+          <View style={styles.levelBlock}>
+            <Text style={styles.identityLabel}>SYS</Text>
+            <Text style={styles.personaBadge}>{persona.name}</Text>
+          </View>
+        </View>
+      </Panel>
+
+      <Panel>
+        <BracketLabel>MISSION / DIRECTIVE</BracketLabel>
+        <Text style={styles.heroTitle}>{profile?.focus}</Text>
+        <Text style={styles.bodyText}>
+          {persona.archetype.toUpperCase()} / {persona.tone}. Daily budget {profile?.dailyMinutes ?? 60}m · proof {profile?.proofStyle ?? 'mixed'} · pressure {profile?.pressureLevel ?? 'standard'}.
+        </Text>
+        {profile?.goals?.length ? (
+          <View style={styles.goalList}>
+            {profile.goals.map((goal, index) => (
+              <Text key={`${goal}-${index}`} style={styles.directiveLine}>› GOAL {index + 1} / {goal}</Text>
+            ))}
+          </View>
+        ) : null}
+      </Panel>
+
+      <Panel>
+        <ResourceBar label="HP" value={game.hp} max={100} color="#FF5C72" />
+        <ResourceBar label="MP" value={game.mp} max={100} color="#6BDBFF" />
+        <ResourceBar label="EXP" value={Math.round(xpProgress * 100)} max={100} color="#FFD24D" suffix={`NEXT LV / ${200 - (game.xp % 200)}`} />
+      </Panel>
+
+      <Panel>
+        <View style={styles.identityHeader}>
+          <BracketLabel>PROGRESSION</BracketLabel>
+          <Text style={styles.idText}>RESET / 04:00</Text>
+        </View>
+        <View style={styles.statusMetricGrid}>
+          <View style={styles.statusMetricTile}>
+            <Text style={styles.rewardMiniLabel}>STAT POINTS</Text>
+            <Text style={styles.rewardMiniValue}>{game.unallocatedStatPoints}</Text>
+          </View>
+          <View style={styles.statusMetricTile}>
+            <Text style={styles.rewardMiniLabel}>SKILL POINTS</Text>
+            <Text style={styles.rewardMiniValue}>{game.unallocatedSkillPoints}</Text>
+          </View>
+          <View style={styles.statusMetricTile}>
+            <Text style={styles.rewardMiniLabel}>DAILY STREAK</Text>
+            <Text style={styles.rewardMiniValue}>{game.dailyStreak}</Text>
+          </View>
+          <View style={styles.statusMetricTile}>
+            <Text style={styles.rewardMiniLabel}>PROOF STREAK</Text>
+            <Text style={styles.rewardMiniValue}>{game.proofStreak}</Text>
+          </View>
+        </View>
+        <TraitRow title="Rank promotion" body="Rank uses milestones, not XP alone: level, completed cycles, and boss streaks all matter." />
+      </Panel>
+
+      <Panel>
+        <View style={styles.identityHeader}>
+          <BracketLabel>ATTRIBUTES</BracketLabel>
+          <Text style={styles.idText}>0-100 SCALE / {statPointTotal}</Text>
+        </View>
+        {game.stats.map((stat, index) => (
+          <StatRow key={stat.key} label={`${stat.key} / ${stat.label} · ${getStatBand(stat.value).label}`} value={stat.value} last={index === game.stats.length - 1} />
+        ))}
+        <TraitRow title="Stat scale" body="0-9 Dormant, 10-19 Novice, 20-39 Trained, 40-59 Adept, 60-79 Elite, 80-100 Master." />
+      </Panel>
+
+      <Panel>
+        <BracketLabel>SYSTEM / DIRECTIVE</BracketLabel>
+        <View style={styles.directiveBlock}>
+          <Text style={styles.directiveLine}>› COMPLETION REQUIRED / {game.quests.filter((quest) => quest.status === 'complete').length} OF {game.quests.length} QUESTS</Text>
+          <Text style={styles.directiveLine}>› SKILLS SCALE WITH INT AND AGI</Text>
+          <Text style={styles.directiveLine}>› FAILURE TRIGGERS XP LOSS AND STAT DECAY</Text>
+        </View>
+        <TraitRow title="Skill logic" body="INT lowers MP cost. AGI lowers cooldown. VIT, STR, SNS, and CHA influence quest pressure, penalties, proof, and social objectives." />
         <TraitRow title="Manual Evidence" body="Private beta proof supports note, optional photo, and optional timer evidence." />
       </Panel>
     </ScrollView>
@@ -1068,6 +1228,7 @@ function SkillsScreen({
   const pendingQuests = game.quests.filter((quest) => quest.status === 'pending');
   const [targetingSkill, setTargetingSkill] = useState<SkillKey | null>(null);
   const now = Date.now();
+  const skillEffects = buildSystemContext(game).skillEffects;
 
   function handleSkillPress(skillKey: SkillKey) {
     if (skillKey === 'REROLL' || skillKey === 'BREAKDOWN') {
@@ -1113,8 +1274,11 @@ function SkillsScreen({
         <View style={styles.skillPanelBody}>
           <View style={styles.activeSkillList}>
             {activeSkills.map((skill) => {
+              const effect = skillEffects.find((item) => item.key === skill.key);
+              const effectiveCost = effect?.cost ?? skill.mpCost;
+              const effectiveCooldown = effect?.cooldownHours ?? skill.cooldownHours;
               const onCooldown = skill.cooldownUntil !== null && skill.cooldownUntil > now;
-              const disabled = !skill.unlocked || onCooldown || game.mp < skill.mpCost;
+              const disabled = !skill.unlocked || onCooldown || game.mp < effectiveCost;
               const cooldownRemaining = onCooldown && skill.cooldownUntil
                 ? Math.max(0, Math.ceil((skill.cooldownUntil - now) / 60000))
                 : 0;
@@ -1135,14 +1299,14 @@ function SkillsScreen({
                         ? `LOCKED / ${skill.unlockRequirement}`
                         : onCooldown
                         ? `COOLING DOWN / ${cooldownRemaining}m`
-                        : game.mp < skill.mpCost
-                        ? `INSUFFICIENT MP / NEED ${skill.mpCost}`
-                        : skill.desc}
+                        : game.mp < effectiveCost
+                        ? `INSUFFICIENT MP / NEED ${effectiveCost}`
+                        : `${skill.desc} ${getSkillEffectSummary(game, skill.key)}`}
                     </Text>
                   </View>
                   <View style={styles.skillCostBlock}>
-                    <Text style={styles.skillCost}>{skill.mpCost} MP</Text>
-                    <Text style={styles.skillCd}>CD · {skill.cd}</Text>
+                    <Text style={styles.skillCost}>{effectiveCost} MP</Text>
+                    <Text style={styles.skillCd}>CD · {effectiveCooldown}h</Text>
                   </View>
                 </Pressable>
               );
@@ -1651,6 +1815,35 @@ function Field({
   );
 }
 
+function OptionGrid({
+  options,
+  value,
+  onChange,
+}: {
+  options: Array<{ value: string; label: string; detail: string }>;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <View style={styles.optionGrid}>
+      {options.map((option) => {
+        const selected = option.value === value;
+
+        return (
+          <Pressable
+            key={option.value}
+            onPress={() => onChange(option.value)}
+            style={[styles.optionTile, selected && styles.optionTileSelected]}
+          >
+            <Text style={[styles.optionLabel, selected && styles.optionLabelSelected]}>{option.label}</Text>
+            <Text style={styles.optionDetail}>{option.detail}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 function SystemButton({
   label,
   onPress,
@@ -2149,6 +2342,42 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
+  optionGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
+    marginBottom: 8,
+  },
+  optionTile: {
+    width: '48%',
+    minHeight: 62,
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.22)',
+    backgroundColor: 'rgba(2, 6, 23, 0.48)',
+    padding: 10,
+    justifyContent: 'center',
+  },
+  optionTileSelected: {
+    borderColor: '#38BDF8',
+    backgroundColor: 'rgba(56, 189, 248, 0.18)',
+  },
+  optionLabel: {
+    color: '#DBF3FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  optionLabelSelected: {
+    color: '#F8FAFC',
+  },
+  optionDetail: {
+    marginTop: 3,
+    color: 'rgba(186, 230, 253, 0.58)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 10,
+    lineHeight: 14,
+  },
   primaryButton: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -2287,6 +2516,25 @@ const styles = StyleSheet.create({
     fontFamily: fonts.monoBold,
     fontSize: 11,
     fontWeight: '800',
+  },
+  personaBadge: {
+    color: '#FDE68A',
+    fontFamily: fonts.displayBold,
+    fontSize: 16,
+    fontWeight: '900',
+    textAlign: 'right',
+  },
+  heroTitle: {
+    marginTop: 10,
+    color: '#E0F2FE',
+    fontFamily: fonts.displayBold,
+    fontSize: 24,
+    fontWeight: '900',
+    lineHeight: 28,
+  },
+  goalList: {
+    marginTop: 12,
+    gap: 6,
   },
   levelBlock: {
     alignItems: 'flex-end',
@@ -3367,4 +3615,3 @@ const styles = StyleSheet.create({
     textShadowRadius: 12,
   },
 });
-

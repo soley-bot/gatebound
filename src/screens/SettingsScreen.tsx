@@ -66,7 +66,16 @@ function SettingsScreen({
     setSaveError(null);
     setSaveSuccess(false);
     const goals = [goal1, goal2, goal3].map((g) => g.trim()).filter((g) => g.length > 0);
-    const result = await onUpdateProfile({ name: name.trim(), focus: focus.trim(), goals });
+    const result = await onUpdateProfile({
+      systemPersona: profile?.systemPersona ?? 'TACTICIAN',
+      baseline: profile?.baseline ?? 'intermediate',
+      pressureLevel: profile?.pressureLevel ?? 'standard',
+      dailyMinutes: profile?.dailyMinutes ?? 60,
+      proofStyle: profile?.proofStyle ?? 'mixed',
+      name: name.trim(),
+      focus: focus.trim(),
+      goals,
+    });
     setSaving(false);
     if (result.error) {
       setSaveError(result.error);
