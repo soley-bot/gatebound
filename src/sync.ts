@@ -66,18 +66,38 @@ export async function syncReviewProof(input: {
   note: string;
   photo_path?: string;
   timer_seconds?: number;
-}): Promise<{ decision: string; reasoning: string; system_log: string } | null> {
-  if (!isSupabaseConfigured) return null;
+  quest?: {
+    id: string;
+    title: string;
+    description: string;
+    stat_key: string;
+    difficulty: string;
+    verification_requirements: string[];
+  };
+  payload?: unknown;
+}): Promise<{ decision: string; reasoning: string; system_log: string; error?: string } | null> {
+  if (!isSupabaseConfigured) return { decision: '', reasoning: '', system_log: '', error: 'Supabase is not configured.' };
+  if (!supabase) return { decision: '', reasoning: '', system_log: '', error: 'Supabase is not configured.' };
   try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) {
+      return { decision: '', reasoning: '', system_log: '', error: 'Sign in in Settings to use AI proof check.' };
+    }
+
     const { data, error } = await reviewProof(input);
     if (error || !data) {
       console.warn('[sync] syncReviewProof failed:', error);
-      return null;
+      return { decision: '', reasoning: '', system_log: '', error: error ?? 'AI proof check failed.' };
     }
     return data as { decision: string; reasoning: string; system_log: string };
   } catch (err) {
     console.warn('[sync] syncReviewProof failed:', err);
-    return null;
+    return {
+      decision: '',
+      reasoning: '',
+      system_log: '',
+      error: err instanceof Error ? err.message : 'AI proof check failed.',
+    };
   }
 }
 

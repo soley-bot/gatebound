@@ -367,6 +367,60 @@ export function ProfileEditPanel({
   );
 }
 
+type NotificationsPanelProps = {
+  busy: boolean;
+  message: string | null;
+  error: string | null;
+  onEnable: () => void;
+  onDisable: () => void;
+};
+
+export function NotificationsPanel({
+  busy,
+  message,
+  error,
+  onEnable,
+  onDisable,
+}: NotificationsPanelProps) {
+  return (
+    <Panel title="PHONE / REMINDERS">
+      <Text style={styles.body}>
+        Daily phone reminder at 8 PM. It only reminds you to open Gatebound and clear one quest.
+      </Text>
+      <View style={styles.authActionRow}>
+        <Pressable
+          onPress={onEnable}
+          disabled={busy}
+          style={({ pressed }) => [
+            styles.splitButton,
+            busy && styles.disabledButton,
+            pressed && styles.buttonPressed,
+          ]}
+        >
+          <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62}>
+            {busy ? 'WAIT' : 'ENABLE'}
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={onDisable}
+          disabled={busy}
+          style={({ pressed }) => [
+            styles.splitButtonAlt,
+            busy && styles.disabledButton,
+            pressed && styles.buttonPressed,
+          ]}
+        >
+          <Text style={styles.secondaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62}>
+            TURN OFF
+          </Text>
+        </Pressable>
+      </View>
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {message ? <Text style={styles.successText}>{message}</Text> : null}
+    </Panel>
+  );
+}
+
 type LocalCachePanelProps = {
   email: string | null;
   syncing: boolean;

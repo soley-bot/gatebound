@@ -38,20 +38,31 @@ Deno.serve(async (req) => {
 
   const body = await req.json();
   const service = createServiceClient();
-  const { data: quest, error: questError } = await auth.supabase
-    .from('quests')
-    .select('*')
-    .eq('id', body.quest_id)
-    .eq('user_id', auth.user.id)
-    .single();
+  const isRemoteQuestId = typeof body.quest_id === 'string'
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.quest_id);
+  const remoteQuestResult = isRemoteQuestId
+    ? await auth.supabase
+      .from('quests')
+      .select('*')
+      .eq('id', body.quest_id)
+      .eq('user_id', auth.user.id)
+      .maybeSingle()
+    : { data: null, error: null };
 
-  if (questError) return jsonResponse({ error: questError.message }, 400);
+  if (remoteQuestResult.error) return jsonResponse({ error: remoteQuestResult.error.message }, 400);
+
+  const localQuest = normalizeLocalQuest(body.quest);
+  const quest = remoteQuestResult.data ?? localQuest;
+
+  if (!quest) {
+    return jsonResponse({ error: 'Quest was not found. Open Settings and back up local state, then try again.' }, 400);
+  }
 
   const { data: profile, error: profileError } = await auth.supabase
     .from('profiles')
     .select('*, user_stats(*), quests(*), ai_memories(*)')
     .eq('user_id', auth.user.id)
-    .single();
+    .maybeSingle();
 
   if (profileError) return jsonResponse({ error: profileError.message }, 400);
 
@@ -73,7 +84,8 @@ Deno.serve(async (req) => {
   }
 
   const defaults = getProviderDefaults();
-  const payload = buildCompactSystemPayload('review_proof', profile, {
+  const payload = normalizeClientPayload(body.payload)
+    ?? buildCompactSystemPayload('review_proof', profile ?? createMinimalProfileContext(auth.user.id, quest), {
     type: 'proof_submitted',
     summary: `Proof submitted for ${quest.title}.`,
     questId: body.quest_id,
@@ -108,15 +120,88 @@ Deno.serve(async (req) => {
     attachments,
   });
 
-  await service.from('proof_submissions').insert({
-    user_id: auth.user.id,
-    quest_id: body.quest_id,
-    note: body.note ?? '',
-    photo_path: body.photo_path ?? null,
-    timer_seconds: body.timer_seconds ?? null,
-    ai_decision: review.decision,
-    ai_reasoning: review.reasoning,
-  });
+  if (isRemoteQuestId && remoteQuestResult.data) {
+    await service.from('proof_submissions').insert({
+      user_id: auth.user.id,
+      quest_id: body.quest_id,
+      note: body.note ?? '',
+      photo_path: body.photo_path ?? null,
+      timer_seconds: body.timer_seconds ?? null,
+      ai_decision: review.decision,
+      ai_reasoning: review.reasoning,
+    });
+  } else if (profile) {
+    await service.from('system_logs').insert({
+      user_id: auth.user.id,
+      log_type: 'AI',
+      text: `Proof review (${quest.title}): ${review.decision}`,
+      source: 'ai',
+    });
+  }
 
   return jsonResponse({ ...review, ai_provider: defaults.provider, ai_model: defaults.proofModel });
 });
+
+function normalizeLocalQuest(input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const quest = input as Record<string, unknown>;
+  const title = clampText(quest.title, 'Local quest', 90);
+  const description = clampText(quest.description, 'Complete the quest and submit proof.', 240);
+  const statKey = normalizeStatKey(quest.stat_key);
+  const difficulty = normalizeDifficulty(quest.difficulty);
+  const verification = Array.isArray(quest.verification_requirements)
+    ? quest.verification_requirements
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .slice(0, 3)
+      .map((item) => clampText(item, 'Submit proof.', 80))
+    : ['Submit proof.'];
+
+  return {
+    id: typeof quest.id === 'string' ? quest.id : 'local-quest',
+    title,
+    description,
+    stat_key: statKey,
+    difficulty,
+    verification_requirements: verification,
+  };
+}
+
+function normalizeClientPayload(input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const text = JSON.stringify(input);
+  if (text.length > 6200) return null;
+  return input;
+}
+
+function createMinimalProfileContext(userId: string, quest: ReturnType<typeof normalizeLocalQuest>) {
+  return {
+    user_id: userId,
+    display_name: 'Gatebound user',
+    focus: quest?.title ?? 'daily discipline',
+    goals: [quest?.title ?? 'Finish today'],
+    system_persona: 'TACTICIAN',
+    proof_style: 'mixed',
+    pressure_level: 'standard',
+    daily_minutes: 60,
+    quests: quest ? [{ ...quest, status: 'pending' }] : [],
+    user_stats: [],
+    ai_memories: [],
+  };
+}
+
+function normalizeStatKey(value: unknown) {
+  return ['STR', 'AGI', 'VIT', 'INT', 'SNS', 'CHA'].includes(String(value))
+    ? String(value)
+    : 'INT';
+}
+
+function normalizeDifficulty(value: unknown) {
+  return ['easy', 'normal', 'hard', 'boss'].includes(String(value))
+    ? String(value)
+    : 'normal';
+}
+
+function clampText(value: unknown, fallback: string, maxLength: number) {
+  const text = typeof value === 'string' && value.trim().length > 0 ? value.trim() : fallback;
+  return text.length <= maxLength ? text : `${text.slice(0, Math.max(0, maxLength - 3)).trim()}...`;
+}

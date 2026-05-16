@@ -8,10 +8,12 @@ import {
 import {
   AboutPanel,
   AccountPanel,
+  NotificationsPanel,
   PersonaPanel,
   ProfileEditPanel,
 } from './settings/sections';
 import { styles } from './settings/styles';
+import { cancelDailyQuestReminder, scheduleDailyQuestReminder } from '../notifications';
 
 type Props = {
   profile: Profile | null;
@@ -58,6 +60,9 @@ function SettingsScreen({
   const [authBusy, setAuthBusy] = useState(false);
   const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [notificationBusy, setNotificationBusy] = useState(false);
+  const [notificationMessage, setNotificationMessage] = useState<string | null>(null);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
 
   async function handleSave() {
     setSaving(true);
@@ -131,6 +136,32 @@ function SettingsScreen({
     }
   }
 
+  async function handleEnableNotifications() {
+    if (notificationBusy) return;
+    setNotificationBusy(true);
+    setNotificationMessage(null);
+    setNotificationError(null);
+    const result = await scheduleDailyQuestReminder(20, 0);
+    setNotificationBusy(false);
+    if (result.error) {
+      setNotificationError(result.error);
+    } else {
+      setNotificationMessage('DAILY REMINDER ENABLED');
+      setTimeout(() => setNotificationMessage(null), 3000);
+    }
+  }
+
+  async function handleDisableNotifications() {
+    if (notificationBusy) return;
+    setNotificationBusy(true);
+    setNotificationMessage(null);
+    setNotificationError(null);
+    await cancelDailyQuestReminder();
+    setNotificationBusy(false);
+    setNotificationMessage('DAILY REMINDER OFF');
+    setTimeout(() => setNotificationMessage(null), 3000);
+  }
+
   return (
     <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
       <AccountPanel
@@ -158,6 +189,14 @@ function SettingsScreen({
       <PersonaPanel
         systemPersona={systemPersona}
         onSystemPersonaChange={setSystemPersona}
+      />
+
+      <NotificationsPanel
+        busy={notificationBusy}
+        message={notificationMessage}
+        error={notificationError}
+        onEnable={handleEnableNotifications}
+        onDisable={handleDisableNotifications}
       />
 
       <ProfileEditPanel

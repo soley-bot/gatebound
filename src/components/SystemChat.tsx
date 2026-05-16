@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 'react-native';
 import { syncSystemChat } from '../sync';
 import { GameState, buildSystemContext } from '../system';
 import { buildCompactAiPayload } from '../systemDirector';
@@ -12,12 +12,37 @@ function makeId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export default function SystemChat({ game }: { game: GameState }) {
+export default function SystemChat({
+  game,
+  onKeyboardChange,
+}: {
+  game: GameState;
+  onKeyboardChange?: (open: boolean) => void;
+}) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [pending, setPending] = useState(false);
   const [input, setInput] = useState('');
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const scrollRef = useRef<ScrollView>(null);
   const context = buildSystemContext(game);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', (event) => {
+      setKeyboardHeight(event.endCoordinates.height);
+      onKeyboardChange?.(true);
+      scrollToEnd();
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      setKeyboardHeight(0);
+      onKeyboardChange?.(false);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+      onKeyboardChange?.(false);
+    };
+  }, [onKeyboardChange]);
 
   const scrollToEnd = () => {
     requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
@@ -120,6 +145,9 @@ export default function SystemChat({ game }: { game: GameState }) {
   const disabled = pending || input.trim().length === 0;
   const activeQuestCount = context.activeQuests.length;
   const arcName = context.protocol.currentArc || 'Starting path';
+  const keyboardLift = keyboardHeight > 0
+    ? Math.max(0, Math.min(Platform.OS === 'android' ? keyboardHeight - 28 : keyboardHeight * 0.28, 300))
+    : 0;
 
   return (
     <KeyboardAvoidingView
@@ -127,7 +155,7 @@ export default function SystemChat({ game }: { game: GameState }) {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
     >
-    <View style={styles.container}>
+    <View style={[styles.container, keyboardLift > 0 && { paddingBottom: keyboardLift }]}>
       <View style={styles.listPanel}>
         <PanelCorners />
         <View style={styles.consoleHeader}>
@@ -180,6 +208,7 @@ export default function SystemChat({ game }: { game: GameState }) {
             onChangeText={setInput}
             editable={!pending}
             multiline
+            onFocus={() => keyboardHeight > 0 && onKeyboardChange?.(true)}
             placeholder="Type your message..."
             placeholderTextColor="rgba(186, 230, 253, 0.42)"
             style={styles.input}

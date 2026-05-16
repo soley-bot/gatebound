@@ -20,6 +20,12 @@
     "android": {
       "package": "com.gatebound.app",
       "versionCode": 1,
+      "softwareKeyboardLayoutMode": "resize",
+      "permissions": [
+        "CAMERA",
+        "READ_MEDIA_IMAGES",
+        "POST_NOTIFICATIONS"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#020617"
@@ -31,7 +37,20 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-font"
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Gatebound uses photos as optional quest proof.",
+          "cameraPermission": "Gatebound uses the camera to capture optional quest proof."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#38BDF8"
+        }
+      ]
     ]
   }
 }

@@ -152,6 +152,15 @@ export function reviewProof(input: {
   note: string;
   photo_path?: string;
   timer_seconds?: number;
+  quest?: {
+    id: string;
+    title: string;
+    description: string;
+    stat_key: string;
+    difficulty: string;
+    verification_requirements: string[];
+  };
+  payload?: unknown;
 }) {
   return invokeFunction('review-proof', input);
 }

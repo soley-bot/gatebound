@@ -72,9 +72,11 @@ import SettingsScreen from './src/screens/SettingsScreen';
 import SkillsScreen from './src/screens/SkillsScreen';
 import {
   applySystemDirective,
+  buildCompactAiPayload,
   buildSystemEventPayload,
   createFallbackSystemDirective,
 } from './src/systemDirector';
+import { impactHaptic, successHaptic, tapHaptic, warningHaptic } from './src/deviceFeedback';
 import {
   AllocationInput,
   GameState,
@@ -102,6 +104,7 @@ import {
   getSystemPersona,
   initializeProfile,
   initializeProfileWithQuests,
+  getStatBand,
   normalizeSystemProtocol,
   normalizeSavedState,
   regenerateQuests,
@@ -596,6 +599,7 @@ function MainApp({
   const [directive, setDirective] = useState<SystemDirective | null>(null);
   const [booting, setBooting] = useState(!game.bootShown);
   const [floatingText, setFloatingText] = useState<string | null>(null);
+  const [chatKeyboardOpen, setChatKeyboardOpen] = useState(false);
   const unlockedTitleKeysRef = useRef(game.titles.filter((title) => title.unlocked).map((title) => title.key));
   const nextPendingDueAt = game.quests
     .filter((quest) => quest.status === 'pending')
@@ -603,11 +607,18 @@ function MainApp({
 
   useDailyResetCheck(game.lastResetAt, nextPendingDueAt, () => {
     if (game.quests.some((quest) => quest.status === 'pending')) {
+      warningHaptic();
       onDailyReset();
       setPenalty(true);
       triggerSystemDirective('daily_reset', { summary: 'Daily reset applied to unfinished quests.' });
     }
   });
+
+  useEffect(() => {
+    if (game.activeTab !== 'Chat') {
+      setChatKeyboardOpen(false);
+    }
+  }, [game.activeTab]);
 
   useEffect(() => {
     const previousKeys = unlockedTitleKeysRef.current;
@@ -621,6 +632,7 @@ function MainApp({
     unlockedTitleKeysRef.current = currentKeys;
 
     if (newlyUnlocked.length > 0) {
+      successHaptic();
       triggerSystemDirective('title_unlocked', {
         summary: `${newlyUnlocked.map((title) => title.name).join(', ')} title signal unlocked.`,
       });
@@ -645,6 +657,7 @@ function MainApp({
   }
 
   function completeFromModal(quest: Quest) {
+    successHaptic();
     onCompleteQuest(quest.id);
     triggerSystemDirective('quest_completed', {
       questId: quest.id,
@@ -656,6 +669,7 @@ function MainApp({
 
     if (Math.floor((game.xp + quest.xpReward) / 200) + 1 > game.level) {
       setTimeout(() => {
+        impactHaptic();
         setLevelUp(true);
         triggerSystemDirective('level_up', {
           questId: quest.id,
@@ -713,7 +727,9 @@ function MainApp({
             }}
           />
         ) : null}
-        {game.activeTab === 'Chat' ? <SystemChat game={game} /> : null}
+        {game.activeTab === 'Chat' ? (
+          <SystemChat game={game} onKeyboardChange={setChatKeyboardOpen} />
+        ) : null}
         {game.activeTab === 'Log' ? (
           <LogScreen
             game={game}
@@ -740,33 +756,43 @@ function MainApp({
         ) : null}
       </View>
 
-      <View style={styles.bottomTabs}>
-        {tabs.map((tab) => {
-          const selected = game.activeTab === tab;
+      {!chatKeyboardOpen ? (
+        <View style={styles.bottomTabs}>
+          {tabs.map((tab) => {
+            const selected = game.activeTab === tab;
 
-          return (
-            <Pressable
-              key={tab}
-              onPress={() => onSetTab(tab)}
-              style={[styles.tabButton, selected && styles.tabButtonActive]}
-            >
-              <View style={[styles.tabIcon, selected && styles.tabIconActive]}>
-                <SystemIcon
-                  name={navIcons[tab]}
-                  size={18}
-                  color={selected ? '#F8FAFC' : 'rgba(186, 230, 253, 0.55)'}
-                />
-              </View>
-              <Text style={[styles.tabLabel, selected && styles.tabLabelActive]}>{tab}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+            return (
+              <Pressable
+                key={tab}
+                onPress={() => {
+                  tapHaptic();
+                  onSetTab(tab);
+                }}
+                style={[styles.tabButton, selected && styles.tabButtonActive]}
+              >
+                <View style={[styles.tabIcon, selected && styles.tabIconActive]}>
+                  <SystemIcon
+                    name={navIcons[tab]}
+                    size={18}
+                    color={selected ? '#F8FAFC' : 'rgba(186, 230, 253, 0.55)'}
+                  />
+                </View>
+                <Text style={[styles.tabLabel, selected && styles.tabLabelActive]}>{tab}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
 
       {floatingText ? <FloatNotice text={floatingText} /> : null}
       {openQuest ? (
         <QuestDetailModal
           quest={openQuest}
+          proofPayload={buildCompactAiPayload(game, 'review_proof', {
+            type: 'proof_submitted',
+            questId: openQuest.id,
+            summary: `Proof submitted for ${openQuest.title}.`,
+          })}
           onClose={() => setOpenQuest(null)}
           onProofReviewed={(decision) => {
             triggerSystemDirective('proof_reviewed', {
@@ -884,6 +910,7 @@ function StatusScreen({ game }: { game: GameState }) {
 }
 
 function StatusOverviewScreen({ game }: { game: GameState }) {
+  const [selectedStat, setSelectedStat] = useState<GameState['stats'][number] | null>(null);
   const xpProgress = (game.xp % 200) / 200;
   const profile = game.profile;
   const statPointTotal = game.stats.reduce((sum, stat) => sum + stat.value, 0);
@@ -897,6 +924,7 @@ function StatusOverviewScreen({ game }: { game: GameState }) {
   const resetLabel = `${String(game.dailyResetHour).padStart(2, '0')}:00`;
 
   return (
+    <>
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.screenContent, styles.statusCompactContent]}>
       <Panel compact>
         <View style={styles.identityHeader}>
@@ -955,11 +983,13 @@ function StatusOverviewScreen({ game }: { game: GameState }) {
         </View>
         <View style={styles.compactStatGrid}>
           {game.stats.map((stat) => (
-            <CompactStatTile key={stat.key} stat={stat} />
+            <CompactStatTile key={stat.key} stat={stat} onPress={() => setSelectedStat(stat)} />
           ))}
         </View>
       </Panel>
     </ScrollView>
+    {selectedStat ? <StatInfoModal stat={selectedStat} onClose={() => setSelectedStat(null)} /> : null}
+    </>
   );
 }
 
@@ -1151,11 +1181,13 @@ function LogEntryRow({ entry }: { entry: GameState['logs'][number] }) {
 
 function QuestDetailModal({
   quest,
+  proofPayload,
   onClose,
   onProofReviewed,
   onVerify,
 }: {
   quest: Quest;
+  proofPayload?: unknown;
   onClose: () => void;
   onProofReviewed: (decision: ProofDecision) => void;
   onVerify: () => void;
@@ -1165,7 +1197,7 @@ function QuestDetailModal({
   return (
     <Overlay onClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 14 : 0}
         style={styles.modalKeyboardAvoid}
       >
@@ -1189,6 +1221,15 @@ function QuestDetailModal({
                   questId={quest.id}
                   questTitle={quest.title}
                   verificationRequirements={quest.verify}
+                  quest={{
+                    id: quest.id,
+                    title: quest.title,
+                    description: quest.description,
+                    stat_key: quest.statKey,
+                    difficulty: quest.difficulty,
+                    verification_requirements: [quest.verify],
+                  }}
+                  payload={proofPayload}
                   onSubmitted={(result) => {
                     setShowProof(false);
                     onProofReviewed(result.decision);
@@ -1569,15 +1610,69 @@ function StatRow({ label, value, last }: { label: string; value: number; last?: 
   );
 }
 
-function CompactStatTile({ stat }: { stat: GameState['stats'][number] }) {
+function CompactStatTile({ stat, onPress }: { stat: GameState['stats'][number]; onPress: () => void }) {
   return (
-    <View style={styles.compactStatTile}>
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.compactStatTile, pressed && styles.compactStatTilePressed]}>
       <View style={styles.compactStatCopy}>
         <Text style={styles.compactStatKey}>{stat.key}</Text>
         <Text style={styles.compactStatName} numberOfLines={1}>{stat.label}</Text>
       </View>
       <Text style={styles.compactStatValue}>{stat.value}</Text>
-    </View>
+    </Pressable>
+  );
+}
+
+function StatInfoModal({ stat, onClose }: { stat: GameState['stats'][number]; onClose: () => void }) {
+  const band = getStatBand(stat.value);
+  const details: Record<StatKey, { role: string; effects: string[] }> = {
+    STR: {
+      role: 'Strength powers physical effort and hard execution quests.',
+      effects: ['Helps body/workout quests feel more natural.', 'Improves Overdrive-style pressure rewards.', 'Represents force, output, and raw push.'],
+    },
+    AGI: {
+      role: 'Agility controls speed, restart ability, and cooldowns.',
+      effects: ['Lowers skill cooldown time.', 'Helps short action quests and recovery quests.', 'Represents momentum and switching quickly.'],
+    },
+    VIT: {
+      role: 'Vitality protects HP and failure resistance.',
+      effects: ['Supports Shield and penalty resistance.', 'Helps health, sleep, food, and energy quests.', 'Represents how much pressure you can carry.'],
+    },
+    INT: {
+      role: 'Intellect improves planning and skill efficiency.',
+      effects: ['Lowers MP cost for skills.', 'Helps study, work, and planning quests.', 'Represents clarity, strategy, and learning.'],
+    },
+    SNS: {
+      role: 'Sense improves proof quality and detail.',
+      effects: ['Helps the app understand notes, photos, and timers.', 'Supports breakdown and deadline-control skills.', 'Represents awareness, tracking, and pattern reading.'],
+    },
+    CHA: {
+      role: 'Charisma powers social pressure and accountability.',
+      effects: ['Helps quests that involve updates, asking, or reporting.', 'Supports social proof and commitment quests.', 'Represents communication and presence.'],
+    },
+  };
+  const info = details[stat.key];
+
+  return (
+    <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.86)">
+      <PanelIn style={styles.statInfoModal}>
+        <FlickerText style={styles.notificationRule}>ATTRIBUTE</FlickerText>
+        <View style={styles.statInfoHeader}>
+          <View>
+            <Text style={styles.statInfoKey}>{stat.key}</Text>
+            <Text style={styles.statInfoName}>{stat.label}</Text>
+          </View>
+          <Text style={styles.statInfoValue}>{stat.value}</Text>
+        </View>
+        <Panel>
+          <DirectiveModalRow label="CURRENT SCALE" detail={`${band.label} / ${band.range}. ${band.description}`} />
+          <DirectiveModalRow label="WHAT IT DOES" detail={info.role} />
+          {info.effects.map((effect, index) => (
+            <DirectiveModalRow key={effect} label={`EFFECT ${index + 1}`} detail={effect} />
+          ))}
+        </Panel>
+        <SystemButton label="Got it" onPress={onClose} />
+      </PanelIn>
+    </Overlay>
   );
 }
 

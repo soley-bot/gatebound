@@ -1,21 +1,32 @@
 import { useEffect, useState } from 'react';
-import { Pressable, Text, TextInput, View, StyleSheet } from 'react-native';
+import { Keyboard, Pressable, Text, TextInput, View, StyleSheet } from 'react-native';
 import { syncReviewProof } from '../sync';
 import { uploadProofPhoto } from '../backend';
+import { successHaptic, tapHaptic, warningHaptic } from '../deviceFeedback';
 import { ProofActionRow } from './proof/ProofActionRow';
 import { loadPicker, type Picker } from './proof/picker';
 
 type Decision = 'accepted' | 'rejected' | 'needs_more_evidence';
+type ProofQuestPayload = {
+  id: string;
+  title: string;
+  description: string;
+  stat_key: string;
+  difficulty: string;
+  verification_requirements: string[];
+};
 
 type Props = {
   questId: string;
   questTitle: string;
   verificationRequirements: string;
+  quest?: ProofQuestPayload;
+  payload?: unknown;
   onSubmitted: (result: { decision: Decision; reasoning: string }) => void;
   onCancel: () => void;
 };
 
-export default function ProofForm({ questId, questTitle, verificationRequirements, onSubmitted, onCancel }: Props) {
+export default function ProofForm({ questId, questTitle, verificationRequirements, quest, payload, onSubmitted, onCancel }: Props) {
   const [note, setNote] = useState('');
   const [timerSeconds, setTimerSeconds] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
@@ -24,7 +35,8 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ decision: Decision; reasoning: string } | null>(null);
 
-  const canSubmit = note.trim().length >= 10 && phase === 'idle';
+  const canEdit = phase === 'idle' || phase === 'fallback';
+  const canSubmit = note.trim().length >= 10 && canEdit;
 
   useEffect(() => {
     if (result && result.decision === 'accepted') {
@@ -36,25 +48,61 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
 
   async function handlePickPhoto() {
     if (!picker) return;
+    Keyboard.dismiss();
+    tapHaptic();
     try {
       if (picker.requestMediaLibraryPermissionsAsync) {
         const perm = await picker.requestMediaLibraryPermissionsAsync();
         if (perm && perm.status && perm.status !== 'granted') {
           setError('PHOTO PERMISSION DENIED');
+          warningHaptic();
           return;
         }
       }
       const res = await picker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
       if (res && !res.canceled) {
         const uri = res.assets && res.assets[0] ? res.assets[0].uri : res.uri;
-        if (uri) setPhotoUri(uri);
+        if (uri) {
+          setPhotoUri(uri);
+          successHaptic();
+        }
       }
     } catch (e: any) {
       setError('PHOTO PICK FAILED');
+      warningHaptic();
+    }
+  }
+
+  async function handleTakePhoto() {
+    if (!picker?.launchCameraAsync) return;
+    Keyboard.dismiss();
+    tapHaptic();
+    try {
+      if (picker.requestCameraPermissionsAsync) {
+        const perm = await picker.requestCameraPermissionsAsync();
+        if (perm && perm.status && perm.status !== 'granted') {
+          setError('CAMERA PERMISSION DENIED');
+          warningHaptic();
+          return;
+        }
+      }
+      const res = await picker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.75 });
+      if (res && !res.canceled) {
+        const uri = res.assets && res.assets[0] ? res.assets[0].uri : res.uri;
+        if (uri) {
+          setPhotoUri(uri);
+          successHaptic();
+        }
+      }
+    } catch {
+      setError('CAMERA FAILED');
+      warningHaptic();
     }
   }
 
   async function handleSubmit() {
+    Keyboard.dismiss();
+    tapHaptic();
     setError(null);
     let photoPath: string | undefined;
     if (photoUri) {
@@ -63,45 +111,67 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
         const upload = await uploadProofPhoto(photoUri, questId);
         if (upload.error || !upload.path) {
           setError(`UPLOAD FAILED - ${upload.error ?? 'unknown error'}`);
+          warningHaptic();
           setPhase('idle');
           return;
         }
         photoPath = upload.path;
       } catch {
         setError('UPLOAD FAILED - PLEASE TRY AGAIN');
+        warningHaptic();
         setPhase('idle');
         return;
       }
     }
     setPhase('submitting');
     const seconds = timerSeconds.trim().length > 0 ? Number(timerSeconds) : undefined;
-    let response: { decision: string; reasoning: string; system_log: string } | null = null;
+    let response: { decision: string; reasoning: string; system_log: string; error?: string } | null = null;
     try {
       response = await syncReviewProof({
         quest_id: questId,
         note: note.trim(),
         photo_path: photoPath,
         timer_seconds: Number.isFinite(seconds as number) ? (seconds as number) : undefined,
+        quest,
+        payload,
       });
     } catch {
       response = null;
     }
-    if (!response) {
+    if (!response || response.error) {
+      setError(formatProofError(response?.error));
       setPhase('fallback');
+      warningHaptic();
       return;
     }
     setResult({ decision: response.decision as Decision, reasoning: response.reasoning });
     setPhase('done');
+    response.decision === 'accepted' ? successHaptic() : warningHaptic();
   }
 
   function handleLocalAccept() {
+    Keyboard.dismiss();
+    tapHaptic();
     const fallback = { decision: 'accepted' as Decision, reasoning: 'Local fallback.' };
     setResult(fallback);
     setPhase('done');
   }
 
   function handleAcknowledge() {
+    Keyboard.dismiss();
     if (result) onSubmitted(result);
+  }
+
+  function handleCancel() {
+    Keyboard.dismiss();
+    onCancel();
+  }
+
+  function handleRetryAiCheck() {
+    setError(null);
+    setPhase('idle');
+    tapHaptic();
+    setTimeout(() => void handleSubmit(), 80);
   }
 
   const decisionColor = result
@@ -131,7 +201,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
         <TextInput
           value={note}
           onChangeText={setNote}
-          editable={phase === 'idle'}
+          editable={canEdit}
           multiline
           numberOfLines={4}
           placeholder="Describe how you completed it..."
@@ -146,7 +216,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
         <TextInput
           value={timerSeconds}
           onChangeText={(v) => setTimerSeconds(v.replace(/[^0-9]/g, ''))}
-          editable={phase === 'idle'}
+          editable={canEdit}
           keyboardType="numeric"
           placeholder="optional"
           placeholderTextColor="rgba(186, 230, 253, 0.36)"
@@ -157,38 +227,59 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
       <View style={styles.field}>
         <Text style={styles.fieldLabel}>[ PHOTO ]</Text>
         {picker ? (
-          <Pressable
-            onPress={handlePickPhoto}
-            disabled={phase !== 'idle'}
-            style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.ghostButtonText}>
-              {photoUri ? '[ PHOTO ADDED ]' : '[ ADD PHOTO ]'}
-            </Text>
-          </Pressable>
+          <View style={styles.photoActions}>
+            <Pressable
+              onPress={handleTakePhoto}
+              disabled={!canEdit || !picker.launchCameraAsync}
+              style={({ pressed }) => [styles.ghostButton, styles.photoButton, pressed && styles.pressed]}
+            >
+              <Text style={styles.ghostButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                CAMERA
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={handlePickPhoto}
+              disabled={!canEdit}
+              style={({ pressed }) => [styles.ghostButton, styles.photoButton, pressed && styles.pressed]}
+            >
+              <Text style={styles.ghostButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                GALLERY
+              </Text>
+            </Pressable>
+          </View>
         ) : (
           <View style={styles.lockedAttachment}>
             <Text style={styles.lockedText}>PHOTO UPLOAD LOCKED</Text>
             <Text style={styles.lockedSub}>Install expo-image-picker</Text>
           </View>
         )}
-        {photoUri ? <Text style={styles.helper} numberOfLines={1}>Ready to submit.</Text> : null}
+        {photoUri ? <Text style={styles.helper} numberOfLines={1}>Photo ready.</Text> : null}
       </View>
 
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {error && phase !== 'fallback' ? <Text style={styles.errorText}>{error}</Text> : null}
 
       {phase === 'uploading' ? <Text style={styles.statusText}>UPLOADING...</Text> : null}
       {phase === 'submitting' ? <Text style={styles.statusText}>CHECKING PROOF...</Text> : null}
 
       {phase === 'fallback' ? (
         <View style={styles.fallbackBlock}>
-          <Text style={styles.errorText}>AI CHECK FAILED - mark complete locally?</Text>
-          <Pressable
-            onPress={handleLocalAccept}
-            style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>[ COMPLETE LOCALLY ]</Text>
-          </Pressable>
+          <Text style={styles.fallbackTitle}>AI check unavailable</Text>
+          <Text style={styles.fallbackCopy}>{error ?? 'The proof was saved on this phone. Try again or complete locally.'}</Text>
+          <View style={styles.fallbackActions}>
+            <Pressable
+              onPress={handleRetryAiCheck}
+              disabled={!canSubmit}
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+            >
+              <Text style={styles.secondaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>TRY AI AGAIN</Text>
+            </Pressable>
+            <Pressable
+              onPress={handleLocalAccept}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+            >
+              <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>LOCAL OK</Text>
+            </Pressable>
+          </View>
         </View>
       ) : null}
 
@@ -208,10 +299,18 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
       ) : null}
 
       {phase === 'idle' ? (
-        <ProofActionRow canSubmit={canSubmit} onCancel={onCancel} onSubmit={handleSubmit} />
+        <ProofActionRow canSubmit={canSubmit} onCancel={handleCancel} onSubmit={handleSubmit} />
       ) : null}
     </View>
   );
+}
+
+function formatProofError(error?: string) {
+  if (!error) return 'AI check failed. You can try again or complete locally.';
+  if (/sign in/i.test(error)) return 'Sign in in Settings to use AI check. You can still complete locally.';
+  if (/limit/i.test(error)) return 'Daily AI check limit reached. You can still complete locally.';
+  if (/network|fetch|timeout/i.test(error)) return 'Network issue. Try AI again or complete locally.';
+  return error.length > 120 ? `${error.slice(0, 117).trim()}...` : error;
 }
 
 const styles = StyleSheet.create({
@@ -280,6 +379,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: 'rgba(7, 24, 48, 0.6)',
   },
+  photoActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  photoButton: {
+    flex: 1,
+  },
   ghostButtonText: {
     color: '#BAE6FD',
     fontFamily: 'JetBrainsMono_700Bold',
@@ -325,6 +431,27 @@ const styles = StyleSheet.create({
   fallbackBlock: {
     marginTop: 6,
     gap: 7,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 92, 114, 0.44)',
+    backgroundColor: 'rgba(127, 29, 29, 0.18)',
+    padding: 10,
+  },
+  fallbackTitle: {
+    color: '#FECACA',
+    fontFamily: 'ChakraPetch_700Bold',
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  fallbackCopy: {
+    color: 'rgba(254, 202, 202, 0.86)',
+    fontFamily: 'JetBrainsMono_400Regular',
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  fallbackActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 2,
   },
   resultBlock: {
     marginTop: 10,
@@ -353,11 +480,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  secondaryButton: {
+    flex: 1,
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.45)',
+    backgroundColor: 'rgba(14, 165, 233, 0.12)',
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   primaryButtonText: {
     color: '#06121F',
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 11,
     letterSpacing: 1.1,
+    textAlign: 'center',
+  },
+  secondaryButtonText: {
+    color: '#BAE6FD',
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 10,
+    letterSpacing: 1,
     textAlign: 'center',
   },
   pressed: {

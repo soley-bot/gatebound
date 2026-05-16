@@ -1,6 +1,8 @@
 export type Picker = {
   launchImageLibraryAsync: (opts?: any) => Promise<any>;
+  launchCameraAsync?: (opts?: any) => Promise<any>;
   requestMediaLibraryPermissionsAsync?: () => Promise<any>;
+  requestCameraPermissionsAsync?: () => Promise<any>;
 };
 
 export function loadPicker(): Picker | null {
@@ -12,4 +14,3 @@ export function loadPicker(): Picker | null {
     return null;
   }
 }
-
