@@ -237,26 +237,17 @@ export const styles = StyleSheet.create({
   },
   safeArea: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 10,
+    alignItems: 'stretch',
+    justifyContent: 'flex-start',
+    paddingHorizontal: 0,
     paddingTop: Platform.OS === 'android' ? Math.max(16, androidStatusInset + 16) : 10,
     paddingBottom: Platform.OS === 'android' ? 12 : 10,
   },
   phone: {
     width: '100%',
-    maxWidth: 430,
     height: '100%',
-    maxHeight: 900,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(107, 219, 255, 0.38)',
-    borderRadius: 32,
     backgroundColor: '#010509',
-    shadowColor: '#6BDBFF',
-    shadowOffset: { width: 0, height: 18 },
-    shadowOpacity: 0.22,
-    shadowRadius: 30,
   },
   centerScreen: {
     flex: 1,
@@ -338,12 +329,13 @@ export const styles = StyleSheet.create({
   systemMark: {
     color: '#C8F2FF',
     fontFamily: fonts.displayBold,
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '900',
-    letterSpacing: 3,
+    letterSpacing: 2.4,
     textShadowColor: 'rgba(107, 219, 255, 0.75)',
     textShadowOffset: { width: 0, height: 0 },
     textShadowRadius: 8,
+    flexShrink: 1,
   },
   systemSubcopy: {
     color: 'rgba(219, 243, 255, 0.48)',
@@ -371,7 +363,7 @@ export const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   screenContent: {
-    paddingBottom: 116,
+    paddingBottom: Platform.OS === 'android' ? 138 : 116,
     gap: 12,
   },
   statusCompactContent: {
@@ -1121,6 +1113,10 @@ export const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
+  questHeaderTitleBlock: {
+    flex: 1,
+    minWidth: 0,
+  },
   questCycleTitle: {
     marginTop: 6,
     color: '#C8F2FF',
@@ -1134,6 +1130,7 @@ export const styles = StyleSheet.create({
   },
   timerBlock: {
     alignItems: 'flex-end',
+    minWidth: 122,
   },
   timerText: {
     color: '#C8F2FF',
@@ -1284,7 +1281,8 @@ export const styles = StyleSheet.create({
   rewardBlock: {
     alignItems: 'flex-end',
     gap: 3,
-    maxWidth: 78,
+    width: 82,
+    flexShrink: 0,
   },
   rewardMiniLabel: {
     color: 'rgba(219, 243, 255, 0.48)',
@@ -1717,6 +1715,10 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
+  },
+  overlayContent: {
+    width: '100%',
+    alignItems: 'center',
   },
   modalKeyboardAvoid: {
     width: '100%',

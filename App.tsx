@@ -706,8 +706,8 @@ function MainApp({
           <View style={styles.topDiamond}>
             <SystemIcon name="radar" size={15} color="#E0FCFF" />
           </View>
-          <Text style={styles.systemMark}>THE SYSTEM</Text>
-          <Text style={styles.systemSubcopy}>/ {routeTitles[game.activeTab]}</Text>
+          <Text style={styles.systemMark} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>THE SYSTEM</Text>
+          <Text style={styles.systemSubcopy} numberOfLines={1}>/ {routeTitles[game.activeTab]}</Text>
         </View>
         <View style={styles.rankPill}>
           <SystemIcon name="rhombus-outline" size={12} color="#38D9FF" />
@@ -1094,12 +1094,12 @@ function QuestsScreen({
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
       <Panel>
         <View style={styles.questHeader}>
-          <View>
-          <BracketLabel>DAILY / QUEST / LOG</BracketLabel>
-            <Text style={styles.questCycleTitle}>{countdown.expired ? 'DAILY RESET PASSED' : 'DAILY RESET IN'}</Text>
+          <View style={styles.questHeaderTitleBlock}>
+            <BracketLabel>DAILY / QUEST / LOG</BracketLabel>
+            <Text style={styles.questCycleTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>{countdown.expired ? 'DAILY RESET PASSED' : 'DAILY RESET IN'}</Text>
           </View>
           <View style={styles.timerBlock}>
-            <Text style={styles.timerText}>{countdown.formatted}</Text>
+            <Text style={styles.timerText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>{countdown.formatted}</Text>
             <Text style={styles.timerWarn}>{countdown.expired ? 'PENALTY PENDING' : 'TIME LEFT'}</Text>
           </View>
         </View>
@@ -1184,15 +1184,15 @@ function QuestRow({
           <Text style={styles.questCheckText}>{quest.status === 'complete' ? 'OK' : ''}</Text>
         </Pressable>
         <View style={styles.questTitleBlock}>
-          <Text style={styles.questTitle}>{quest.title}</Text>
+          <Text style={styles.questTitle} numberOfLines={2}>{quest.title}</Text>
           <View style={styles.questMetaRow}>
-            <Text style={styles.questTarget}>{quest.statKey} / {quest.reasoning.split('.')[0].toUpperCase()}</Text>
+            <Text style={styles.questTarget} numberOfLines={2}>{quest.statKey} / {quest.reasoning.split('.')[0].toUpperCase()}</Text>
             <Text style={styles.questProgressText}>[{progress}/{goal}]</Text>
           </View>
         </View>
         <View style={styles.rewardBlock}>
           <Text style={styles.rewardMiniLabel}>REWARD</Text>
-          <Text style={styles.rewardMiniValue}>+{quest.xpReward} EXP</Text>
+          <Text style={styles.rewardMiniValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>+{quest.xpReward} EXP</Text>
         </View>
       </View>
     </Pressable>

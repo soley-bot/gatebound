@@ -262,7 +262,7 @@ function BracketLabel({ children }: { children: React.ReactNode }) {
 
 const styles = StyleSheet.create({
   screenContent: {
-    paddingBottom: 116,
+    paddingBottom: 138,
     gap: 12,
   },
   panel: {

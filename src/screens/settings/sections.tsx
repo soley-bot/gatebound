@@ -235,7 +235,9 @@ export function PersonaPanel({ systemPersona, onSystemPersonaChange }: PersonaPa
   return (
     <Panel title="SYSTEM / PERSONALITY">
       <View style={styles.selectedPersonaRow}>
-        <Text style={styles.selectedPersonaName}>{selectedPersona.name}</Text>
+        <Text style={styles.selectedPersonaName} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
+          {selectedPersona.name}
+        </Text>
         <Text style={styles.selectedPersonaTone} numberOfLines={1}>{selectedPersona.tone}</Text>
       </View>
       <View style={styles.personaGrid}>
@@ -247,8 +249,10 @@ export function PersonaPanel({ systemPersona, onSystemPersonaChange }: PersonaPa
               onPress={() => onSystemPersonaChange(persona.key)}
               style={[styles.personaTile, selected && styles.personaTileSelected]}
             >
-              <Text style={[styles.personaName, selected && styles.personaNameSelected]}>{persona.name}</Text>
-              <Text style={styles.personaDetail}>{persona.archetype}</Text>
+              <Text style={[styles.personaName, selected && styles.personaNameSelected]} numberOfLines={1}>
+                {persona.name}
+              </Text>
+              <Text style={styles.personaDetail} numberOfLines={1}>{persona.archetype}</Text>
             </Pressable>
           );
         })}
@@ -395,9 +399,11 @@ export function NotificationsPanel({
         Choose when the Gate calls you back. It only reminds you to open Gatebound and clear one quest.
       </Text>
       <View style={styles.reminderTimeRow}>
-        <View>
+        <View style={styles.reminderTimeCopy}>
           <Text style={styles.label}>GATE TIME</Text>
-          <Text style={styles.reminderTimeValue}>{timeLabel}</Text>
+          <Text style={styles.reminderTimeValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
+            {timeLabel}
+          </Text>
           <Text style={styles.reminderStatus}>{preference.enabled ? 'REMINDER ON' : 'REMINDER OFF'}</Text>
         </View>
         <View style={styles.reminderStepper}>

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Animated, Pressable, Text, View } from 'react-native';
 
 import { styles } from '../../appStyles';
-import { PanelIn, usePanelIn } from '../system';
+import { usePanelIn } from '../system';
 
 export function Overlay({
   children,
@@ -15,8 +15,8 @@ export function Overlay({
 }) {
   return (
     <Pressable onPress={onClose} style={[styles.overlay, { backgroundColor: dimColor }]}>
-      <Pressable onPress={(event) => event.stopPropagation()}>
-        <PanelIn>{children}</PanelIn>
+      <Pressable onPress={(event) => event.stopPropagation()} style={styles.overlayContent}>
+        {children}
       </Pressable>
     </Pressable>
   );

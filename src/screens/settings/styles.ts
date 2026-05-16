@@ -2,7 +2,7 @@ import { StyleSheet } from 'react-native';
 
 export const styles = StyleSheet.create({
   screenContent: {
-    paddingBottom: 116,
+    paddingBottom: 138,
     gap: 10,
   },
   panel: {
@@ -88,6 +88,10 @@ export const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
+  reminderTimeCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
   reminderTimeValue: {
     marginTop: 4,
     color: '#C8F2FF',
@@ -138,6 +142,7 @@ export const styles = StyleSheet.create({
     textShadowColor: 'rgba(107, 219, 255, 0.45)',
     textShadowOffset: { width: 0, height: 0 },
     textShadowRadius: 8,
+    maxWidth: '44%',
   },
   selectedPersonaTone: {
     flex: 1,
@@ -154,7 +159,8 @@ export const styles = StyleSheet.create({
     marginTop: 8,
   },
   personaTile: {
-    width: '48%',
+    flexBasis: '48%',
+    flexGrow: 1,
     minHeight: 50,
     borderWidth: 1,
     borderColor: 'rgba(125, 211, 252, 0.22)',

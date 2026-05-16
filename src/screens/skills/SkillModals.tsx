@@ -172,8 +172,8 @@ function Overlay({
 }) {
   return (
     <Pressable onPress={onClose} style={[styles.overlay, { backgroundColor: dimColor }]}>
-      <Pressable onPress={(event) => event.stopPropagation()}>
-        <PanelIn>{children}</PanelIn>
+      <Pressable onPress={(event) => event.stopPropagation()} style={styles.overlayContent}>
+        {children}
       </Pressable>
     </Pressable>
   );
@@ -313,8 +313,13 @@ const styles = StyleSheet.create({
   overlay: {
     ...StyleSheet.absoluteFillObject,
     zIndex: 30,
+    alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 14,
+  },
+  overlayContent: {
+    width: '100%',
+    alignItems: 'center',
   },
   modalCard: {
     width: '100%',
