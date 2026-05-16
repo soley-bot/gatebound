@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 'react-native';
 import { syncSystemChat } from '../sync';
 import { GameState, buildSystemContext } from '../system';
 import { buildCompactAiPayload } from '../systemDirector';
@@ -122,12 +122,17 @@ export default function SystemChat({ game }: { game: GameState }) {
   const arcName = context.protocol.currentArc || 'Starting path';
 
   return (
+    <KeyboardAvoidingView
+      style={styles.keyboardContainer}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
+    >
     <View style={styles.container}>
       <View style={styles.listPanel}>
         <PanelCorners />
         <View style={styles.consoleHeader}>
           <View style={styles.consoleTitleBlock}>
-            <Text style={styles.bracketLabel}>[ SYSTEM / DIALOG ]</Text>
+            <Text style={styles.bracketLabel}>[ SYSTEM / CHAT ]</Text>
             <Text style={styles.subtitle} numberOfLines={1}>{context.persona.name} channel / {arcName}</Text>
           </View>
           <View style={styles.signalPill}>
@@ -200,6 +205,7 @@ export default function SystemChat({ game }: { game: GameState }) {
         </View>
       </View>
     </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -210,6 +216,9 @@ const TEXT = '#DBF3FF';
 const LABEL = '#BAE6FD';
 
 const styles = StyleSheet.create({
+  keyboardContainer: {
+    flex: 1,
+  },
   container: {
     flex: 1,
     gap: 8,

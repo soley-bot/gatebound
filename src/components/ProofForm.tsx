@@ -124,7 +124,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
     <View style={styles.panel}>
       <Text style={styles.bracketLabel}>[ SUBMIT / PROOF ]</Text>
       <Text style={styles.panelTitle}>{questTitle}</Text>
-      <Text style={styles.requirements} numberOfLines={3}>{verificationRequirements}</Text>
+      <Text style={styles.requirements} numberOfLines={2}>{verificationRequirements}</Text>
 
       <View style={styles.field}>
         <Text style={styles.fieldLabel}>[ NOTE ]</Text>
@@ -163,7 +163,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
             style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
           >
             <Text style={styles.ghostButtonText}>
-              {photoUri ? '[ PHOTO ADDED - TAP TO REPLACE ]' : '[ ADD PHOTO ]'}
+              {photoUri ? '[ PHOTO ADDED ]' : '[ ADD PHOTO ]'}
             </Text>
           </Pressable>
         ) : (
@@ -172,7 +172,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
             <Text style={styles.lockedSub}>Install expo-image-picker</Text>
           </View>
         )}
-        {photoUri ? <Text style={styles.helper} numberOfLines={1}>{photoUri}</Text> : null}
+        {photoUri ? <Text style={styles.helper} numberOfLines={1}>Ready to submit.</Text> : null}
       </View>
 
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
@@ -219,8 +219,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(107, 219, 255, 0.34)',
     backgroundColor: 'rgba(7, 24, 48, 0.84)',
-    padding: 16,
-    gap: 10,
+    padding: 12,
+    gap: 8,
   },
   bracketLabel: {
     color: '#BAE6FD',
@@ -232,18 +232,18 @@ const styles = StyleSheet.create({
   panelTitle: {
     color: '#DBF3FF',
     fontFamily: 'ChakraPetch_700Bold',
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '900',
   },
   requirements: {
     color: 'rgba(219, 243, 255, 0.62)',
     fontFamily: 'JetBrainsMono_400Regular',
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 11,
+    lineHeight: 16,
   },
   field: {
-    gap: 6,
-    marginTop: 6,
+    gap: 5,
+    marginTop: 4,
   },
   fieldLabel: {
     color: '#BAE6FD',
@@ -260,10 +260,10 @@ const styles = StyleSheet.create({
     fontFamily: 'JetBrainsMono_400Regular',
     fontSize: 13,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 8,
   },
   inputMulti: {
-    minHeight: 88,
+    minHeight: 72,
     textAlignVertical: 'top',
   },
   helper: {
@@ -275,7 +275,8 @@ const styles = StyleSheet.create({
   ghostButton: {
     borderWidth: 1,
     borderColor: 'rgba(125, 211, 252, 0.32)',
-    paddingVertical: 12,
+    minHeight: 42,
+    paddingVertical: 10,
     alignItems: 'center',
     backgroundColor: 'rgba(7, 24, 48, 0.6)',
   },
@@ -322,8 +323,8 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   fallbackBlock: {
-    marginTop: 8,
-    gap: 8,
+    marginTop: 6,
+    gap: 7,
   },
   resultBlock: {
     marginTop: 10,
@@ -345,9 +346,9 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     flex: 1,
-    minHeight: 56,
+    minHeight: 44,
     backgroundColor: '#38BDF8',
-    paddingVertical: 12,
+    paddingVertical: 10,
     paddingHorizontal: 10,
     alignItems: 'center',
     justifyContent: 'center',

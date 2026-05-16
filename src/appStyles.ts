@@ -15,10 +15,12 @@ const fonts = {
 export const styles = StyleSheet.create({
   appShell: {
     flex: 1,
+    backgroundColor: '#020617',
   },
   backgroundLayers: {
     ...StyleSheet.absoluteFillObject,
     overflow: 'hidden',
+    backgroundColor: '#020617',
   },
   voidGlow: {
     ...StyleSheet.absoluteFillObject,
@@ -257,6 +259,7 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 16,
+    backgroundColor: '#020617',
   },
   loadingText: {
     color: '#BAE6FD',
@@ -1641,6 +1644,11 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 20,
   },
+  modalKeyboardAvoid: {
+    width: '100%',
+    maxWidth: 360,
+    maxHeight: '92%',
+  },
   modalCard: {
     width: '100%',
     maxWidth: 360,
@@ -1702,7 +1710,8 @@ export const styles = StyleSheet.create({
     minHeight: 500,
   },
   proofModalCard: {
-    minHeight: 600,
+    minHeight: 0,
+    maxHeight: '100%',
   },
   modalShell: {
     padding: 16,
@@ -1935,13 +1944,14 @@ export const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     alignItems: 'stretch',
-    gap: 14,
+    gap: 12,
   },
   directiveModalTitle: {
     textAlign: 'center',
     color: '#C4B5FD',
     fontFamily: fonts.displayBold,
-    fontSize: 34,
+    fontSize: 28,
+    lineHeight: 31,
     fontWeight: '900',
     textShadowColor: 'rgba(196, 181, 253, 0.75)',
     textShadowOffset: { width: 0, height: 0 },

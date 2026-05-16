@@ -91,20 +91,34 @@ function normalizeProtocol(context: Record<string, unknown>) {
 
   return {
     version: 1,
-    playerClass: clampText(protocol.playerClass, `${toTitle(persona)} Operator`, 48),
-    currentArc: clampText(protocol.currentArc, `${toTitle(focus)} Starting Path`, 72),
-    hiddenTrial: clampText(protocol.hiddenTrial, `Turn ${focus} into proof.`, 120),
-    statDoctrine: clampText(protocol.statDoctrine, 'Stats alter quests, skills, proof, and penalties.', 180),
-    rankPath: clampList(protocol.rankPath, ['E: stabilize', 'D: specialize', 'C+: evolve'], 4, 72),
-    questDoctrine: clampList(protocol.questDoctrine, ['Create main, side, and proof quests for the current path.'], 4, 140),
-    rewardDoctrine: clampList(protocol.rewardDoctrine, ['Reward action with proof using XP, stat pressure, and unlock hints.'], 3, 140),
-    penaltyDoctrine: clampList(protocol.penaltyDoctrine, ['Use in-app consequences only.'], 3, 140),
-    proofRules: clampList(protocol.proofRules, [`Preferred proof: ${context.proof_style ?? 'mixed'}.`], 4, 120),
-    skillTreeFocus: clampList(protocol.skillTreeFocus, ['Skills evolve from repeated behavior and stat growth.'], 4, 100),
-    systemVoice: clampText(protocol.systemVoice, `${toTitle(persona)} voice. Direct, safe, and specific.`, 180),
+    playerClass: simplifyText(clampText(protocol.playerClass, `${toTitle(persona)} User`, 48)),
+    currentArc: simplifyText(clampText(protocol.currentArc, `${toTitle(focus)} Starting Path`, 72)),
+    hiddenTrial: simplifyText(clampText(protocol.hiddenTrial, `Turn ${focus} into proof.`, 120)),
+    statDoctrine: simplifyText(clampText(protocol.statDoctrine, 'Stats alter quests, skills, proof, and penalties.', 180)),
+    rankPath: clampList(protocol.rankPath, ['E: stabilize', 'D: specialize', 'C+: evolve'], 4, 72).map(simplifyText),
+    questDoctrine: clampList(protocol.questDoctrine, ['Create main, side, and proof quests for the current path.'], 4, 140).map(simplifyText),
+    rewardDoctrine: clampList(protocol.rewardDoctrine, ['Reward action with proof using XP, stat pressure, and unlock hints.'], 3, 140).map(simplifyText),
+    penaltyDoctrine: clampList(protocol.penaltyDoctrine, ['Use in-app consequences only.'], 3, 140).map(simplifyText),
+    proofRules: clampList(protocol.proofRules, [`Preferred proof: ${context.proof_style ?? 'mixed'}.`], 4, 120).map(simplifyText),
+    skillTreeFocus: clampList(protocol.skillTreeFocus, ['Skills evolve from repeated behavior and stat growth.'], 4, 100).map(simplifyText),
+    systemVoice: simplifyText(clampText(protocol.systemVoice, `${toTitle(persona)} voice. Direct, safe, and specific.`, 180)),
     safetyLimits: clampList(protocol.safetyLimits, ['No dangerous, abusive, financial, medical, or coercive instructions.'], 4, 130),
     tokenBudget: TOKEN_BUDGET,
   };
+}
+
+function simplifyText(text: string) {
+  return text
+    .replace(/observe and calibrate/gi, 'build discipline')
+    .replace(/\bcalibration\b/gi, 'setup')
+    .replace(/\bcalibrating\b/gi, 'learning')
+    .replace(/\bcalibrate\b/gi, 'learn')
+    .replace(/\bobjective(s?)\b/gi, 'quest$1')
+    .replace(/\bartifact(s?)\b/gi, 'proof$1')
+    .replace(/\bdirective(s?)\b/gi, 'message$1')
+    .replace(/\bevidence\b/gi, 'proof')
+    .replace(/\barc\b/gi, 'path')
+    .replace(/\boperator(s?)\b/gi, 'user$1');
 }
 
 function trimPayload<T extends { snapshot: { active_quests: unknown[]; memory?: unknown }; limits: typeof TOKEN_BUDGET }>(payload: T): T {

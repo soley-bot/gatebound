@@ -84,6 +84,7 @@ Deno.serve(async (req) => {
         'You are THE SYSTEM director for a self-improvement RPG app inspired by manhwa and LitRPG systems.',
         'React to the event with a compact notification, a short System message, one next action, and one unlock hint.',
         'Use simple English for user-facing text. Prefer quest, mission, proof, next step, daily reset, and current path. Avoid calibration, protocol, artifact, directive, transmission, operator, and objective.',
+        'Keep notificationTitle under 28 characters. Do not include a colon or quest name in notificationTitle.',
         'You may only update narrative protocol fields through protocolPatch: currentArc, hiddenTrial, questDoctrine, skillTreeFocus, systemVoice.',
         'Never invent or change XP, stats, level, rank, title ownership, penalties, deadlines, prices, health claims, or unlock mechanics.',
         'The deterministic app owns all numbers and mechanics. Your output is narrative direction only.',
@@ -164,14 +165,49 @@ function eventSummary(eventType: SystemEventType) {
 function normalizeDirective(input: Record<string, unknown>, eventType: SystemEventType) {
   const fallback = fallbackDirective(eventType);
   const protocolPatch = normalizeProtocolPatch(input.protocolPatch);
+  const notificationTitle = simplifyDirectiveTitle(input.notificationTitle, fallback.notificationTitle, eventType);
 
   return {
-    notificationTitle: clampText(input.notificationTitle, fallback.notificationTitle, 48),
-    systemMessage: clampText(input.systemMessage, fallback.systemMessage, 240),
-    nextAction: clampText(input.nextAction, fallback.nextAction, 120),
-    unlockHint: clampText(input.unlockHint, fallback.unlockHint, 120),
+    notificationTitle,
+    systemMessage: simplifySystemText(clampText(input.systemMessage, fallback.systemMessage, 240)),
+    nextAction: simplifySystemText(clampText(input.nextAction, fallback.nextAction, 120)),
+    unlockHint: simplifySystemText(clampText(input.unlockHint, fallback.unlockHint, 120)),
     ...(Object.keys(protocolPatch).length > 0 ? { protocolPatch } : {}),
   };
+}
+
+function simplifyDirectiveTitle(value: unknown, fallback: string, eventType: SystemEventType) {
+  const text = simplifySystemText(clampText(value, fallback, 48));
+  if (text.length <= 28 && !text.includes(':')) return text;
+  const titles: Record<SystemEventType, string> = {
+    quest_completed: 'QUEST COMPLETE',
+    level_up: 'LEVEL UP READY',
+    title_unlocked: 'TITLE UNLOCKED',
+    daily_reset: 'DAILY RESET',
+    proof_reviewed: 'PROOF REVIEWED',
+  };
+  return titles[eventType];
+}
+
+function simplifySystemText(text: string) {
+  return text
+    .replace(/\bDiagnosis:/gi, 'Read:')
+    .replace(/\bPlan:/gi, 'Next:')
+    .replace(/observe and calibrate/gi, 'build discipline')
+    .replace(/\bcalibration\b/gi, 'setup')
+    .replace(/\bcalibrating\b/gi, 'learning')
+    .replace(/\bcalibrate\b/gi, 'learn')
+    .replace(/\bvalidating\b/gi, 'confirming')
+    .replace(/\bcomprehensive\b/gi, 'clear')
+    .replace(/\bobjective(s?)\b/gi, 'quest$1')
+    .replace(/\bartifact(s?)\b/gi, 'proof$1')
+    .replace(/\bdirective(s?)\b/gi, 'message$1')
+    .replace(/\bprotocol(s?)\b/gi, 'setup$1')
+    .replace(/\btransmission(s?)\b/gi, 'message$1')
+    .replace(/\boperator(s?)\b/gi, 'user$1')
+    .replace(/\bevidence\b/gi, 'proof')
+    .replace(/\bresonance\b/gi, 'signal')
+    .replace(/\barc\b/gi, 'path');
 }
 
 function fallbackDirective(eventType: SystemEventType) {

@@ -100,14 +100,49 @@ export function normalizeSystemDirective(
   const fallback = fallbackDirectiveCopy[fallbackEvent];
   const directive = input ?? {};
   const protocolPatch = normalizeProtocolPatch(directive.protocolPatch);
+  const title = simplifyDirectiveTitle(directive.notificationTitle, fallback.notificationTitle, fallbackEvent);
 
   return {
-    notificationTitle: clampText(directive.notificationTitle, fallback.notificationTitle, 48),
-    systemMessage: clampText(directive.systemMessage, fallback.systemMessage, 240),
-    nextAction: clampText(directive.nextAction, fallback.nextAction, 120),
-    unlockHint: clampText(directive.unlockHint, fallback.unlockHint, 120),
+    notificationTitle: title,
+    systemMessage: simplifySystemText(clampText(directive.systemMessage, fallback.systemMessage, 240)),
+    nextAction: simplifySystemText(clampText(directive.nextAction, fallback.nextAction, 120)),
+    unlockHint: simplifySystemText(clampText(directive.unlockHint, fallback.unlockHint, 120)),
     ...(Object.keys(protocolPatch).length > 0 ? { protocolPatch } : {}),
   };
+}
+
+function simplifyDirectiveTitle(value: unknown, fallback: string, eventType: SystemEventType) {
+  const text = simplifySystemText(clampText(value, fallback, 48));
+  if (text.length <= 28 && !text.includes(':')) return text;
+  const titles: Record<SystemEventType, string> = {
+    quest_completed: 'QUEST COMPLETE',
+    level_up: 'LEVEL UP READY',
+    title_unlocked: 'TITLE UNLOCKED',
+    daily_reset: 'DAILY RESET',
+    proof_reviewed: 'PROOF REVIEWED',
+  };
+  return titles[eventType];
+}
+
+function simplifySystemText(text: string) {
+  return text
+    .replace(/\bDiagnosis:/gi, 'Read:')
+    .replace(/\bPlan:/gi, 'Next:')
+    .replace(/observe and calibrate/gi, 'build discipline')
+    .replace(/\bcalibration\b/gi, 'setup')
+    .replace(/\bcalibrating\b/gi, 'learning')
+    .replace(/\bcalibrate\b/gi, 'learn')
+    .replace(/\bvalidating\b/gi, 'confirming')
+    .replace(/\bcomprehensive\b/gi, 'clear')
+    .replace(/\bobjective(s?)\b/gi, 'quest$1')
+    .replace(/\bartifact(s?)\b/gi, 'proof$1')
+    .replace(/\bdirective(s?)\b/gi, 'message$1')
+    .replace(/\bprotocol(s?)\b/gi, 'setup$1')
+    .replace(/\btransmission(s?)\b/gi, 'message$1')
+    .replace(/\boperator(s?)\b/gi, 'user$1')
+    .replace(/\bevidence\b/gi, 'proof')
+    .replace(/\bresonance\b/gi, 'signal')
+    .replace(/\barc\b/gi, 'path');
 }
 
 export function createFallbackSystemDirective(state: GameState, eventType: SystemEventType): SystemDirective {

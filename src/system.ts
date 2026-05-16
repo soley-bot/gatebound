@@ -774,6 +774,7 @@ export function normalizeSavedState(state: Partial<GameState>): GameState {
     stats: state.stats ? mergeStats(state.stats) : empty.stats,
     skills: state.skills ? mergeSkills(state.skills) : empty.skills,
     titles: state.titles ? mergeTitles(state.titles) : empty.titles,
+    quests: Array.isArray(state.quests) ? state.quests.map(sanitizeSavedQuestText) : empty.quests,
     activeEffects: {
       ...empty.activeEffects,
       ...state.activeEffects,
@@ -789,6 +790,28 @@ export function normalizeSavedState(state: Partial<GameState>): GameState {
   } as GameState;
 
   return recalculateDerivedState(merged);
+}
+
+function sanitizeSavedQuestText(quest: Quest): Quest {
+  return {
+    ...quest,
+    title: replaceHardStarterText(quest.title),
+    description: replaceHardStarterText(quest.description),
+    verify: replaceHardStarterText(quest.verify),
+    penalty: replaceHardStarterText(quest.penalty),
+    reasoning: replaceHardStarterText(quest.reasoning),
+    breakdown: quest.breakdown?.map(replaceHardStarterText),
+  };
+}
+
+function replaceHardStarterText(text: string) {
+  return text
+    .replace(/observe and calibrate/gi, 'build discipline')
+    .replace(/calibration/gi, 'setup')
+    .replace(/calibrate/gi, 'learn')
+    .replace(/calibrating/gi, 'learning')
+    .replace(/objective/gi, 'quest')
+    .replace(/artifact/gi, 'proof');
 }
 
 export function getStatBand(value: number): StatBand {

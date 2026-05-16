@@ -14,9 +14,10 @@ import type {
 } from './system';
 
 export function normalizeProfile(profile: Partial<Profile>): Profile {
+  const rawFocus = profile.focus?.trim();
   return {
     name: profile.name?.trim() || 'Unknown User',
-    focus: profile.focus?.trim() || 'build discipline',
+    focus: normalizeFocus(rawFocus),
     goals: Array.isArray(profile.goals) ? profile.goals.filter(Boolean) : [],
     systemPersona: isSystemPersona(profile.systemPersona) ? profile.systemPersona : 'TACTICIAN',
     baseline: isBaseline(profile.baseline) ? profile.baseline : 'intermediate',
@@ -31,7 +32,7 @@ export function createStarterProfile(scanMaterial = ''): Profile {
 
   return normalizeProfile({
     name: 'Unknown Operator',
-    focus: material ? summarizeScanMaterialFocus(material) : 'observe and calibrate',
+    focus: material ? summarizeScanMaterialFocus(material) : 'build discipline',
     goals: [],
     systemPersona: 'TACTICIAN',
     baseline: 'intermediate',
@@ -119,17 +120,17 @@ export function normalizeSystemProtocol(
 
   return {
     version: 1,
-    playerClass: clampText(protocol.playerClass, fallbackClass, 48),
-    currentArc: clampText(protocol.currentArc, `${toTitleCase(profile.focus)} Starting Path`, 72),
-    hiddenTrial: clampText(protocol.hiddenTrial, `Prove ${profile.focus} with proof.`, 120),
-    statDoctrine: clampText(protocol.statDoctrine, 'Stats alter quests, skills, proof, and penalties.', 180),
-    rankPath: clampStringList(protocol.rankPath, ['E: stabilize', 'D: specialize', 'C+: evolve'], 4, 72),
-    questDoctrine: clampStringList(protocol.questDoctrine, [persona.questDirective], 4, 140),
-    rewardDoctrine: clampStringList(protocol.rewardDoctrine, ['Reward action with proof using XP, stat pressure, and unlock hints.'], 3, 140),
-    penaltyDoctrine: clampStringList(protocol.penaltyDoctrine, ['Use in-app consequences only.'], 3, 140),
-    proofRules: clampStringList(protocol.proofRules, [`Preferred proof: ${profile.proofStyle}.`], 4, 120),
-    skillTreeFocus: clampStringList(protocol.skillTreeFocus, ['Skills evolve from repeated behavior and stat growth.'], 4, 100),
-    systemVoice: clampText(protocol.systemVoice, `${persona.name}: ${persona.chatDirective}`, 180),
+    playerClass: simplifyProtocolText(clampText(protocol.playerClass, fallbackClass, 48)),
+    currentArc: simplifyProtocolText(clampText(protocol.currentArc, `${toTitleCase(profile.focus)} Starting Path`, 72)),
+    hiddenTrial: simplifyProtocolText(clampText(protocol.hiddenTrial, `Prove ${profile.focus} with proof.`, 120)),
+    statDoctrine: simplifyProtocolText(clampText(protocol.statDoctrine, 'Stats alter quests, skills, proof, and penalties.', 180)),
+    rankPath: clampStringList(protocol.rankPath, ['E: stabilize', 'D: specialize', 'C+: evolve'], 4, 72).map(simplifyProtocolText),
+    questDoctrine: clampStringList(protocol.questDoctrine, [persona.questDirective], 4, 140).map(simplifyProtocolText),
+    rewardDoctrine: clampStringList(protocol.rewardDoctrine, ['Reward action with proof using XP, stat pressure, and unlock hints.'], 3, 140).map(simplifyProtocolText),
+    penaltyDoctrine: clampStringList(protocol.penaltyDoctrine, ['Use in-app consequences only.'], 3, 140).map(simplifyProtocolText),
+    proofRules: clampStringList(protocol.proofRules, [`Preferred proof: ${profile.proofStyle}.`], 4, 120).map(simplifyProtocolText),
+    skillTreeFocus: clampStringList(protocol.skillTreeFocus, ['Skills evolve from repeated behavior and stat growth.'], 4, 100).map(simplifyProtocolText),
+    systemVoice: simplifyProtocolText(clampText(protocol.systemVoice, `${persona.name}: ${persona.chatDirective}`, 180)),
     safetyLimits: clampStringList(protocol.safetyLimits, ['No dangerous, abusive, financial, medical, or coercive instructions.'], 4, 130),
     tokenBudget: {
       ...AI_TOKEN_BUDGET,
@@ -152,7 +153,27 @@ function summarizeScanMaterialFocus(material: string) {
     .trim();
   const words = cleaned.split(/\s+/).filter(Boolean).slice(0, 5).join(' ');
 
-  return clampText(words || 'observe and calibrate', 'observe and calibrate', 48).toLowerCase();
+  return clampText(words || 'build discipline', 'build discipline', 48).toLowerCase();
+}
+
+function normalizeFocus(focus?: string) {
+  if (!focus) return 'build discipline';
+  const cleaned = focus.replace(/\s+/g, ' ').trim();
+  return /^observe and calibrate$/i.test(cleaned) ? 'build discipline' : cleaned;
+}
+
+function simplifyProtocolText(text: string) {
+  return text
+    .replace(/observe and calibrate/gi, 'build discipline')
+    .replace(/\bcalibration\b/gi, 'setup')
+    .replace(/\bcalibrating\b/gi, 'learning')
+    .replace(/\bcalibrate\b/gi, 'learn')
+    .replace(/\bobjective(s?)\b/gi, 'quest$1')
+    .replace(/\bartifact(s?)\b/gi, 'proof$1')
+    .replace(/\bdirective(s?)\b/gi, 'message$1')
+    .replace(/\bevidence\b/gi, 'proof')
+    .replace(/\barc\b/gi, 'path')
+    .replace(/\boperator(s?)\b/gi, 'user$1');
 }
 
 function getSystemPersona(key: SystemPersonaKey) {

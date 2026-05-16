@@ -18,6 +18,8 @@ import {
 import {
   Animated,
   Easing,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -913,7 +915,9 @@ function StatusOverviewScreen({ game }: { game: GameState }) {
           </View>
           <View style={styles.statusPersonaStack}>
             <Text style={styles.identityLabel}>SYS</Text>
-            <Text style={styles.personaBadge}>{persona.name}</Text>
+            <Text style={styles.personaBadge} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62}>
+              {persona.name}
+            </Text>
           </View>
         </View>
         <View style={styles.statusResourceStack}>
@@ -1160,67 +1164,73 @@ function QuestDetailModal({
 
   return (
     <Overlay onClose={onClose}>
-      <View style={[styles.modalCard, showProof ? styles.proofModalCard : styles.questModalCard]}>
-        <View style={styles.modalShell}>
-          <View style={styles.modalTopRow}>
-            <BracketLabel>{showProof ? 'SUBMIT / PROOF' : 'QUEST / DETAILS'}</BracketLabel>
-            <Pressable onPress={onClose} style={styles.closeButton}>
-              <Text style={styles.closeButtonText}>X</Text>
-            </Pressable>
-          </View>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 14 : 0}
+        style={styles.modalKeyboardAvoid}
+      >
+        <View style={[styles.modalCard, showProof ? styles.proofModalCard : styles.questModalCard]}>
+          <View style={styles.modalShell}>
+            <View style={styles.modalTopRow}>
+              <BracketLabel>{showProof ? 'SUBMIT / PROOF' : 'QUEST / DETAILS'}</BracketLabel>
+              <Pressable onPress={onClose} style={styles.closeButton}>
+                <Text style={styles.closeButtonText}>X</Text>
+              </Pressable>
+            </View>
 
-          {showProof ? (
-            <ScrollView
-              style={styles.modalScroll}
-              contentContainerStyle={styles.modalScrollContent}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-            >
-              <ProofForm
-                questId={quest.id}
-                questTitle={quest.title}
-                verificationRequirements={quest.verify}
-                onSubmitted={(result) => {
-                  setShowProof(false);
-                  onProofReviewed(result.decision);
-                  if (result.decision === 'accepted') {
-                    onVerify();
-                  }
-                }}
-                onCancel={() => setShowProof(false)}
-              />
-            </ScrollView>
-          ) : (
-            <View style={styles.modalStaticContent}>
-              <StripeDivider />
-              <Text style={styles.questGateStamp}>QUEST FOUND</Text>
-              <Text style={styles.modalTitle}>{quest.title}</Text>
-              <Text style={styles.modalDesc}>{quest.description}</Text>
+            {showProof ? (
+              <ScrollView
+                style={styles.modalScroll}
+                contentContainerStyle={styles.modalScrollContent}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
+                <ProofForm
+                  questId={quest.id}
+                  questTitle={quest.title}
+                  verificationRequirements={quest.verify}
+                  onSubmitted={(result) => {
+                    setShowProof(false);
+                    onProofReviewed(result.decision);
+                    if (result.decision === 'accepted') {
+                      onVerify();
+                    }
+                  }}
+                  onCancel={() => setShowProof(false)}
+                />
+              </ScrollView>
+            ) : (
+              <View style={styles.modalStaticContent}>
+                <StripeDivider />
+                <Text style={styles.questGateStamp}>QUEST FOUND</Text>
+                <Text style={styles.modalTitle}>{quest.title}</Text>
+                <Text style={styles.modalDesc}>{quest.description}</Text>
 
-              {quest.breakdown && quest.breakdown.length > 0 ? (
-                <View style={styles.verifyBlock}>
-                <Text style={styles.verifyHeading}>STEPS</Text>
-                  {quest.breakdown.map((step, index) => (
-                    <Text key={index} style={styles.verifyLine}>{'> '} {step}</Text>
-                  ))}
+                {quest.breakdown && quest.breakdown.length > 0 ? (
+                  <View style={styles.verifyBlock}>
+                  <Text style={styles.verifyHeading}>STEPS</Text>
+                    {quest.breakdown.map((step, index) => (
+                      <Text key={index} style={styles.verifyLine}>{'> '} {step}</Text>
+                    ))}
+                  </View>
+                ) : null}
+
+                <View style={styles.rewardGrid}>
+                  <RewardCell label="EXP" value={`+${quest.xpReward}`} color="#FFD24D" />
+                  <RewardCell label="STAT" value={quest.statKey} color="#C8F2FF" />
+                  <RewardCell label="RISK" value={String(quest.stake)} color="#FF5C72" />
+                  <RewardCell label="DIFFICULTY" value={quest.difficulty.toUpperCase()} color="#C4B5FD" />
                 </View>
-              ) : null}
-
-              <View style={styles.rewardGrid}>
-                <RewardCell label="EXP" value={`+${quest.xpReward}`} color="#FFD24D" />
-                <RewardCell label="STAT" value={quest.statKey} color="#C8F2FF" />
-                <RewardCell label="RISK" value={String(quest.stake)} color="#FF5C72" />
-                <RewardCell label="DIFFICULTY" value={quest.difficulty.toUpperCase()} color="#C4B5FD" />
               </View>
-            </View>
-          )}
-          {!showProof ? (
-            <View style={styles.modalFooter}>
-              <SystemButton label="Submit proof" onPress={() => setShowProof(true)} />
-            </View>
-          ) : null}
+            )}
+            {!showProof ? (
+              <View style={styles.modalFooter}>
+                <SystemButton label="Submit proof" onPress={() => setShowProof(true)} />
+              </View>
+            ) : null}
+          </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Overlay>
   );
 }
@@ -1352,7 +1362,14 @@ function SystemDirectiveModal({
     <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.86)">
       <PanelIn style={styles.directiveModal}>
         <FlickerText style={styles.notificationRule}>SYSTEM MESSAGE</FlickerText>
-        <Text style={styles.directiveModalTitle}>{directive.notificationTitle}</Text>
+        <Text
+          style={styles.directiveModalTitle}
+          numberOfLines={2}
+          adjustsFontSizeToFit
+          minimumFontScale={0.58}
+        >
+          {directive.notificationTitle}
+        </Text>
         <Panel>
           <TypedLine text={directive.systemMessage} style={styles.directiveModalMessage} speed={14} />
           <StripeDivider />

@@ -32,15 +32,15 @@ export function ProofActionRow({ canSubmit, onCancel, onSubmit }: Props) {
 
 const styles = StyleSheet.create({
   actionRow: {
-    marginTop: 14,
+    marginTop: 10,
     flexDirection: 'row',
     gap: 10,
   },
   primaryButton: {
     flex: 1,
-    minHeight: 56,
+    minHeight: 44,
     backgroundColor: '#38BDF8',
-    paddingVertical: 12,
+    paddingVertical: 10,
     paddingHorizontal: 10,
     alignItems: 'center',
     justifyContent: 'center',
@@ -57,10 +57,10 @@ const styles = StyleSheet.create({
   },
   dangerButton: {
     flex: 1,
-    minHeight: 56,
+    minHeight: 44,
     borderWidth: 1,
     borderColor: 'rgba(252, 165, 165, 0.62)',
-    paddingVertical: 12,
+    paddingVertical: 10,
     paddingHorizontal: 10,
     alignItems: 'center',
     justifyContent: 'center',

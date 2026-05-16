@@ -217,11 +217,11 @@ test('starter profile allows zero-input cold start quests', () => {
   const state = initializeProfile(profile);
 
   assert.equal(profile.name, 'Unknown Operator');
-  assert.equal(profile.focus, 'observe and calibrate');
+  assert.equal(profile.focus, 'build discipline');
   assert.equal(profile.goals.length, 0);
   assert.equal(state.scanComplete, true);
   assert.equal(state.quests.length > 0, true);
-  assert.ok(state.systemProtocol.hiddenTrial.includes('observe and calibrate'));
+  assert.ok(state.systemProtocol.hiddenTrial.includes('build discipline'));
 });
 
 test('starter profile condenses pasted scan material into a short focus', () => {
@@ -354,8 +354,21 @@ test('system directive cannot mutate mechanics', () => {
   assert.equal(next.level, before.level);
   assert.equal(next.rank, before.rank);
   assert.equal(next.stats.map((stat) => stat.value).join(','), before.stats);
-  assert.equal(next.systemProtocol.currentArc, 'Proof Gate Arc');
+  assert.equal(next.systemProtocol.currentArc, 'Proof Gate path');
   assert.ok(next.lastDirective?.systemMessage.includes('Narrative'));
+});
+
+test('system directive text is simplified for phone UI', () => {
+  const directive = normalizeSystemDirective({
+    notificationTitle: 'Mission Accomplished: Silent Execution',
+    systemMessage: 'Diagnosis: validated your initial INT calibration and objective path.',
+    nextAction: 'Proceed with the next objective.',
+    unlockHint: 'Calibration arc reveals advanced options.',
+  }, 'quest_completed');
+
+  assert.equal(directive.notificationTitle, 'QUEST COMPLETE');
+  assert.ok(!/calibr|objective|arc|Diagnosis/i.test(JSON.stringify(directive)));
+  assert.ok(directive.systemMessage.includes('Read:'));
 });
 
 test('system directive protocol patch allows narrative fields only', () => {
@@ -374,7 +387,7 @@ test('system directive protocol patch allows narrative fields only', () => {
   });
   const next = applySystemDirective(state, directive);
 
-  assert.equal(next.systemProtocol.currentArc, 'New Arc');
+  assert.equal(next.systemProtocol.currentArc, 'New path');
   assert.equal(next.systemProtocol.playerClass, state.systemProtocol.playerClass);
   assert.equal(next.systemProtocol.rankPath.join('|'), state.systemProtocol.rankPath.join('|'));
   assert.equal(next.systemProtocol.tokenBudget.totalMaxBytes, 5200);
@@ -450,7 +463,7 @@ test('initializeProfileWithQuests can use an AI-authored system protocol', () =>
   );
 
   assert.equal(state.systemProtocol.playerClass, 'Awakened Builder');
-  assert.equal(state.systemProtocol.currentArc, 'Prototype Gate Arc');
+  assert.equal(state.systemProtocol.currentArc, 'Prototype Gate path');
   assert.equal(state.systemProtocol.tokenBudget.totalMaxBytes, 5200);
 });
 
