@@ -25,9 +25,11 @@ export function Overlay({
 export function Panel({
   children,
   tone = 'pending',
+  compact,
 }: {
   children: ReactNode;
   tone?: 'pending' | 'complete' | 'failed';
+  compact?: boolean;
 }) {
   const toneStyle = {
     pending: styles.panelPending,
@@ -38,7 +40,7 @@ export function Panel({
   const animatedStyle = usePanelIn();
 
   return (
-    <Animated.View style={[styles.panel, toneStyle, animatedStyle]}>
+    <Animated.View style={[styles.panel, compact && styles.panelCompact, toneStyle, animatedStyle]}>
       <CornerBrackets />
       {children}
     </Animated.View>

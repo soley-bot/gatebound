@@ -13,7 +13,7 @@ export function ProofActionRow({ canSubmit, onCancel, onSubmit }: Props) {
         onPress={onCancel}
         style={({ pressed }) => [styles.dangerButton, pressed && styles.pressed]}
       >
-        <Text style={styles.dangerButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>[ ABORT ]</Text>
+        <Text style={styles.dangerButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>[ CANCEL ]</Text>
       </Pressable>
       <Pressable
         onPress={onSubmit}
@@ -24,7 +24,7 @@ export function ProofActionRow({ canSubmit, onCancel, onSubmit }: Props) {
           pressed && styles.pressed,
         ]}
       >
-        <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>[ TRANSMIT ]</Text>
+        <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>[ SUBMIT ]</Text>
       </Pressable>
     </View>
   );
@@ -77,4 +77,3 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
 });
-

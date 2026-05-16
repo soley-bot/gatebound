@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, Text, TextInput, View, type TextInputProps } from 'react-native';
 
 import {
@@ -63,6 +64,11 @@ type AccountPanelProps = {
   onCloudAuth: (mode: 'sign-in' | 'sign-up') => void;
   onResetPassword: () => void;
   onSignOut: () => void;
+  syncing: boolean;
+  syncError: string | null;
+  syncMessage: string | null;
+  onCloudBackup: () => void;
+  onResetLocal: () => void;
 };
 
 export function AccountPanel({
@@ -80,45 +86,51 @@ export function AccountPanel({
   onCloudAuth,
   onResetPassword,
   onSignOut,
+  syncing,
+  syncError,
+  syncMessage,
+  onCloudBackup,
+  onResetLocal,
 }: AccountPanelProps) {
   return (
-    <Panel title="ACCOUNT">
+    <Panel title="ACCOUNT / BACKUP">
       {email ? (
         <>
           <Text style={styles.label}>EMAIL</Text>
           <View style={styles.readOnly}>
             <Text style={styles.readOnlyText}>{email}</Text>
           </View>
-          <Pressable
-            onPress={onResetPassword}
-            disabled={resetting || resetSent}
-            style={({ pressed }) => [
-              styles.primaryButton,
-              (resetting || resetSent) && styles.disabledButton,
-              pressed && styles.buttonPressed,
-            ]}
-          >
-            <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>
-              {resetSent ? 'SENT' : resetting ? 'SENDING...' : 'RESET PASSWORD'}
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={onSignOut}
-            style={({ pressed }) => [
-              styles.dangerButton,
-              styles.dangerSpacing,
-              pressed && styles.buttonPressed,
-            ]}
-          >
-            <Text style={styles.dangerButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>
-              SIGN OUT
-            </Text>
-          </Pressable>
+          <View style={styles.authActionRow}>
+            <Pressable
+              onPress={onResetPassword}
+              disabled={resetting || resetSent}
+              style={({ pressed }) => [
+                styles.splitButton,
+                (resetting || resetSent) && styles.disabledButton,
+                pressed && styles.buttonPressed,
+              ]}
+            >
+              <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62}>
+                {resetSent ? 'SENT' : resetting ? 'SENDING...' : 'RESET PASS'}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={onSignOut}
+              style={({ pressed }) => [
+                styles.splitButtonAlt,
+                pressed && styles.buttonPressed,
+              ]}
+            >
+              <Text style={styles.secondaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62}>
+                SIGN OUT
+              </Text>
+            </Pressable>
+          </View>
         </>
       ) : (
         <>
           <Text style={styles.body}>
-            Local progress stays on this device. Sign in only when you want to upload a backup.
+            Your progress stays on this phone. Sign in only when you want a cloud backup.
           </Text>
           <SettingsField
             label="EMAIL"
@@ -165,10 +177,48 @@ export function AccountPanel({
               </Text>
             </Pressable>
           </View>
-          {authError ? <Text style={styles.errorText}>{authError}</Text> : null}
-          {authMessage ? <Text style={styles.successText}>{authMessage}</Text> : null}
         </>
       )}
+      <View style={styles.cacheActionRow}>
+        <Pressable
+          onPress={onCloudBackup}
+          disabled={syncing || !email}
+          style={({ pressed }) => [
+            styles.cacheButton,
+            (syncing || !email) && styles.disabledButton,
+            pressed && styles.buttonPressed,
+          ]}
+        >
+          <Text
+            style={styles.secondaryButtonText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.62}
+          >
+            {syncing ? 'UPLOADING...' : email ? 'BACK UP TO CLOUD' : 'SIGN IN TO BACK UP'}
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={onResetLocal}
+          style={({ pressed }) => [
+            styles.cacheDangerButton,
+            pressed && styles.buttonPressed,
+          ]}
+        >
+          <Text
+            style={styles.dangerButtonText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.62}
+          >
+            RESET
+          </Text>
+        </Pressable>
+      </View>
+      {authError ? <Text style={styles.errorText}>{authError}</Text> : null}
+      {authMessage ? <Text style={styles.successText}>{authMessage}</Text> : null}
+      {syncError ? <Text style={styles.errorText}>{syncError}</Text> : null}
+      {syncMessage ? <Text style={styles.successText}>{syncMessage}</Text> : null}
     </Panel>
   );
 }
@@ -183,9 +233,10 @@ export function PersonaPanel({ systemPersona, onSystemPersonaChange }: PersonaPa
 
   return (
     <Panel title="SYSTEM / PERSONALITY">
-      <Text style={styles.body}>
-        {selectedPersona.name.toUpperCase()} MODE / {selectedPersona.archetype}. {selectedPersona.tone}.
-      </Text>
+      <View style={styles.selectedPersonaRow}>
+        <Text style={styles.selectedPersonaName}>{selectedPersona.name}</Text>
+        <Text style={styles.selectedPersonaTone} numberOfLines={1}>{selectedPersona.tone}</Text>
+      </View>
       <View style={styles.personaGrid}>
         {systemPersonas.map((persona) => {
           const selected = persona.key === systemPersona;
@@ -238,6 +289,8 @@ export function ProfileEditPanel({
   onGoal3Change,
   onSave,
 }: ProfileEditPanelProps) {
+  const [showGoals, setShowGoals] = useState(false);
+
   return (
     <Panel title="PROFILE / EDIT">
       <SettingsField
@@ -253,27 +306,43 @@ export function ProfileEditPanel({
         placeholder="Your current focus"
         spaced
       />
-      <SettingsField
-        label="GOAL 01"
-        value={goal1}
-        onChangeText={onGoal1Change}
-        placeholder="Primary goal"
-        spaced
-      />
-      <SettingsField
-        label="GOAL 02"
-        value={goal2}
-        onChangeText={onGoal2Change}
-        placeholder="Secondary goal"
-        spaced
-      />
-      <SettingsField
-        label="GOAL 03"
-        value={goal3}
-        onChangeText={onGoal3Change}
-        placeholder="Tertiary goal"
-        spaced
-      />
+      <View style={styles.goalHeaderRow}>
+        <Text style={styles.label}>GOALS</Text>
+        <Pressable
+          onPress={() => setShowGoals((value) => !value)}
+          style={({ pressed }) => [styles.goalToggle, pressed && styles.buttonPressed]}
+        >
+          <Text style={styles.goalToggleText}>{showGoals ? 'HIDE' : 'EDIT GOALS'}</Text>
+        </Pressable>
+      </View>
+      {showGoals ? (
+        <>
+          <SettingsField
+            label="MAIN"
+            value={goal1}
+            onChangeText={onGoal1Change}
+            placeholder="Primary goal"
+          />
+          <SettingsField
+            label="SECOND"
+            value={goal2}
+            onChangeText={onGoal2Change}
+            placeholder="Secondary goal"
+            spaced
+          />
+          <SettingsField
+            label="THIRD"
+            value={goal3}
+            onChangeText={onGoal3Change}
+            placeholder="Optional third goal"
+            spaced
+          />
+        </>
+      ) : (
+        <Text style={styles.goalSummary} numberOfLines={2}>
+          {[goal1, goal2, goal3].filter(Boolean).join(' / ') || 'No goals added yet.'}
+        </Text>
+      )}
       <Pressable
         onPress={onSave}
         disabled={saving}
@@ -289,7 +358,7 @@ export function ProfileEditPanel({
           adjustsFontSizeToFit
           minimumFontScale={0.68}
         >
-          {saving ? 'SAVINGâ€¦' : 'SAVE PROFILE'}
+          {saving ? 'SAVING...' : 'SAVE PROFILE'}
         </Text>
       </Pressable>
       {saveError ? <Text style={styles.errorText}>{saveError}</Text> : null}
@@ -318,9 +387,8 @@ export function LocalCachePanel({
   return (
     <Panel title="LOCAL CACHE">
       <Text style={styles.body}>
-        The System stores your profile, daily quests, stats, and progress locally on this
-        device for offline access. Cloud sync is manual, so normal gameplay does not push
-        every stat, quest, or skill change to the database.
+        The app stores your profile, daily quests, stats, and progress on this device.
+        Cloud backup is manual, so normal gameplay does not upload every change.
       </Text>
       <Pressable
         onPress={onCloudBackup}
@@ -337,7 +405,7 @@ export function LocalCachePanel({
           adjustsFontSizeToFit
           minimumFontScale={0.62}
         >
-          {syncing ? 'UPLOADINGâ€¦' : email ? 'UPLOAD LOCAL STATE' : 'SIGN IN TO SYNC'}
+          {syncing ? 'UPLOADING...' : email ? 'BACK UP TO CLOUD' : 'SIGN IN TO BACK UP'}
         </Text>
       </Pressable>
       {syncError ? <Text style={styles.errorText}>{syncError}</Text> : null}

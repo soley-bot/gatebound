@@ -99,7 +99,7 @@ export default function SkillsScreen({
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
       <Panel>
         <View style={styles.skillPanelHeaderRow}>
-          <BracketLabel>TITLES / INDEX</BracketLabel>
+          <BracketLabel>TITLES</BracketLabel>
           <Text style={styles.artifactCount}>{unlockedTitles}/{game.titles.length} OWNED</Text>
         </View>
         <View style={styles.artifactGridCompact}>
@@ -127,13 +127,13 @@ export default function SkillsScreen({
                 <View style={styles.artifactTileBody}>
                   <View style={styles.artifactLineTop}>
                     <Text style={styles.skillName} numberOfLines={1}>{title.name}</Text>
-                    <Text style={styles.skillLevel}>{title.unlocked ? 'OWNED' : 'TRACE'}</Text>
+                    <Text style={styles.skillLevel}>{title.unlocked ? 'OWNED' : 'LOCKED'}</Text>
                   </View>
                   <View style={styles.titleProgressTrackCompact}>
                     <View style={[styles.titleProgressFill, { width: `${progressPct}%` }]} />
                   </View>
                   <Text style={styles.artifactMeta} numberOfLines={1}>
-                    {title.unlocked ? 'Evolution signal complete' : `${progress.current}/${progress.target} ${progress.label}`}
+                    {title.unlocked ? 'Unlocked' : `${progress.current}/${progress.target} ${progress.label}`}
                   </Text>
                 </View>
               </Pressable>
@@ -144,7 +144,7 @@ export default function SkillsScreen({
 
       <Panel>
         <View style={styles.skillPanelHeaderRow}>
-          <BracketLabel>TECHNIQUES / INDEX</BracketLabel>
+          <BracketLabel>SKILLS</BracketLabel>
           <Text style={styles.artifactCount}>{unlockedSkills}/{activeSkills.length} READY</Text>
         </View>
         <View style={styles.artifactListCompact}>

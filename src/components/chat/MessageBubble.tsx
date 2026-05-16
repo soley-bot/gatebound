@@ -27,12 +27,12 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
             message.error && styles.labelError,
           ]}
         >
-          {isUser ? 'USER' : message.source === 'local' ? 'SYSTEM / LOCAL' : 'SYSTEM / AI'}
+          {isUser ? 'YOU' : message.source === 'local' ? 'SYS / LOCAL' : 'SYS / AI'}
         </Text>
         <Text style={[styles.bubbleText, message.error && styles.textError]}>{message.text}</Text>
         {message.nextAction ? (
           <View style={styles.nextActionBox}>
-            <Text style={styles.bubbleLabel}>NEXT ACTION /</Text>
+            <Text style={styles.bubbleLabel}>NEXT /</Text>
             <Text style={styles.nextActionText}>{message.nextAction}</Text>
           </View>
         ) : null}
@@ -45,8 +45,8 @@ export function TypingBubble() {
   return (
     <View style={[styles.row, styles.rowLeft]}>
       <View style={[styles.bubble, styles.bubbleSystem, styles.bubbleTyping]}>
-        <Text style={[styles.bubbleLabel, styles.labelSystem]}>SYSTEM /</Text>
-        <Text style={styles.typingText}>SYSTEM ANALYZING...</Text>
+        <Text style={[styles.bubbleLabel, styles.labelSystem]}>SYS /</Text>
+        <Text style={styles.typingText}>ANALYZING...</Text>
       </View>
     </View>
   );
@@ -64,11 +64,11 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   bubble: {
-    maxWidth: '90%',
+    maxWidth: '92%',
     borderWidth: 1,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    gap: 4,
+    paddingVertical: 7,
+    paddingHorizontal: 9,
+    gap: 3,
     backgroundColor: 'rgba(2, 12, 26, 0.72)',
   },
   bubbleUser: {
@@ -90,9 +90,9 @@ const styles = StyleSheet.create({
   },
   bubbleLabel: {
     fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 9,
+    fontSize: 8,
     fontWeight: '800',
-    letterSpacing: 1.4,
+    letterSpacing: 1.1,
   },
   labelUser: {
     color: PRIMARY,
@@ -106,31 +106,30 @@ const styles = StyleSheet.create({
   bubbleText: {
     color: TEXT,
     fontFamily: 'JetBrainsMono_400Regular',
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 12,
+    lineHeight: 17,
   },
   textError: {
     color: ERROR,
   },
   nextActionBox: {
-    marginTop: 8,
+    marginTop: 6,
     borderTopWidth: 1,
     borderTopColor: 'rgba(107, 219, 255, 0.18)',
-    paddingTop: 8,
-    gap: 4,
+    paddingTop: 6,
+    gap: 3,
   },
   nextActionText: {
     color: '#FDE68A',
     fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 11,
+    lineHeight: 16,
   },
   typingText: {
     color: LABEL,
     fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.2,
   },
 });
-

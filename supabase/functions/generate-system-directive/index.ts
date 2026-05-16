@@ -83,6 +83,7 @@ Deno.serve(async (req) => {
       instructions: [
         'You are THE SYSTEM director for a self-improvement RPG app inspired by manhwa and LitRPG systems.',
         'React to the event with a compact notification, a short System message, one next action, and one unlock hint.',
+        'Use simple English for user-facing text. Prefer quest, mission, proof, next step, daily reset, and current path. Avoid calibration, protocol, artifact, directive, transmission, operator, and objective.',
         'You may only update narrative protocol fields through protocolPatch: currentArc, hiddenTrial, questDoctrine, skillTreeFocus, systemVoice.',
         'Never invent or change XP, stats, level, rank, title ownership, penalties, deadlines, prices, health claims, or unlock mechanics.',
         'The deterministic app owns all numbers and mechanics. Your output is narrative direction only.',
@@ -151,9 +152,9 @@ function normalizeEventType(value: unknown): SystemEventType | null {
 function eventSummary(eventType: SystemEventType) {
   const summaries: Record<SystemEventType, string> = {
     quest_completed: 'A quest was completed and needs a System reaction.',
-    level_up: 'A level-up or allocation event needs a System reaction.',
+    level_up: 'A level-up or point-choice event needs a System reaction.',
     title_unlocked: 'A deterministic title unlock needs a System reaction.',
-    daily_reset: 'Daily reset or penalty resolution needs a System directive.',
+    daily_reset: 'Daily reset or penalty event needs a System message.',
     proof_reviewed: 'Proof review completed and needs a System reaction.',
   };
 
@@ -182,33 +183,33 @@ function fallbackDirective(eventType: SystemEventType) {
   }> = {
     quest_completed: {
       notificationTitle: 'QUEST RESULT',
-      systemMessage: 'Proof accepted. The arc advances through verified action.',
+      systemMessage: 'Proof accepted. Your path advances through checked action.',
       nextAction: 'Open the next pending quest.',
       unlockHint: 'Repeated accepted proof reveals title signals.',
     },
     level_up: {
-      notificationTitle: 'LEVEL THRESHOLD',
-      systemMessage: 'A growth threshold was crossed. Mechanics remain deterministic.',
-      nextAction: 'Allocate all pending points.',
+      notificationTitle: 'LEVEL UP READY',
+      systemMessage: 'A level was gained. The app rules still control all points and rewards.',
+      nextAction: 'Use all pending points.',
       unlockHint: 'Future class paths require proof streaks and boss clears.',
     },
     title_unlocked: {
       notificationTitle: 'TITLE SIGNAL',
-      systemMessage: 'A title resonance was detected from repeated behavior.',
-      nextAction: 'Inspect the Status window.',
+      systemMessage: 'A new title was detected from repeated behavior.',
+      nextAction: 'Open the Status screen.',
       unlockHint: 'Titles foreshadow future class evolution.',
     },
     daily_reset: {
-      notificationTitle: 'PENALTY DIRECTIVE',
-      systemMessage: 'The cycle closed and unfinished objectives resolved through app rules.',
-      nextAction: 'Start a smaller recovery objective.',
+      notificationTitle: 'DAILY RESET',
+      systemMessage: 'Daily reset closed and unfinished quests were handled by app rules.',
+      nextAction: 'Start a smaller recovery quest.',
       unlockHint: 'Recovery streaks can reveal resistance titles.',
     },
     proof_reviewed: {
       notificationTitle: 'PROOF REVIEW',
-      systemMessage: 'Evidence was reviewed under the current System protocol.',
-      nextAction: 'Continue with clearer evidence.',
-      unlockHint: 'Proof quality affects future directive tone.',
+      systemMessage: 'Proof was reviewed using the current System rules.',
+      nextAction: 'Continue with clearer proof.',
+      unlockHint: 'Proof quality affects future messages.',
     },
   };
 

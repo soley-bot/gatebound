@@ -84,15 +84,16 @@ Deno.serve(async (req) => {
     const defaults = getProviderDefaults();
     const payload = buildCompactSystemPayload('generate_quests', profile, {
       type: 'quest_cycle_requested',
-      summary: 'Generate the next compact daily quest cycle from the active System Protocol.',
+      summary: 'Generate the next compact daily quest set from the active System setup.',
     });
     const generated = await callAiJson({
       model: defaults.questModel,
       instructions: [
         'You are THE SYSTEM, a cold but safe self-improvement RPG engine.',
         'Use only the compact System payload. Do not ask for raw logs or full history.',
-        'Follow the user-specific System Protocol: class, arc, hidden trial, rank path, proof rules, and voice.',
-        'Generate 3 normal daily quests and 1 optional hard quest tied to the current arc.',
+        'Follow the user-specific System setup: class, current path, hidden trial, rank path, proof rules, and voice.',
+        'Generate 3 normal daily quests and 1 optional hard quest tied to the current path.',
+        'Use simple English for quest titles, descriptions, proof instructions, and logs. Avoid hard words like calibration, protocol, artifact, directive, transmission, operator, and objective.',
         'Use note, optional photo, and optional timer proof only.',
         'No shame, medical diagnosis, dangerous fitness advice, money penalties, device locks, or extreme punishments.',
         'Respect XP ranges: easy 40-70, normal 80-140, hard 150-240, boss 300-600.',

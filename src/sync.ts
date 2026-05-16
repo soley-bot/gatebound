@@ -10,7 +10,7 @@ import {
   useRemoteSkill,
   GeneratedQuestResponse,
 } from './backend';
-import { isSupabaseConfigured } from './supabase';
+import { isSupabaseConfigured, supabase } from './supabase';
 import { AllocationInput, GameState, SkillKey, SystemDirective, SystemEventType } from './system';
 import { normalizeSystemDirective } from './systemDirector';
 
@@ -98,7 +98,11 @@ export async function syncRegenerateQuests(): Promise<GeneratedQuestResponse | n
 
 export async function syncSystemChat(message: string, intent = 'coach', payload?: unknown): Promise<{ message: string; next_action?: string } | null> {
   if (!isSupabaseConfigured) return null;
+  if (!supabase) return null;
   try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) return null;
+
     const timeout = new Promise<{ data: null; error: string }>((resolve) => {
       setTimeout(() => resolve({ data: null, error: 'System chat timed out.' }), 12000);
     });

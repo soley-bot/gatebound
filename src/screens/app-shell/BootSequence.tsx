@@ -36,11 +36,11 @@ export function BootSequence({ onDone }: { onDone: () => void }) {
       {step >= 3 ? (
         <PanelIn style={styles.bootAcceptModal}>
           <Text style={styles.bootModalLabel}>AWAKENING CONTRACT</Text>
-          <Text style={styles.bootTitle}>GATEBOUND{'\n'}PROTOCOL ISSUED</Text>
+          <Text style={styles.bootTitle}>GATEBOUND{'\n'}SYSTEM READY</Text>
           <Text style={styles.bootQuest}>[ FIRST GATE: COURAGE OF THE WEAK ]</Text>
-          <Text style={styles.bootPrompt}>THE SYSTEM WILL BEGIN OBSERVATION</Text>
-          <Text style={styles.bootModalCopy}>Starter quests will be issued. Future calibration will be based on proof, chat, completion, and failure signals.</Text>
-          <SystemButton label="Accept binding" onPress={onDone} />
+          <Text style={styles.bootPrompt}>THE SYSTEM WILL START WATCHING</Text>
+          <Text style={styles.bootModalCopy}>Starter quests will begin now. Later quests will improve from your proof, chat, wins, and misses.</Text>
+          <SystemButton label="Start" onPress={onDone} />
         </PanelIn>
       ) : null}
     </View>

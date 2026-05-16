@@ -25,35 +25,61 @@ export default function SystemChat({ game }: { game: GameState }) {
 
   const localReply = (text: string, intent: string) => {
     const quest = context.activeQuests[0];
-    const persona = context.persona.name.toUpperCase();
     const protocol = context.protocol;
     const normalized = text.trim().toLowerCase();
     const isGreeting = /^(hi|hello|hey|yo|sup|start)$/.test(normalized);
+    const personaKey = context.persona.key;
+    const tone = {
+      MONARCH: {
+        opener: "I'm here. We'll keep this simple and decisive.",
+        quest: "Yes. Your current target is clear.",
+        review: "Good. Let's look at the block without making it bigger than it is.",
+        general: "I can work with that.",
+      },
+      TACTICIAN: {
+        opener: "I'm here. Tell me what's happening, or I can pick the next move from your quests.",
+        quest: "Yes. The current target is workable if we reduce it to one proof step.",
+        review: "Good. The block is probably not effort, it is an unclear next move.",
+        general: "I hear you. Let's turn that into something you can actually prove today.",
+      },
+      MENTOR: {
+        opener: "I'm here. We can talk normally, then choose one small next step.",
+        quest: "Yes. Let's make the quest smaller and easier to start.",
+        review: "Good. No spiral. We only need to find the next honest step.",
+        general: "That makes sense. Let's ground it in one doable action.",
+      },
+      RIVAL: {
+        opener: "I'm here. Say what is going on, and I'll help you make the next move count.",
+        quest: "Yes. This quest is beatable if you stop trying to solve the whole thing at once.",
+        review: "Good. Name the block, cut it down, and take the point back.",
+        general: "Alright. Don't overthink it. Convert this into one clean move.",
+      },
+    }[personaKey];
 
     if (intent === 'quest' && quest) {
       return {
-        message: `${persona} mode. Target: ${quest.title}. Start with the smallest proof step, then submit evidence before reset.`,
-        next_action: `Start ${quest.title} for 15 minutes.`,
+        message: `${tone.quest} Start with the part you can finish clearly, not the whole quest. Use a note, timer, or photo so the app has something real to check.`,
+        next_action: `Work on ${quest.title} for 15 minutes, then submit proof.`,
       };
     }
 
     if (intent === 'review') {
       return {
-        message: `${persona} mode. The likely block is vague execution. Make the next move small enough to prove with one note, photo, or timer block.`,
-        next_action: 'Choose one proof-backed action under 20 minutes.',
+        message: `${tone.review} Pick one action small enough that you cannot argue with it. The goal is not a perfect comeback, it is one small restart with proof.`,
+        next_action: 'Choose one action under 20 minutes and add proof.',
       };
     }
 
     if (isGreeting) {
       return {
-        message: `${persona} mode. I hear you. I can answer normally, then anchor it to your current arc and next proof-backed move.`,
-        next_action: quest ? `Open ${quest.title} and submit one proof artifact.` : 'Pull a quest cycle.',
+        message: tone.opener,
+        next_action: quest ? `Open ${quest.title} and submit proof.` : 'Create new quests.',
       };
     }
 
     return {
-      message: `${persona} mode. I read this against your current arc: ${protocol.currentArc}. Turn it into one small action that can leave proof today.`,
-      next_action: quest ? `Open ${quest.title} and complete the first visible step.` : 'Pull a quest cycle.',
+      message: `${tone.general} In your current path, ${protocol.currentArc}, the useful version is the one that leaves proof instead of staying in your head.`,
+      next_action: quest ? `Open ${quest.title} and complete the first clear step.` : 'Create new quests.',
     };
   };
 
@@ -68,7 +94,10 @@ export default function SystemChat({ game }: { game: GameState }) {
     try {
       const payload = buildCompactAiPayload(game, 'chat', {
         type: 'user_message',
-        summary: text,
+        summary: [
+          text,
+          ...messages.slice(-4).map((message) => `${message.role}: ${message.text}`),
+        ].join('\n'),
       });
       const res = await syncSystemChat(text, intent, payload);
       const reply = res ?? localReply(text, intent);
@@ -89,17 +118,22 @@ export default function SystemChat({ game }: { game: GameState }) {
   };
 
   const disabled = pending || input.trim().length === 0;
+  const activeQuestCount = context.activeQuests.length;
+  const arcName = context.protocol.currentArc || 'Starting path';
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <PanelCorners />
-        <Text style={styles.bracketLabel}>[ SYSTEM / DIALOG ]</Text>
-        <Text style={styles.subtitle}>Direct channel to The System.</Text>
-      </View>
-
       <View style={styles.listPanel}>
         <PanelCorners />
+        <View style={styles.consoleHeader}>
+          <View style={styles.consoleTitleBlock}>
+            <Text style={styles.bracketLabel}>[ SYSTEM / DIALOG ]</Text>
+            <Text style={styles.subtitle} numberOfLines={1}>{context.persona.name} channel / {arcName}</Text>
+          </View>
+          <View style={styles.signalPill}>
+            <Text style={styles.signalPillText}>{pending ? 'READING' : `${activeQuestCount} QUESTS`}</Text>
+          </View>
+        </View>
         <ScrollView
           ref={scrollRef}
           style={styles.scroll}
@@ -110,8 +144,8 @@ export default function SystemChat({ game }: { game: GameState }) {
           {messages.length === 0 ? (
             <View style={styles.emptyState}>
               <Text style={styles.bubbleLabel}>SYSTEM READY</Text>
-              <Text style={styles.emptyTitle}>{context.persona.name} channel online.</Text>
-              <Text style={styles.bubbleText}>Ask normally. The System will translate it into the next proof-backed move.</Text>
+              <Text style={styles.emptyTitle}>Ask. The System converts it into action.</Text>
+              <Text style={styles.bubbleText}>Type normally. The reply will connect to your quests, goals, and proof.</Text>
             </View>
           ) : null}
           {messages.map((m) => <MessageBubble key={m.id} message={m} />)}
@@ -135,33 +169,35 @@ export default function SystemChat({ game }: { game: GameState }) {
             </Pressable>
           ))}
         </View>
-        <TextInput
-          value={input}
-          onChangeText={setInput}
-          editable={!pending}
-          multiline
-          placeholder="ENTER TRANSMISSION..."
-          placeholderTextColor="rgba(186, 230, 253, 0.42)"
-          style={styles.input}
-        />
-        <Pressable
-          onPress={() => onSubmit()}
-          disabled={disabled}
-          style={({ pressed }) => [
-            styles.transmit,
-            disabled && styles.transmitDisabled,
-            pressed && !disabled && styles.transmitPressed,
-          ]}
-        >
-          <Text
-            style={[styles.transmitText, disabled && styles.transmitTextDisabled]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.68}
+        <View style={styles.composerRow}>
+          <TextInput
+            value={input}
+            onChangeText={setInput}
+            editable={!pending}
+            multiline
+            placeholder="Type your message..."
+            placeholderTextColor="rgba(186, 230, 253, 0.42)"
+            style={styles.input}
+          />
+          <Pressable
+            onPress={() => onSubmit()}
+            disabled={disabled}
+            style={({ pressed }) => [
+              styles.transmit,
+              disabled && styles.transmitDisabled,
+              pressed && !disabled && styles.transmitPressed,
+            ]}
           >
-            TRANSMIT
-          </Text>
-        </Pressable>
+            <Text
+              style={[styles.transmitText, disabled && styles.transmitTextDisabled]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.68}
+            >
+              TX
+            </Text>
+          </Pressable>
+        </View>
       </View>
     </View>
   );
@@ -176,30 +212,21 @@ const LABEL = '#BAE6FD';
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    gap: 10,
-    padding: 12,
-  },
-  header: {
-    position: 'relative',
-    borderWidth: 1,
-    borderColor: PANEL_BORDER,
-    backgroundColor: PANEL_BG,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    gap: 4,
+    gap: 8,
+    padding: 10,
   },
   bracketLabel: {
     color: LABEL,
     fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 12,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.2,
   },
   subtitle: {
     color: 'rgba(219, 243, 255, 0.62)',
     fontFamily: 'JetBrainsMono_400Regular',
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 10,
+    lineHeight: 14,
   },
   listPanel: {
     position: 'relative',
@@ -208,26 +235,55 @@ const styles = StyleSheet.create({
     borderColor: PANEL_BORDER,
     backgroundColor: PANEL_BG,
   },
+  consoleHeader: {
+    minHeight: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(107, 219, 255, 0.16)',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  consoleTitleBlock: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  signalPill: {
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.28)',
+    backgroundColor: 'rgba(56, 189, 248, 0.08)',
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  signalPillText: {
+    color: PRIMARY,
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 9,
+    fontWeight: '800',
+  },
   scroll: {
     flex: 1,
   },
   scrollContent: {
     flexGrow: 1,
     justifyContent: 'flex-end',
-    padding: 12,
-    gap: 8,
+    padding: 10,
+    gap: 7,
   },
   emptyState: {
     borderWidth: 1,
     borderColor: 'rgba(196, 181, 253, 0.36)',
     backgroundColor: 'rgba(2, 12, 26, 0.72)',
-    padding: 12,
-    gap: 6,
+    padding: 10,
+    gap: 5,
   },
   emptyTitle: {
     color: TEXT,
     fontFamily: 'ChakraPetch_700Bold',
-    fontSize: 17,
+    fontSize: 15,
     fontWeight: '900',
   },
   bubbleLabel: {
@@ -239,20 +295,26 @@ const styles = StyleSheet.create({
   bubbleText: {
     color: TEXT,
     fontFamily: 'JetBrainsMono_400Regular',
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 12,
+    lineHeight: 17,
   },
   inputPanel: {
     position: 'relative',
     borderWidth: 1,
     borderColor: PANEL_BORDER,
     backgroundColor: PANEL_BG,
-    padding: 10,
-    gap: 8,
+    padding: 8,
+    gap: 7,
+  },
+  composerRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 7,
   },
   input: {
-    minHeight: 48,
-    maxHeight: 96,
+    flex: 1,
+    minHeight: 43,
+    maxHeight: 74,
     borderWidth: 1,
     borderColor: 'rgba(107, 219, 255, 0.22)',
     backgroundColor: 'rgba(2, 12, 26, 0.72)',
@@ -266,33 +328,33 @@ const styles = StyleSheet.create({
   },
   quickRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 6,
   },
   quickButton: {
-    minHeight: 34,
+    flex: 1,
+    minHeight: 30,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: 'rgba(125, 211, 252, 0.32)',
     backgroundColor: 'rgba(56, 189, 248, 0.1)',
-    paddingHorizontal: 9,
-    paddingVertical: 7,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
   },
   quickText: {
     color: LABEL,
     fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 9,
-    letterSpacing: 0.8,
+    fontSize: 8,
+    letterSpacing: 0.4,
     textAlign: 'center',
   },
   transmit: {
-    minHeight: 44,
+    width: 50,
     borderWidth: 1,
     borderColor: PRIMARY,
     backgroundColor: 'rgba(56, 189, 248, 0.16)',
-    paddingVertical: 9,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   transmitPressed: {
     backgroundColor: 'rgba(56, 189, 248, 0.32)',
@@ -304,7 +366,7 @@ const styles = StyleSheet.create({
   transmitText: {
     color: PRIMARY,
     fontFamily: 'ChakraPetch_700Bold',
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '800',
     letterSpacing: 1.4,
     textAlign: 'center',

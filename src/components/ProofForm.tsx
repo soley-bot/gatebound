@@ -62,13 +62,13 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
       try {
         const upload = await uploadProofPhoto(photoUri, questId);
         if (upload.error || !upload.path) {
-          setError(`UPLOAD FAILED — ${upload.error ?? 'unknown error'}`);
+          setError(`UPLOAD FAILED - ${upload.error ?? 'unknown error'}`);
           setPhase('idle');
           return;
         }
         photoPath = upload.path;
       } catch {
-        setError('UPLOAD FAILED — TRANSMISSION ABORTED');
+        setError('UPLOAD FAILED - PLEASE TRY AGAIN');
         setPhase('idle');
         return;
       }
@@ -122,12 +122,12 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
 
   return (
     <View style={styles.panel}>
-      <Text style={styles.bracketLabel}>[ PROOF / SUBMISSION ]</Text>
+      <Text style={styles.bracketLabel}>[ SUBMIT / PROOF ]</Text>
       <Text style={styles.panelTitle}>{questTitle}</Text>
       <Text style={styles.requirements} numberOfLines={3}>{verificationRequirements}</Text>
 
       <View style={styles.field}>
-        <Text style={styles.fieldLabel}>[ PROOF NOTE ]</Text>
+        <Text style={styles.fieldLabel}>[ NOTE ]</Text>
         <TextInput
           value={note}
           onChangeText={setNote}
@@ -142,7 +142,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
       </View>
 
       <View style={styles.field}>
-        <Text style={styles.fieldLabel}>[ TIMER SECONDS ]</Text>
+        <Text style={styles.fieldLabel}>[ TIMER / SECONDS ]</Text>
         <TextInput
           value={timerSeconds}
           onChangeText={(v) => setTimerSeconds(v.replace(/[^0-9]/g, ''))}
@@ -155,7 +155,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
       </View>
 
       <View style={styles.field}>
-        <Text style={styles.fieldLabel}>[ PHOTO EVIDENCE ]</Text>
+        <Text style={styles.fieldLabel}>[ PHOTO ]</Text>
         {picker ? (
           <Pressable
             onPress={handlePickPhoto}
@@ -163,12 +163,12 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
             style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
           >
             <Text style={styles.ghostButtonText}>
-              {photoUri ? '[ PHOTO ATTACHED — TAP TO REPLACE ]' : '[ ATTACH PHOTO ]'}
+              {photoUri ? '[ PHOTO ADDED - TAP TO REPLACE ]' : '[ ADD PHOTO ]'}
             </Text>
           </Pressable>
         ) : (
           <View style={styles.lockedAttachment}>
-            <Text style={styles.lockedText}>PHOTO ATTACHMENT — LOCKED</Text>
+            <Text style={styles.lockedText}>PHOTO UPLOAD LOCKED</Text>
             <Text style={styles.lockedSub}>Install expo-image-picker</Text>
           </View>
         )}
@@ -178,16 +178,16 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
       {phase === 'uploading' ? <Text style={styles.statusText}>UPLOADING...</Text> : null}
-      {phase === 'submitting' ? <Text style={styles.statusText}>TRANSMITTING TO SYSTEM...</Text> : null}
+      {phase === 'submitting' ? <Text style={styles.statusText}>CHECKING PROOF...</Text> : null}
 
       {phase === 'fallback' ? (
         <View style={styles.fallbackBlock}>
-          <Text style={styles.errorText}>REMOTE SYSTEM FAILED — accept locally?</Text>
+          <Text style={styles.errorText}>AI CHECK FAILED - mark complete locally?</Text>
           <Pressable
             onPress={handleLocalAccept}
             style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
           >
-            <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>[ MARK COMPLETE LOCALLY ]</Text>
+            <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>[ COMPLETE LOCALLY ]</Text>
           </Pressable>
         </View>
       ) : null}

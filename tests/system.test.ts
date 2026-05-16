@@ -504,7 +504,7 @@ test('initializeProfileWithQuests accepts AI generated quest payloads', () => {
   assert.equal(state.quests[0].statKey, 'INT');
   assert.equal(state.quests[0].xpReward, 120);
   assert.equal(state.quests[0].dueAt, new Date('2026-05-16T21:00:00.000Z').getTime());
-  assert.equal(state.logs[0].text.includes('AI QUEST CYCLE GENERATED'), true);
+  assert.equal(state.logs[0].text.includes('AI quests created'), true);
 });
 
 test('shouldRunDailyReset waits for the quest due time before firing', () => {

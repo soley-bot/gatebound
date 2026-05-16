@@ -57,7 +57,7 @@ export function ArtifactDetailModal({
               <SystemIcon name={getTitleIconName(title)} size={30} color={title.unlocked ? '#02101F' : '#6BDBFF'} />
             </PulseIconFrame>
             <View style={{ flex: 1 }}>
-              <Text style={styles.questGateStamp}>{title.unlocked ? 'TITLE ACQUIRED' : 'TITLE TRACE'}</Text>
+              <Text style={styles.questGateStamp}>{title.unlocked ? 'TITLE UNLOCKED' : 'TITLE LOCKED'}</Text>
               <Text style={styles.directiveModalTitle}>{title.name}</Text>
               <Text style={styles.artifactOrigin}>{title.origin ? `${title.origin.toUpperCase()} REWARD` : 'CORE TITLE'}</Text>
             </View>
@@ -68,12 +68,12 @@ export function ArtifactDetailModal({
               <View style={[styles.titleProgressFill, { width: `${progressPct}%` }]} />
             </View>
             <DirectiveModalRow
-              label="EVOLUTION"
-              detail={title.unlocked ? 'Signal complete.' : `${progress.current}/${progress.target} ${progress.label}`}
+              label="PROGRESS"
+              detail={title.unlocked ? 'Unlocked.' : `${progress.current}/${progress.target} ${progress.label}`}
             />
-            <DirectiveModalRow label="FIELD NOTE" detail={title.desc} />
+            <DirectiveModalRow label="NOTE" detail={title.desc} />
           </Panel>
-          <SystemButton label="Close artifact" onPress={onClose} />
+          <SystemButton label="Close" onPress={onClose} />
         </PanelIn>
       </Overlay>
     );
@@ -91,7 +91,7 @@ export function ArtifactDetailModal({
             <SystemIcon name={getSkillIconName(skill)} size={30} color="#C8F2FF" />
           </PulseIconFrame>
           <View style={{ flex: 1 }}>
-            <Text style={styles.questGateStamp}>{canActivate ? 'TECHNIQUE READY' : skill.unlocked ? 'TECHNIQUE LIMITED' : 'LOCKED TECHNIQUE'}</Text>
+            <Text style={styles.questGateStamp}>{canActivate ? 'SKILL READY' : skill.unlocked ? 'SKILL LIMITED' : 'LOCKED SKILL'}</Text>
             <Text style={styles.directiveModalTitle}>{skill.name} / LV.{skill.level}</Text>
             <Text style={styles.artifactOrigin}>{skill.origin ? `${skill.origin.toUpperCase()} SKILL` : 'CORE SKILL'}</Text>
           </View>
@@ -99,12 +99,12 @@ export function ArtifactDetailModal({
         <Panel>
           <Text style={styles.directiveModalMessage}>{skill.desc} {getSkillEffectSummary(game, skill.key)}</Text>
           <StripeDivider />
-          <DirectiveModalRow label="STATUS" detail={runtime.blockedReason ?? 'Ready for activation.'} />
+          <DirectiveModalRow label="STATUS" detail={runtime.blockedReason ?? 'Ready to use.'} />
           <DirectiveModalRow label="COST" detail={`${runtime.effectiveCost} MP / cooldown ${runtime.effectiveCooldown}h`} />
           <DirectiveModalRow label="UNLOCK" detail={skill.unlocked ? 'Unlocked.' : skill.unlockRequirement} />
         </Panel>
         <SystemButton
-          label={canActivate ? 'Activate technique' : 'Technique unavailable'}
+          label={canActivate ? 'Use skill' : 'Skill unavailable'}
           onPress={onActivate ?? onClose}
           disabled={!canActivate}
         />
@@ -128,7 +128,7 @@ export function SkillTargetModal({
     <Overlay onClose={onClose}>
       <View style={styles.modalCard}>
         <Panel>
-          <BracketLabel>SELECT / TARGET</BracketLabel>
+          <BracketLabel>SELECT / QUEST</BracketLabel>
           <Text style={styles.bodyText}>Apply {skillKey} to which active quest?</Text>
           {pendingQuests.map((quest) => (
             <Pressable

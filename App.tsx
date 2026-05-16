@@ -118,12 +118,12 @@ type PenaltyDetails = {
 const tabs: TabKey[] = ['Status', 'Quests', 'Skills', 'Chat', 'Log', 'Settings'];
 
 const routeTitles: Record<TabKey, string> = {
-  Status: 'STATUS / WINDOW',
-  Quests: 'QUEST / LOG',
-  Skills: 'ABILITIES / INDEX',
-  Chat: 'SYSTEM / DIALOG',
-  Log: 'MESSAGE / ARCHIVE',
-  Settings: 'USER / CONFIG',
+  Status: 'STATUS',
+  Quests: 'QUESTS',
+  Skills: 'SKILLS',
+  Chat: 'CHAT',
+  Log: 'LOG',
+  Settings: 'SETTINGS',
 };
 
 export default function App() {
@@ -226,7 +226,7 @@ export default function App() {
         }
 
         setGame(initializeProfileWithQuests(profile, questResult.data.quests, generatedProtocol));
-        setSystemNotice(`AI SYSTEM ONLINE / ${protocolResult.data?.ai_model ?? 'protocol'} / QUESTS ${questResult.data.ai_model ?? 'model'}`);
+        setSystemNotice(`AI System ready / quests created by ${questResult.data.ai_model ?? 'model'}.`);
         return;
       }
 
@@ -255,7 +255,7 @@ export default function App() {
       ...state,
       profile,
       systemProtocol: normalizeSystemProtocol(state.systemProtocol, profile, state.stats),
-      logs: [createLog('USER', 'PROFILE UPDATED LOCALLY. Cloud backup is manual.'), ...state.logs],
+      logs: [createLog('USER', 'Profile saved on this device. Cloud backup is manual.'), ...state.logs],
     } : state);
     return { error: null };
   }
@@ -325,12 +325,12 @@ export default function App() {
               lastQuestGenAt: Date.now(),
             };
           });
-          setSystemNotice(`AI QUEST CYCLE REFRESHED / ${result.ai_provider ?? 'provider'}:${result.ai_model ?? 'model'}`);
+          setSystemNotice(`New AI quests ready / ${result.ai_model ?? 'model'}.`);
           return;
         }
       }
       setGame((state) => regenerateQuests(state));
-      setSystemNotice('LOCAL QUEST CYCLE REFRESHED.');
+      setSystemNotice('New local quests ready.');
     } catch (error) {
       setGame((state) => regenerateQuests(state));
       setSystemNotice(error instanceof Error ? `REMOTE REFRESH FAILED / ${error.message}` : 'REMOTE REFRESH FAILED / local fallback.');
@@ -340,11 +340,12 @@ export default function App() {
   }
 
   return (
-    <LinearGradient colors={['#020617', '#0F1E4D', '#07111F']} style={styles.appShell}>
-      <SystemBackground />
+    <LinearGradient colors={['#01030A', '#061A34', '#020714']} style={styles.appShell}>
+      <SystemBackground intensity="ambient" />
       <StatusBar style="light" />
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.phone}>
+          <SystemBackground intensity="full" />
           {!isHydrated || !fontsLoaded || !authChecked ? (
             <LoadingScreen />
           ) : !game.scanComplete || !game.profile ? (
@@ -440,22 +441,22 @@ function QuickScanScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.scanContent} showsVerticalScrollIndicator={false}>
-      <SystemHeader eyebrow="GATE SIGNAL FOUND" title="Awakening Contract" subtitle="Gatebound starts with a basic protocol, then The System personalizes your arc from proof, chat, completions, and failures." />
+      <SystemHeader eyebrow="GATE SIGNAL FOUND" title="Awakening Contract" subtitle="Gatebound starts simple. The System learns from your proof, chat, completed quests, and failed quests." />
 
       <Panel>
         <Text style={styles.panelTitle}>CANDIDATE / UNREGISTERED</Text>
         <Text style={styles.bodyText}>
-          No profile input is required. The first gate issues basic tasks, then recalibrates as behavioral evidence accumulates.
+          You can start without filling in a profile. The first quests are simple, then the app learns from what you do.
         </Text>
 
         <View style={styles.directiveBlock}>
           <Text style={styles.directiveLine}>&gt; THE SYSTEM IS OBSERVING</Text>
           <Text style={styles.directiveLine}>&gt; FIRST GATE / BASIC QUESTS</Text>
-          <Text style={styles.directiveLine}>&gt; RECALIBRATES / ARC, CLASS, PRESSURE, VOICE</Text>
+          <Text style={styles.directiveLine}>&gt; LEARNS / GOALS, QUESTS, PRESSURE, VOICE</Text>
         </View>
 
         <Field
-          label="Optional awakening material"
+          label="Optional notes"
           value={scanMaterial}
           onChangeText={setScanMaterial}
           placeholder="Paste notes, goals, or leave blank"
@@ -464,7 +465,7 @@ function QuickScanScreen({
 
         {notice ? <Text style={styles.authMessage}>{notice}</Text> : null}
         <SystemButton
-          label={isGenerating ? 'Generating starter protocol...' : 'Begin awakening'}
+          label={isGenerating ? 'Creating starter quests...' : 'Begin awakening'}
           onPress={beginStarterScan}
           disabled={isGenerating}
         />
@@ -472,16 +473,16 @@ function QuickScanScreen({
           style={styles.authSwitchButton}
           onPress={() => setShowManualSetup((current) => !current)}
         >
-          <Text style={styles.authSwitchText}>{showManualSetup ? 'Hide manual calibration' : 'Manual calibration'}</Text>
+          <Text style={styles.authSwitchText}>{showManualSetup ? 'Hide manual setup' : 'Set up manually'}</Text>
         </Pressable>
       </Panel>
 
       {showManualSetup ? (
         <>
           <Panel>
-            <Text style={styles.panelTitle}>OPERATOR OVERRIDE</Text>
+            <Text style={styles.panelTitle}>MANUAL SETUP</Text>
             <Text style={styles.bodyText}>
-              Optional. Use this only when the starter protocol is too broad.
+              Optional. Use this if you want to tell the app more before starting.
             </Text>
 
             <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Dara" />
@@ -502,8 +503,8 @@ function QuickScanScreen({
           </Panel>
 
           <Panel>
-            <Text style={styles.panelTitle}>CALIBRATION</Text>
-            <Text style={styles.bodyText}>Baseline controls starting stats on a 0-100 scale. Pressure controls quest intensity.</Text>
+            <Text style={styles.panelTitle}>STARTING LEVEL</Text>
+            <Text style={styles.bodyText}>Choose your starting stats and how strict the quests should feel.</Text>
             <OptionGrid
               options={[
                 { value: 'beginner', label: 'Beginner', detail: 'lower stats' },
@@ -535,7 +536,7 @@ function QuickScanScreen({
             />
 
             <SystemButton
-              label={isGenerating ? 'Generating AI quests...' : 'Use manual calibration'}
+              label={isGenerating ? 'Creating AI quests...' : 'Use manual setup'}
               onPress={submitProfile}
               disabled={!canSubmit || isGenerating}
             />
@@ -853,7 +854,7 @@ function StatusScreen({ game }: { game: GameState }) {
             <Text style={styles.rewardMiniValue}>{game.proofStreak}</Text>
           </View>
         </View>
-        <TraitRow title="Rank promotion" body="Rank uses milestones, not XP alone: level, completed cycles, and boss streaks all matter." />
+        <TraitRow title="Rank growth" body="Rank uses more than XP: level, finished days, and boss quest streaks all matter." />
       </Panel>
 
       <Panel>
@@ -867,14 +868,14 @@ function StatusScreen({ game }: { game: GameState }) {
       </Panel>
 
       <Panel>
-        <BracketLabel>SYSTEM / DIRECTIVE</BracketLabel>
+        <BracketLabel>DAILY / RULES</BracketLabel>
         <View style={styles.directiveBlock}>
-          <Text style={styles.directiveLine}>&gt; COMPLETION REQUIRED / {game.quests.filter((quest) => quest.status === 'complete').length} OF {game.quests.length} QUESTS</Text>
-          <Text style={styles.directiveLine}>&gt; NO PAUSE MODE / DAILY RESET AT 04:00</Text>
-          <Text style={styles.directiveLine}>&gt; FAILURE TRIGGERS XP LOSS AND STAT DECAY</Text>
+          <Text style={styles.directiveLine}>&gt; DONE TODAY / {game.quests.filter((quest) => quest.status === 'complete').length} OF {game.quests.length} QUESTS</Text>
+          <Text style={styles.directiveLine}>&gt; DAILY RESET / 04:00</Text>
+          <Text style={styles.directiveLine}>&gt; MISSED QUESTS / XP AND STAT LOSS</Text>
         </View>
-        <TraitRow title="Prototype Hunter" body="Rank uses milestones, not XP alone: level, completed cycles, and boss streaks all matter." />
-        <TraitRow title="Manual Evidence" body="Private beta proof supports note, optional photo, and optional timer evidence." />
+        <TraitRow title="Prototype Hunter" body="Rank uses more than XP: level, finished days, and boss quest streaks all matter." />
+        <TraitRow title="Manual Proof" body="Private beta proof supports a note, optional photo, and optional timer." />
       </Panel>
     </ScrollView>
   );
@@ -888,96 +889,70 @@ function StatusOverviewScreen({ game }: { game: GameState }) {
   const persona = profile ? getSystemPersona(profile.systemPersona) : getSystemPersona('TACTICIAN');
   const completedQuestCount = game.quests.filter((quest) => quest.status === 'complete').length;
   const activeQuest = game.quests.find((quest) => quest.status === 'pending');
-  const activeArc = context.protocol.currentArc || `${profile?.focus ?? 'Observation'} Arc`;
-  const hiddenTrial = context.protocol.hiddenTrial || 'Complete one visible proof artifact before the next reset.';
-  const nextObjective = activeQuest?.title ?? (game.quests.length ? 'Await next quest cycle' : 'Calibrate starter protocol');
+  const activeArc = context.protocol.currentArc || `${profile?.focus ?? 'Observation'} Path`;
+  const hiddenTrial = context.protocol.hiddenTrial || 'Complete one visible proof before the next daily reset.';
+  const nextObjective = activeQuest?.title ?? (game.quests.length ? 'Wait for the next quest reset' : 'Start your first quests');
+  const resetLabel = `${String(game.dailyResetHour).padStart(2, '0')}:00`;
 
   return (
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
-      <Panel>
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.screenContent, styles.statusCompactContent]}>
+      <Panel compact>
         <View style={styles.identityHeader}>
           <BracketLabel>STATUS / WINDOW</BracketLabel>
           <Text style={styles.idText}>ID / 0028-{String(game.questCycle).padStart(3, '0')}</Text>
         </View>
-        <View style={styles.identityBody}>
+        <View style={styles.statusHunterRow}>
           <RankDiamond rank={game.rank} />
-          <View style={styles.identityNameBlock}>
+          <View style={styles.statusHunterMain}>
             <Text style={styles.identityLabel}>RANK / TITLE</Text>
-            <Text style={styles.identityName}>Rank {game.rank} / Level {game.level}</Text>
+            <Text style={[styles.identityName, styles.statusRankName]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.74}>
+              {game.rank}-Rank / Lv. {game.level}
+            </Text>
             <Text style={styles.identityTitle}>{context.title}</Text>
-            <Text style={styles.identityLabel}>OPERATOR / {profile?.name}</Text>
+            <Text style={styles.statusOperatorInline} numberOfLines={1}>USER / {profile?.name ?? 'Unknown User'}</Text>
           </View>
-          <View style={styles.levelBlock}>
+          <View style={styles.statusPersonaStack}>
             <Text style={styles.identityLabel}>SYS</Text>
             <Text style={styles.personaBadge}>{persona.name}</Text>
           </View>
         </View>
+        <View style={styles.statusResourceStack}>
+          <ResourceBar label="HP" value={game.hp} max={100} color="#FF5C72" />
+          <ResourceBar label="MP" value={game.mp} max={100} color="#6BDBFF" />
+          <ResourceBar label="EXP" value={Math.round(xpProgress * 100)} max={100} color="#FFD24D" suffix={`NEXT LV / ${200 - (game.xp % 200)}`} />
+        </View>
       </Panel>
 
-      <Panel>
+      <Panel compact>
         <View style={styles.identityHeader}>
-          <BracketLabel>ACTIVE / ARC</BracketLabel>
-          <Text style={styles.idText}>FIELD READ</Text>
+          <BracketLabel>CURRENT / MISSION</BracketLabel>
+          <Text style={styles.idText}>RESET / {resetLabel}</Text>
         </View>
-        <Text style={styles.heroTitle} numberOfLines={2} adjustsFontSizeToFit>{activeArc}</Text>
-        <Text style={styles.bodyText} numberOfLines={3}>{hiddenTrial}</Text>
+        <Text style={styles.statusArcLabel} numberOfLines={1}>{activeArc}</Text>
+        <Text style={styles.statusDirectiveTitle} numberOfLines={2} adjustsFontSizeToFit>{nextObjective}</Text>
+        <Text style={styles.bodyText} numberOfLines={2}>{hiddenTrial}</Text>
+        <View style={styles.statusQuickGrid}>
+          <StatusMiniTile label="DONE" value={`${completedQuestCount}/${game.quests.length}`} />
+          <StatusMiniTile label="STAT" value={String(game.unallocatedStatPoints)} />
+          <StatusMiniTile label="SKILL" value={String(game.unallocatedSkillPoints)} />
+          <StatusMiniTile label="STREAK" value={String(game.dailyStreak)} />
+        </View>
         {profile?.goals?.length ? (
-          <View style={styles.goalList}>
-            {profile.goals.map((goal, index) => (
-              <Text key={`${goal}-${index}`} style={styles.directiveLine}>&gt; GOAL {index + 1} / {goal}</Text>
-            ))}
-          </View>
+          <Text style={styles.statusGoalLine} numberOfLines={1}>
+            GOAL / {profile.goals[0]}
+          </Text>
         ) : null}
       </Panel>
 
-
-      <Panel>
-        <ResourceBar label="HP" value={game.hp} max={100} color="#FF5C72" />
-        <ResourceBar label="MP" value={game.mp} max={100} color="#6BDBFF" />
-        <ResourceBar label="EXP" value={Math.round(xpProgress * 100)} max={100} color="#FFD24D" suffix={`NEXT LV / ${200 - (game.xp % 200)}`} />
-      </Panel>
-
-      <Panel>
-        <View style={styles.identityHeader}>
-          <BracketLabel>PROGRESSION</BracketLabel>
-          <Text style={styles.idText}>RESET / 04:00</Text>
-        </View>
-        <View style={styles.statusMetricGrid}>
-          <View style={styles.statusMetricTile}>
-            <Text style={styles.rewardMiniLabel}>STAT POINTS</Text>
-            <Text style={styles.rewardMiniValue}>{game.unallocatedStatPoints}</Text>
-          </View>
-          <View style={styles.statusMetricTile}>
-            <Text style={styles.rewardMiniLabel}>SKILL POINTS</Text>
-            <Text style={styles.rewardMiniValue}>{game.unallocatedSkillPoints}</Text>
-          </View>
-          <View style={styles.statusMetricTile}>
-            <Text style={styles.rewardMiniLabel}>DAILY STREAK</Text>
-            <Text style={styles.rewardMiniValue}>{game.dailyStreak}</Text>
-          </View>
-          <View style={styles.statusMetricTile}>
-            <Text style={styles.rewardMiniLabel}>PROOF STREAK</Text>
-            <Text style={styles.rewardMiniValue}>{game.proofStreak}</Text>
-          </View>
-        </View>
-      </Panel>
-
-      <Panel>
+      <Panel compact>
         <View style={styles.identityHeader}>
           <BracketLabel>ATTRIBUTES</BracketLabel>
           <Text style={styles.idText}>POINTS / {statPointTotal}</Text>
         </View>
-        {game.stats.map((stat, index) => (
-          <StatRow key={stat.key} label={`${stat.key} / ${stat.label}`} value={stat.value} last={index === game.stats.length - 1} />
-        ))}
-      </Panel>
-
-      <Panel>
-        <BracketLabel>ACTIVE / ORDERS</BracketLabel>
-        <View style={styles.directiveBlock}>
-          <Text style={styles.directiveLine} numberOfLines={2}>&gt; NEXT GATE / {nextObjective}</Text>
-          <Text style={styles.directiveLine}>&gt; CYCLE CLEAR / {completedQuestCount} OF {game.quests.length} QUESTS</Text>
-          <Text style={styles.directiveLine}>&gt; SYSTEM VOICE / {persona.name}</Text>
+        <View style={styles.compactStatGrid}>
+          {game.stats.map((stat) => (
+            <CompactStatTile key={stat.key} stat={stat} />
+          ))}
         </View>
       </Panel>
     </ScrollView>
@@ -1010,11 +985,11 @@ function QuestsScreen({
         <View style={styles.questHeader}>
           <View>
           <BracketLabel>DAILY / QUEST / LOG</BracketLabel>
-            <Text style={styles.questCycleTitle}>{countdown.expired ? 'CYCLE EXPIRED' : 'CYCLE RESET IN'}</Text>
+            <Text style={styles.questCycleTitle}>{countdown.expired ? 'DAILY RESET PASSED' : 'DAILY RESET IN'}</Text>
           </View>
           <View style={styles.timerBlock}>
             <Text style={styles.timerText}>{countdown.formatted}</Text>
-            <Text style={styles.timerWarn}>{countdown.expired ? 'PENALTY PENDING' : 'FAILURE WINDOW'}</Text>
+            <Text style={styles.timerWarn}>{countdown.expired ? 'PENALTY PENDING' : 'TIME LEFT'}</Text>
           </View>
         </View>
         <StripeDivider />
@@ -1029,9 +1004,9 @@ function QuestsScreen({
 
       <Panel>
         <View style={styles.objectivesPanelInner}>
-          <BracketLabel>ACTIVE / OBJECTIVES</BracketLabel>
+          <BracketLabel>ACTIVE / QUESTS</BracketLabel>
           {game.quests.length === 0 ? (
-            <Text style={styles.bodyText}>No quests issued. Regenerate the cycle to receive new objectives.</Text>
+            <Text style={styles.bodyText}>No quests yet. Create a new daily set to continue.</Text>
           ) : (
             <View style={styles.questList}>
               {game.quests.map((quest) => (
@@ -1048,16 +1023,16 @@ function QuestsScreen({
 
       {allComplete || game.quests.length === 0 || countdown.expired ? (
         <Panel>
-          <BracketLabel>CYCLE / CONTROL</BracketLabel>
+          <BracketLabel>DAILY / CONTROL</BracketLabel>
           <Text style={styles.bodyText}>
             {allComplete
-              ? 'All objectives cleared. Pull a new cycle to keep pressure compounding.'
+              ? 'All quests are done. Create a new daily set to keep going.'
               : countdown.expired
-              ? 'Cycle window closed. Pull a fresh cycle and continue.'
-              : 'No active objectives detected.'}
+              ? 'Daily time is over. Create a fresh set and continue.'
+              : 'No active quests found.'}
           </Text>
           <SystemButton
-            label={isGenerating ? 'Generating AI quests...' : 'Pull new quest cycle'}
+            label={isGenerating ? 'Creating AI quests...' : 'Create new quests'}
             onPress={onRegenerateQuests}
             disabled={isGenerating}
           />
@@ -1138,7 +1113,7 @@ function LogScreen({
           <BracketLabel danger>RESET / TOOLS</BracketLabel>
           <Text style={styles.simDescription}>
             FOR LOCAL BETA TESTING ONLY.{'\n'}
-            RUN DAILY RESET TO APPLY UNFINISHED-QUEST CONSEQUENCES.
+            RUN DAILY RESET TO APPLY PENALTIES FOR UNFINISHED QUESTS.
           </Text>
           <View style={styles.simSingleButtonRow}>
             <DangerButton label="Run daily reset" onPress={onTriggerPenalty} />
@@ -1188,7 +1163,7 @@ function QuestDetailModal({
       <View style={[styles.modalCard, showProof ? styles.proofModalCard : styles.questModalCard]}>
         <View style={styles.modalShell}>
           <View style={styles.modalTopRow}>
-            <BracketLabel>{showProof ? 'PROOF / GATE' : 'QUEST / GATE'}</BracketLabel>
+            <BracketLabel>{showProof ? 'SUBMIT / PROOF' : 'QUEST / DETAILS'}</BracketLabel>
             <Pressable onPress={onClose} style={styles.closeButton}>
               <Text style={styles.closeButtonText}>X</Text>
             </Pressable>
@@ -1218,13 +1193,13 @@ function QuestDetailModal({
           ) : (
             <View style={styles.modalStaticContent}>
               <StripeDivider />
-              <Text style={styles.questGateStamp}>OBJECTIVE DETECTED</Text>
+              <Text style={styles.questGateStamp}>QUEST FOUND</Text>
               <Text style={styles.modalTitle}>{quest.title}</Text>
               <Text style={styles.modalDesc}>{quest.description}</Text>
 
               {quest.breakdown && quest.breakdown.length > 0 ? (
                 <View style={styles.verifyBlock}>
-                  <Text style={styles.verifyHeading}>BREAKDOWN</Text>
+                <Text style={styles.verifyHeading}>STEPS</Text>
                   {quest.breakdown.map((step, index) => (
                     <Text key={index} style={styles.verifyLine}>{'> '} {step}</Text>
                   ))}
@@ -1234,14 +1209,14 @@ function QuestDetailModal({
               <View style={styles.rewardGrid}>
                 <RewardCell label="EXP" value={`+${quest.xpReward}`} color="#FFD24D" />
                 <RewardCell label="STAT" value={quest.statKey} color="#C8F2FF" />
-                <RewardCell label="STAKE" value={String(quest.stake)} color="#FF5C72" />
+                <RewardCell label="RISK" value={String(quest.stake)} color="#FF5C72" />
                 <RewardCell label="DIFFICULTY" value={quest.difficulty.toUpperCase()} color="#C4B5FD" />
               </View>
             </View>
           )}
           {!showProof ? (
             <View style={styles.modalFooter}>
-              <SystemButton label="Open proof gate" onPress={() => setShowProof(true)} />
+              <SystemButton label="Submit proof" onPress={() => setShowProof(true)} />
             </View>
           ) : null}
         </View>
@@ -1303,7 +1278,7 @@ function LevelUpModal({
           showsVerticalScrollIndicator={false}
         >
           <Panel>
-            <Text style={styles.verifyHeading}>MANDATORY STAT ALLOCATION</Text>
+            <Text style={styles.verifyHeading}>CHOOSE STAT POINTS</Text>
             {game.stats.map((stat) => (
               <View key={stat.key} style={styles.allocationControlRow}>
                 <View style={{ flex: 1 }}>
@@ -1320,14 +1295,14 @@ function LevelUpModal({
               </View>
             ))}
             <View style={styles.unallocatedRow}>
-              <Text style={styles.unallocatedLabel}>STAT POINTS REQUIRED</Text>
+              <Text style={styles.unallocatedLabel}>STAT POINTS NEEDED</Text>
               <Text style={styles.unallocatedValue}>{spentStats}/{requiredStatPoints}</Text>
             </View>
           </Panel>
 
           {requiredSkillPoints > 0 ? (
             <Panel>
-              <Text style={styles.verifyHeading}>SKILL POINT REQUIRED</Text>
+              <Text style={styles.verifyHeading}>CHOOSE ONE SKILL</Text>
               {game.skills.map((skill) => (
                 <Pressable
                   key={skill.key}
@@ -1349,13 +1324,13 @@ function LevelUpModal({
 
         <View style={styles.levelModalFooter}>
           <View style={styles.levelModalFooterStatus}>
-            <Text style={styles.unallocatedLabel}>ALLOCATION STATUS</Text>
+            <Text style={styles.unallocatedLabel}>POINTS USED</Text>
             <Text style={styles.unallocatedValue}>
               {spentStats}/{requiredStatPoints} STAT{requiredSkillPoints > 0 ? ` / ${skillKey ? '1' : '0'}/${requiredSkillPoints} SKILL` : ''}
             </Text>
           </View>
           <SystemButton
-            label={canConfirm ? 'Accept level up' : 'Allocate required points'}
+            label={canConfirm ? 'Confirm level up' : 'Use required points'}
             onPress={() => onAllocate({ stats: statPlan, skillKey })}
             disabled={!canConfirm}
             flush
@@ -1376,15 +1351,15 @@ function SystemDirectiveModal({
   return (
     <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.86)">
       <PanelIn style={styles.directiveModal}>
-        <FlickerText style={styles.notificationRule}>SYSTEM DIRECTIVE</FlickerText>
+        <FlickerText style={styles.notificationRule}>SYSTEM MESSAGE</FlickerText>
         <Text style={styles.directiveModalTitle}>{directive.notificationTitle}</Text>
         <Panel>
           <TypedLine text={directive.systemMessage} style={styles.directiveModalMessage} speed={14} />
           <StripeDivider />
-          <DirectiveModalRow label="NEXT ACTION" detail={directive.nextAction} />
-          <DirectiveModalRow label="UNLOCK HINT" detail={directive.unlockHint} />
+          <DirectiveModalRow label="NEXT STEP" detail={directive.nextAction} />
+          <DirectiveModalRow label="UNLOCK CLUE" detail={directive.unlockHint} />
         </Panel>
-        <SystemButton label="Acknowledge directive" onPress={onClose} />
+        <SystemButton label="Got it" onPress={onClose} />
       </PanelIn>
     </Overlay>
   );
@@ -1406,8 +1381,8 @@ function PenaltyModal({ details, onClose }: { details: GameState['lastPenalty'];
   const xpDetail = details ? `-${details.xpLost} XP` : 'NO XP LOSS';
   const subtitle = details
     ? details.reason === 'quest_failed'
-      ? 'OBJECTIVE FAILURE RECORDED'
-      : `${details.questCount} UNFINISHED OBJECTIVE(S)`
+      ? 'QUEST FAILURE RECORDED'
+      : `${details.questCount} UNFINISHED QUEST(S)`
     : 'QUEST COMPLETION REQUIREMENT NOT MET';
 
   return (
@@ -1573,6 +1548,27 @@ function StatRow({ label, value, last }: { label: string; value: number; last?: 
     <View style={[styles.statRow, last && styles.statRowLast]}>
       <Text style={styles.statRowLabel}>{label}</Text>
       <Text style={styles.statRowValue}>{value}</Text>
+    </View>
+  );
+}
+
+function CompactStatTile({ stat }: { stat: GameState['stats'][number] }) {
+  return (
+    <View style={styles.compactStatTile}>
+      <View style={styles.compactStatCopy}>
+        <Text style={styles.compactStatKey}>{stat.key}</Text>
+        <Text style={styles.compactStatName} numberOfLines={1}>{stat.label}</Text>
+      </View>
+      <Text style={styles.compactStatValue}>{stat.value}</Text>
+    </View>
+  );
+}
+
+function StatusMiniTile({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.statusMiniTile}>
+      <Text style={styles.statusMiniLabel}>{label}</Text>
+      <Text style={styles.statusMiniValue}>{value}</Text>
     </View>
   );
 }

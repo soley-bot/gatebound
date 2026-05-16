@@ -373,7 +373,7 @@ export function initializeProfile(profile: Profile): GameState {
     lastQuestGenAt: now,
     logs: capLogs([
       createLog('SYS', 'PROFILE SCAN COMPLETE. Parameters recorded.'),
-      createLog('AI', `USER ${normalizedProfile.name.toUpperCase()}. Initial quest cycle generated for ${normalizedProfile.focus}.`),
+      createLog('AI', `User ${normalizedProfile.name}. First quests created for ${normalizedProfile.focus}.`),
     ]),
   };
 }
@@ -402,7 +402,7 @@ export function initializeProfileWithQuests(
     questCycle: 1,
     lastQuestGenAt: Date.now(),
     logs: [
-      createLog('AI', `AI QUEST CYCLE GENERATED. ${quests.length} objective(s) received from The System.`),
+      createLog('AI', `AI quests created. ${quests.length} quest(s) received from The System.`),
       createLog('SYS', 'PROFILE SCAN COMPLETE. Remote parameters recorded.'),
     ],
   });
@@ -475,8 +475,8 @@ export function completeQuest(state: GameState, questId: string): GameState {
   const logs = [
     createLog('ACK', `${quest.title} complete. +${xpReward} XP. ${quest.statKey} discipline recorded.`),
     createLog('AI', `RESULT ACCEPTED. ${quest.statKey} growth path reinforced. Continue until resistance becomes baseline.`),
-    ...(allocation.statPoints > 0 ? [createLog('RANK', `LEVEL THRESHOLD REACHED. Allocation required for level ${nextLevel}.`)] : []),
-    ...(rankedUp ? [createLog('RANK', `RANK RECALIBRATION COMPLETE. Rank promotion available.`)] : []),
+    ...(allocation.statPoints > 0 ? [createLog('RANK', `LEVEL UP READY. Choose points for level ${nextLevel}.`)] : []),
+    ...(rankedUp ? [createLog('RANK', 'Rank up ready.')] : []),
     ...state.logs,
   ];
 
@@ -526,7 +526,7 @@ export function failQuest(state: GameState, questId: string): GameState {
       failedQuestCount: state.failedQuestCount + 1,
       logs: [
         createLog('ERR', `${quest.title} failed. SHIELD consumed. Penalty blocked.`),
-        createLog('AI', 'FAILURE RECORDED. Protection prevented decay; evidence discipline still broke.'),
+        createLog('AI', 'Failure recorded. Shield blocked the penalty, but proof was still missing.'),
         ...state.logs,
       ],
     });
@@ -560,7 +560,7 @@ export function failQuest(state: GameState, questId: string): GameState {
     },
     logs: [
       createLog('ERR', `${quest.title} failed. -${xpLoss} XP. ${quest.statKey} -${statLoss}.`),
-      createLog('AI', 'FAILURE RECORDED. Penalty applied. The System does not accept intention as evidence.'),
+      createLog('AI', 'Failure recorded. Penalty applied. The System needs proof, not only intention.'),
       ...state.logs,
     ],
   });
@@ -574,7 +574,7 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
       ...state,
       lastResetAt: timestamp,
       lastPenalty: null,
-      logs: [createLog('SYS', 'DAILY RESET COMPLETE. No unfinished objectives detected.'), ...state.logs],
+      logs: [createLog('SYS', 'Daily reset complete. No unfinished quests found.'), ...state.logs],
     };
   }
 
@@ -621,7 +621,7 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
     lastPenalty,
     logs: [
       createLog('ERR', `DAILY RESET CONSEQUENCE: ${pendingQuests.length} unfinished quest(s) failed. -${appliedPenaltyXp} XP.`),
-      createLog('AI', 'NO PAUSE MODE EXISTS. The cycle closed at 04:00. Consequences have been applied.'),
+      createLog('AI', 'Daily reset closed at 04:00. Penalties have been applied.'),
       ...state.logs,
     ],
   });
@@ -740,7 +740,7 @@ export function useSkill(state: GameState, skillKey: SkillKey, questId?: string,
             }
           : quest,
       ),
-      logs: [createLog('AI', 'BREAKDOWN COMPLETE. The objective has been reduced into executable steps.'), ...nextState.logs],
+      logs: [createLog('AI', 'Breakdown complete. The quest is now split into smaller steps.'), ...nextState.logs],
     };
   }
 
@@ -751,7 +751,7 @@ export function useSkill(state: GameState, skillKey: SkillKey, questId?: string,
       quests: nextState.quests.map((quest) =>
         quest.id === targetId ? createRerollQuest(quest, nextState.questCycle) : quest,
       ),
-      logs: [createLog('AI', 'REROLL COMPLETE. One objective has been recalibrated.'), ...nextState.logs],
+      logs: [createLog('AI', 'Reroll complete. One quest was replaced with a smaller quest.'), ...nextState.logs],
     };
   }
 
@@ -896,29 +896,29 @@ function generateQuests(profile: Profile, cycle: number, stats: Stat[]): Quest[]
       stake: 3,
       verify: 'Submit proof note and optional timer record.',
       penalty: 'XP decay and focus stat reduction.',
-      reasoning: `Primary objective detected: ${firstGoal}. Resistance must be reduced.`,
+      reasoning: `Main goal found: ${firstGoal}. Start with a smaller step.`,
       difficulty: strongest === 'INT' ? 'hard' : 'normal',
     },
     {
-      title: 'Body Calibration',
+      title: 'Body Tune-Up',
       description: 'Complete a 20 minute walk, workout, or mobility block.',
       statKey: 'VIT',
       xpReward: 100,
       stake: 2,
       verify: 'Submit note, optional photo, or timer record.',
       penalty: 'HP reduction and vitality decay.',
-      reasoning: 'Physical baseline affects every long-term objective.',
+      reasoning: 'Body energy supports every long-term goal.',
       difficulty: weakest === 'VIT' ? 'normal' : 'easy',
     },
     {
-      title: 'Proof Artifact',
-      description: `Create one visible artifact for ${secondGoal}. Screenshot, photo, or note it.`,
+      title: 'Proof Check',
+      description: `Create one visible proof for ${secondGoal}. Screenshot, photo, or note it.`,
       statKey: 'SNS',
       xpReward: 110,
       stake: 3,
-      verify: 'Submit note and optional photo evidence.',
-      penalty: 'Sense stat reduction for unverifiable effort.',
-      reasoning: `The System prioritizes evidence over mood for ${secondGoal}.`,
+      verify: 'Submit a note and optional photo proof.',
+      penalty: 'Sense stat reduction for missing proof.',
+      reasoning: `The System prioritizes proof over mood for ${secondGoal}.`,
       difficulty: 'normal',
     },
     {
@@ -928,19 +928,19 @@ function generateQuests(profile: Profile, cycle: number, stats: Stat[]): Quest[]
       xpReward: 90,
       stake: 2,
       verify: 'Submit proof note. Screenshot optional.',
-      penalty: 'Charisma growth suppressed for this cycle.',
+      penalty: 'Charisma growth reduced for today.',
       reasoning: 'Private effort compounds slower without external signal.',
       difficulty: 'normal',
     },
     {
-      title: 'Boss Objective',
-      description: `Move ${profile.focus} forward with one 90 minute proof-backed execution block.`,
+      title: 'Boss Quest',
+      description: `Move ${profile.focus} forward with one 90 minute focused work block and proof.`,
       statKey: strongest,
       xpReward: 360,
       stake: 5,
       verify: 'Submit note, timer record, and strongest available proof.',
-      penalty: 'Heavy XP decay and trained stat reduction.',
-      reasoning: 'Weekly boss objectives connect daily pressure to the long-term target.',
+      penalty: 'Heavy XP loss and trained stat reduction.',
+      reasoning: 'Weekly boss quests connect daily work to the long-term target.',
       difficulty: 'boss',
     },
   ];
@@ -963,11 +963,11 @@ function createRerollQuest(previous: Quest, cycle: number): Quest {
   return {
     ...previous,
     id: `${previous.id}-reroll-${Date.now()}`,
-    title: 'Recalibrated Objective',
-    description: `Replace ${previous.title} with a smaller proof-backed action before reset.`,
+    title: 'Smaller Quest',
+    description: `Replace ${previous.title} with a smaller action with proof before reset.`,
     xpReward: clampXp('normal', Math.max(80, Math.round(previous.xpReward * 0.8))),
     stake: Math.max(1, previous.stake - 1),
-    reasoning: 'The System rerolled the objective while preserving accountability pressure.',
+    reasoning: 'The System rerolled the quest while keeping the pressure fair.',
     status: 'pending',
     difficulty: 'normal',
     proofDecision: 'not_submitted',

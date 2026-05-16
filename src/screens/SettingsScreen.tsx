@@ -8,7 +8,6 @@ import {
 import {
   AboutPanel,
   AccountPanel,
-  LocalCachePanel,
   PersonaPanel,
   ProfileEditPanel,
 } from './settings/sections';
@@ -149,6 +148,11 @@ function SettingsScreen({
         onCloudAuth={handleCloudAuth}
         onResetPassword={handleResetPassword}
         onSignOut={onSignOut}
+        syncing={syncing}
+        syncError={syncError}
+        syncMessage={syncMessage}
+        onCloudBackup={handleCloudBackup}
+        onResetLocal={onResetLocal}
       />
 
       <PersonaPanel
@@ -171,15 +175,6 @@ function SettingsScreen({
         onGoal2Change={setGoal2}
         onGoal3Change={setGoal3}
         onSave={handleSave}
-      />
-
-      <LocalCachePanel
-        email={email}
-        syncing={syncing}
-        syncError={syncError}
-        syncMessage={syncMessage}
-        onCloudBackup={handleCloudBackup}
-        onResetLocal={onResetLocal}
       />
 
       <AboutPanel isSupabaseConfigured={isSupabaseConfigured} />

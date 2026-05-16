@@ -76,12 +76,12 @@ Deno.serve(async (req: Request) => {
     await service
       .from('quests')
       .update({
-        title: 'Recalibrated Objective',
-        description: 'Complete a smaller proof-backed action before reset.',
+        title: 'Smaller Quest',
+        description: 'Complete a smaller action with proof before reset.',
         difficulty: 'normal',
         xp_reward: 100,
         stake: 2,
-        ai_reasoning: 'The System rerolled the objective while preserving accountability pressure.',
+        ai_reasoning: 'The System rerolled the quest while keeping the pressure fair.',
       })
       .eq('user_id', auth.user.id)
       .eq('id', questId)
