@@ -24,6 +24,10 @@ export function buildCompactSystemPayload(task: PayloadTask, context: Record<str
   const payload = {
     protocol_version: 1,
     task,
+    persona: {
+      key: String(context.system_persona ?? 'TACTICIAN'),
+      systemVoice: protocol.systemVoice,
+    },
     system_protocol: protocol,
     snapshot: {
       rank: context.rank ?? 'E',

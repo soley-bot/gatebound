@@ -298,6 +298,8 @@ test('compact AI payload carries global protocol without raw history', () => {
   const encoded = JSON.stringify(payload);
 
   assert.equal(payload.task, 'chat');
+  assert.equal(payload.persona.key, state.profile?.systemPersona);
+  assert.equal(payload.persona.name, 'Tactician');
   assert.equal(payload.system_protocol.version, 1);
   assert.equal(payload.snapshot.active_quests.length, state.quests.length);
   assert.equal(Object.prototype.hasOwnProperty.call(payload.snapshot, 'logs'), false);

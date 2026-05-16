@@ -23,6 +23,15 @@ function personaDirective(key: string) {
   return directives[key] ?? directives.TACTICIAN;
 }
 
+function payloadPersonaKey(payload: unknown) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const maybePersona = (payload as { persona?: unknown }).persona;
+  if (!maybePersona || typeof maybePersona !== 'object' || Array.isArray(maybePersona)) return null;
+  const key = (maybePersona as { key?: unknown }).key;
+
+  return typeof key === 'string' ? key : null;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -55,7 +64,7 @@ Deno.serve(async (req) => {
       model: defaults.chatModel,
       instructions: [
         'You are THE SYSTEM inside a self-improvement RPG app.',
-        personaDirective(String(context?.system_persona ?? 'TACTICIAN')),
+        personaDirective(String(context?.system_persona ?? payloadPersonaKey(compactPayload) ?? 'TACTICIAN')),
         'Use the compact System payload, not raw history. Treat system_protocol as the global ruleset.',
         'If the payload came from local app state, still answer from that payload instead of asking for setup.',
         'Do not produce generic motivation. Use class, arc, hidden trial, stats, active quests, rank, streaks, and stated focus.',

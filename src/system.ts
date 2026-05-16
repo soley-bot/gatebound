@@ -1225,6 +1225,12 @@ export function buildCompactAiPayload(state: GameState, task: AiPayloadTask, eve
   const payload = {
     protocol_version: 1,
     task,
+    persona: {
+      key: context.persona.key,
+      name: context.persona.name,
+      archetype: context.persona.archetype,
+      chatDirective: context.persona.chatDirective,
+    },
     system_protocol: context.protocol,
     snapshot,
     event: event ? compactEvent(event) : null,
