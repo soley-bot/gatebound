@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 'react-native';
 import { syncSystemChat } from '../sync';
-import { GameState, buildSystemContext } from '../system';
+import { GameState, buildCompactAiPayload, buildSystemContext } from '../system';
 
 type Message = { id: string; role: 'user' | 'system'; text: string; ts: number; nextAction?: string; error?: boolean };
 
@@ -29,10 +29,11 @@ export default function SystemChat({ game }: { game: GameState }) {
   const localReply = (text: string, intent: string) => {
     const quest = context.activeQuests[0];
     const persona = context.persona.name.toUpperCase();
+    const protocol = context.protocol;
 
     if (intent === 'quest' && quest) {
       return {
-        message: `${persona} MODE. Your target is ${quest.title}. Do the smallest visible proof step first, then submit evidence before the reset window closes.`,
+        message: `${persona} MODE. ${protocol.playerClass}, your target is ${quest.title}. Do the smallest visible proof step first, then submit evidence before the reset window closes.`,
         next_action: `Start ${quest.title} for 15 minutes.`,
       };
     }
@@ -45,7 +46,7 @@ export default function SystemChat({ game }: { game: GameState }) {
     }
 
     return {
-      message: `${persona} MODE. Rank ${context.rank}, level ${context.level}. Ignore the full mountain. Clear one pending objective and create proof now.`,
+      message: `${persona} MODE. ${protocol.currentArc}. Rank ${context.rank}, level ${context.level}. Clear one pending objective and create proof now.`,
       next_action: quest ? `Open ${quest.title}.` : 'Pull a quest cycle.',
     };
   };
@@ -59,7 +60,11 @@ export default function SystemChat({ game }: { game: GameState }) {
     setPending(true);
     scrollToEnd();
     try {
-      const res = await syncSystemChat(text, intent);
+      const payload = buildCompactAiPayload(game, 'chat', {
+        type: 'user_message',
+        summary: text,
+      });
+      const res = await syncSystemChat(text, intent, payload);
       const reply = res ?? localReply(text, intent);
       if (reply.message) {
         setMessages((prev) => [...prev, { id: makeId(), role: 'system', text: reply.message, nextAction: reply.next_action, ts: Date.now() }]);
@@ -107,6 +112,7 @@ export default function SystemChat({ game }: { game: GameState }) {
           {messages.length === 0 ? (
             <View style={styles.emptyState}>
               <Text style={styles.bubbleLabel}>PERSONA / {context.persona.name.toUpperCase()}</Text>
+              <Text style={styles.bubbleText}>{context.protocol.playerClass.toUpperCase()} / {context.protocol.currentArc}</Text>
               <Text style={styles.bubbleText}>{context.persona.archetype.toUpperCase()} / {context.persona.chatDirective}</Text>
             </View>
           ) : null}

@@ -1,6 +1,7 @@
 import {
   SkillKey,
   allocateLevelUp,
+  buildCompactAiPayload,
   buildSystemContext,
   completeQuest,
   createEmptyState,
@@ -251,6 +252,31 @@ test('system context carries persona and user operating profile', () => {
   assert.equal(context.persona.name, 'Tactician');
   assert.equal(context.profile.pressureLevel, 'standard');
   assert.equal(context.statScale, '0-100');
+  assert.equal(context.protocol.playerClass.length > 0, true);
+});
+
+test('compact AI payload carries global protocol without raw history', () => {
+  const state = {
+    ...activeState(),
+    logs: Array.from({ length: 20 }).map((_, index) => ({
+      id: `log-${index}`,
+      type: 'SYS' as const,
+      text: `Long historical log entry ${index} that should not be sent raw to the AI provider.`,
+      timestamp: 1000 + index,
+    })),
+  };
+  const payload = buildCompactAiPayload(state, 'chat', {
+    type: 'user_message',
+    summary: 'Asked what to do next.',
+  });
+  const encoded = JSON.stringify(payload);
+
+  assert.equal(payload.task, 'chat');
+  assert.equal(payload.system_protocol.version, 1);
+  assert.equal(payload.snapshot.active_quests.length, state.quests.length);
+  assert.equal(Object.prototype.hasOwnProperty.call(payload.snapshot, 'logs'), false);
+  assert.ok(encoded.length <= payload.limits.totalMaxBytes);
+  assert.ok(encoded.includes('Asked what to do next.'));
 });
 
 test('initializeProfileWithQuests accepts AI generated quest payloads', () => {

@@ -1,5 +1,6 @@
 import { corsHeaders, createServiceClient, enforceDailyAiLimit, jsonResponse, requireUser } from '../_shared/http.ts';
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
+import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
 
 const questSchema = {
   type: 'object',
@@ -60,17 +61,6 @@ function nextResetAt() {
   return reset;
 }
 
-function personaDirectives(key: string) {
-  const directives: Record<string, string> = {
-    MONARCH: 'Persona: Monarch, a cold ruler. Quests should feel commanding, ambitious, and uncompromising while staying safe.',
-    TACTICIAN: 'Persona: Tactician, a battle strategist. Quests should be practical, sequenced, and measurable.',
-    MENTOR: 'Persona: Mentor, a strict teacher. Quests should be sustainable, clear, and firm without being harsh.',
-    RIVAL: 'Persona: Rival, a provoking challenger. Quests should feel competitive, energetic, and direct while staying safe.',
-  };
-
-  return directives[key] ?? directives.TACTICIAN;
-}
-
 Deno.serve(async (req) => {
   try {
     if (req.method === 'OPTIONS') {
@@ -85,26 +75,29 @@ Deno.serve(async (req) => {
 
     const { data: profile, error: profileError } = await auth.supabase
       .from('profiles')
-      .select('*, user_stats(*), ai_memories(*)')
+      .select('*, user_stats(*), ai_memories(*), quests(*)')
       .eq('user_id', auth.user.id)
       .single();
 
     if (profileError) return jsonResponse({ error: profileError.message }, 400);
 
     const defaults = getProviderDefaults();
+    const payload = buildCompactSystemPayload('generate_quests', profile, {
+      type: 'quest_cycle_requested',
+      summary: 'Generate the next compact daily quest cycle from the active System Protocol.',
+    });
     const generated = await callAiJson({
       model: defaults.questModel,
       instructions: [
         'You are THE SYSTEM, a cold but safe self-improvement RPG engine.',
-        personaDirectives(profile.system_persona),
-        'Generate 3 normal daily quests and 1 optional hard quest.',
-        `User daily time budget: ${profile.daily_minutes ?? 60} minutes.`,
-        `Pressure level: ${profile.pressure_level ?? 'standard'}. Proof preference: ${profile.proof_style ?? 'mixed'}.`,
+        'Use only the compact System payload. Do not ask for raw logs or full history.',
+        'Follow the user-specific System Protocol: class, arc, hidden trial, rank path, proof rules, and voice.',
+        'Generate 3 normal daily quests and 1 optional hard quest tied to the current arc.',
         'Use note, optional photo, and optional timer proof only.',
         'No shame, medical diagnosis, dangerous fitness advice, money penalties, device locks, or extreme punishments.',
         'Respect XP ranges: easy 40-70, normal 80-140, hard 150-240, boss 300-600.',
       ].join(' '),
-      input: profile,
+      input: payload,
       schema: questSchema,
     });
 

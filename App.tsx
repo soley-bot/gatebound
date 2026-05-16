@@ -1031,6 +1031,17 @@ function StatusOverviewScreen({ game }: { game: GameState }) {
       </Panel>
 
       <Panel>
+        <View style={styles.identityHeader}>
+          <BracketLabel>SYSTEM / PROTOCOL</BracketLabel>
+          <Text style={styles.idText}>GLOBAL AI / COMPACT</Text>
+        </View>
+        <TraitRow title="Class" body={context.protocol.playerClass} />
+        <TraitRow title="Current Arc" body={context.protocol.currentArc} />
+        <TraitRow title="Hidden Trial" body={context.protocol.hiddenTrial} />
+        <TraitRow title="Context Budget" body={`Protocol ${context.protocol.tokenBudget.protocolMaxBytes}B · snapshot ${context.protocol.tokenBudget.snapshotMaxBytes}B · total ${context.protocol.tokenBudget.totalMaxBytes}B.`} />
+      </Panel>
+
+      <Panel>
         <ResourceBar label="HP" value={game.hp} max={100} color="#FF5C72" />
         <ResourceBar label="MP" value={game.mp} max={100} color="#6BDBFF" />
         <ResourceBar label="EXP" value={Math.round(xpProgress * 100)} max={100} color="#FFD24D" suffix={`NEXT LV / ${200 - (game.xp % 200)}`} />

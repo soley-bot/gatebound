@@ -91,6 +91,39 @@ export type SystemPersona = {
   questDirective: string;
 };
 
+export type SystemProtocol = {
+  version: 1;
+  playerClass: string;
+  currentArc: string;
+  hiddenTrial: string;
+  statDoctrine: string;
+  rankPath: string[];
+  questDoctrine: string[];
+  rewardDoctrine: string[];
+  penaltyDoctrine: string[];
+  proofRules: string[];
+  skillTreeFocus: string[];
+  systemVoice: string;
+  safetyLimits: string[];
+  tokenBudget: {
+    protocolMaxBytes: number;
+    snapshotMaxBytes: number;
+    eventMaxBytes: number;
+    totalMaxBytes: number;
+  };
+  updatedAt: number;
+};
+
+export type AiPayloadTask = 'generate_quests' | 'chat' | 'review_proof' | 'director_update';
+
+export type AiPayloadEvent = {
+  type: string;
+  summary: string;
+  questId?: string;
+  proofDecision?: ProofDecision;
+  xpDelta?: number;
+};
+
 export type StatBand = {
   label: 'Dormant' | 'Novice' | 'Trained' | 'Adept' | 'Elite' | 'Master';
   range: string;
@@ -153,6 +186,7 @@ export type LogEntry = {
 
 export type GameState = {
   profile: Profile | null;
+  systemProtocol: SystemProtocol;
   stats: Stat[];
   skills: Skill[];
   titles: Title[];
@@ -208,6 +242,13 @@ const difficultyXpRanges: Record<QuestDifficulty, { min: number; max: number; pe
   normal: { min: 80, max: 140, penaltyRatio: 0.4 },
   hard: { min: 150, max: 240, penaltyRatio: 0.55 },
   boss: { min: 300, max: 600, penaltyRatio: 0.7 },
+};
+
+const AI_TOKEN_BUDGET = {
+  protocolMaxBytes: 2600,
+  snapshotMaxBytes: 1400,
+  eventMaxBytes: 700,
+  totalMaxBytes: 5200,
 };
 
 export const defaultStats: Stat[] = [
@@ -397,6 +438,7 @@ export function createEmptyState(): GameState {
 
   return {
     profile: null,
+    systemProtocol: createSystemProtocol(null, stats),
     stats,
     skills: cloneSkills(skillCatalog),
     titles: cloneTitles(defaultTitles),
@@ -438,11 +480,13 @@ export function initializeProfile(profile: Profile): GameState {
   const now = Date.now();
   const normalizedProfile = normalizeProfile(profile);
   const stats = cloneStats(baselineStats[normalizedProfile.baseline]);
+  const systemProtocol = createSystemProtocol(normalizedProfile, stats);
   const quests = generateQuests(normalizedProfile, 1, stats);
 
   return {
     ...base,
     profile: normalizedProfile,
+    systemProtocol,
     stats,
     quests,
     scanComplete: true,
@@ -459,12 +503,14 @@ export function initializeProfileWithQuests(profile: Profile, generatedQuests: G
   const base = createEmptyState();
   const normalizedProfile = normalizeProfile(profile);
   const stats = cloneStats(baselineStats[normalizedProfile.baseline]);
+  const systemProtocol = createSystemProtocol(normalizedProfile, stats);
   const dueAt = calculateCycleDeadline();
   const quests = generatedQuests.map((quest, index) => createQuestFromGeneratedInput(quest, 1, index, dueAt));
 
   return recalculateDerivedState({
     ...base,
     profile: normalizedProfile,
+    systemProtocol,
     stats,
     quests,
     scanComplete: true,
@@ -849,6 +895,7 @@ export function normalizeSavedState(state: Partial<GameState>): GameState {
     },
     activeTab,
     profile: state.profile ? normalizeProfile(state.profile as Profile) : null,
+    systemProtocol: normalizeSystemProtocol(state.systemProtocol, state.profile ? normalizeProfile(state.profile as Profile) : null, state.stats ? mergeStats(state.stats) : empty.stats),
     pendingAllocation: state.pendingAllocation ?? null,
     aiMemory: {
       ...empty.aiMemory,
@@ -869,6 +916,105 @@ export function normalizeProfile(profile: Partial<Profile>): Profile {
     pressureLevel: isPressureLevel(profile.pressureLevel) ? profile.pressureLevel : 'standard',
     dailyMinutes: Number.isFinite(profile.dailyMinutes) ? Math.max(15, Math.min(240, Math.round(profile.dailyMinutes ?? 60))) : 60,
     proofStyle: isProofStyle(profile.proofStyle) ? profile.proofStyle : 'mixed',
+  };
+}
+
+export function createSystemProtocol(profileInput: Partial<Profile> | null, stats: Stat[] = defaultStats): SystemProtocol {
+  const profile = normalizeProfile(profileInput ?? {});
+  const persona = getSystemPersona(profile.systemPersona);
+  const strongest = getStrongestStat(stats);
+  const weakest = getWeakestStat(stats);
+  const classPrefix: Record<SystemPersonaKey, string> = {
+    MONARCH: 'Sovereign',
+    TACTICIAN: 'Tactical',
+    MENTOR: 'Disciplined',
+    RIVAL: 'Relentless',
+  };
+  const classSuffix = profile.proofStyle === 'photo'
+    ? 'Witness'
+    : profile.proofStyle === 'timer'
+    ? 'Executor'
+    : profile.proofStyle === 'note'
+    ? 'Scribe'
+    : 'Operator';
+
+  return normalizeSystemProtocol({
+    version: 1,
+    playerClass: `${classPrefix[profile.systemPersona]} ${classSuffix}`,
+    currentArc: `${toTitleCase(profile.focus)} Foundation Arc`,
+    hiddenTrial: `Convert ${profile.focus} into proof before pressure increases.`,
+    statDoctrine: `Primary edge ${strongest}; weakest signal ${weakest}. Stats must change quest pressure, skill efficiency, and proof expectations.`,
+    rankPath: ['E: prove daily compliance', 'D: complete a weekly boss cycle', 'C+: unlock specialized class trials'],
+    questDoctrine: [
+      persona.questDirective,
+      `Respect daily budget ${profile.dailyMinutes}m and pressure ${profile.pressureLevel}.`,
+      'Generate main, side, and proof quests from the current arc rather than generic habits.',
+    ],
+    rewardDoctrine: [
+      'Reward proof-backed action with XP, stat pressure, title hints, and skill unlock clues.',
+      'Early rewards should be frequent; later rank gains require harder trials.',
+    ],
+    penaltyDoctrine: [
+      'Penalties are in-app only: XP loss, stat decay, streak reset, or recalibration.',
+      'Never use shame, money punishment, device locks, unsafe fitness, or medical claims.',
+    ],
+    proofRules: [
+      `Preferred proof: ${profile.proofStyle}.`,
+      'Accept evidence that reasonably matches the quest, even if imperfect.',
+      'Ask for more evidence before rejection when effort is plausible.',
+    ],
+    skillTreeFocus: [
+      `${strongest} creates advantage.`,
+      `${weakest} needs controlled training.`,
+      'INT lowers MP cost; AGI lowers cooldown; proof streaks unlock titles.',
+    ],
+    systemVoice: `${persona.name}: ${persona.chatDirective}`,
+    safetyLimits: [
+      'Constructive pressure only.',
+      'No dangerous, abusive, financial, medical, or coercive instructions.',
+      'The deterministic app enforces numeric limits.',
+    ],
+    tokenBudget: AI_TOKEN_BUDGET,
+    updatedAt: Date.now(),
+  }, profile, stats);
+}
+
+export function normalizeSystemProtocol(
+  protocolInput: Partial<SystemProtocol> | undefined,
+  profileInput: Partial<Profile> | null = null,
+  stats: Stat[] = defaultStats,
+): SystemProtocol {
+  if (!protocolInput || protocolInput.version !== 1) {
+    if (protocolInput === undefined) {
+      return createSystemProtocol(profileInput, stats);
+    }
+  }
+
+  const profile = normalizeProfile(profileInput ?? {});
+  const persona = getSystemPersona(profile.systemPersona);
+  const fallbackClass = `${persona.name} Operator`;
+  const protocol = protocolInput ?? {};
+
+  return {
+    version: 1,
+    playerClass: clampText(protocol.playerClass, fallbackClass, 48),
+    currentArc: clampText(protocol.currentArc, `${toTitleCase(profile.focus)} Foundation Arc`, 72),
+    hiddenTrial: clampText(protocol.hiddenTrial, `Prove ${profile.focus} through evidence.`, 120),
+    statDoctrine: clampText(protocol.statDoctrine, 'Stats alter quests, skills, proof, and penalties.', 180),
+    rankPath: clampStringList(protocol.rankPath, ['E: stabilize', 'D: specialize', 'C+: evolve'], 4, 72),
+    questDoctrine: clampStringList(protocol.questDoctrine, [persona.questDirective], 4, 140),
+    rewardDoctrine: clampStringList(protocol.rewardDoctrine, ['Reward proof-backed action with XP, stat pressure, and unlock hints.'], 3, 140),
+    penaltyDoctrine: clampStringList(protocol.penaltyDoctrine, ['Use in-app consequences only.'], 3, 140),
+    proofRules: clampStringList(protocol.proofRules, [`Preferred proof: ${profile.proofStyle}.`], 4, 120),
+    skillTreeFocus: clampStringList(protocol.skillTreeFocus, ['Skills evolve from repeated behavior and stat growth.'], 4, 100),
+    systemVoice: clampText(protocol.systemVoice, `${persona.name}: ${persona.chatDirective}`, 180),
+    safetyLimits: clampStringList(protocol.safetyLimits, ['No dangerous, abusive, financial, medical, or coercive instructions.'], 4, 130),
+    tokenBudget: {
+      ...AI_TOKEN_BUDGET,
+      ...protocol.tokenBudget,
+      totalMaxBytes: Math.min(protocol.tokenBudget?.totalMaxBytes ?? AI_TOKEN_BUDGET.totalMaxBytes, AI_TOKEN_BUDGET.totalMaxBytes),
+    },
+    updatedAt: Number.isFinite(protocol.updatedAt) ? Number(protocol.updatedAt) : Date.now(),
   };
 }
 
@@ -903,10 +1049,12 @@ export function getSkillEffectSummary(state: GameState, skillKey: SkillKey) {
 export function buildSystemContext(state: GameState) {
   const profile = normalizeProfile(state.profile ?? {});
   const persona = getSystemPersona(profile.systemPersona);
+  const protocol = normalizeSystemProtocol(state.systemProtocol, profile, state.stats);
 
   return {
     persona,
     profile,
+    protocol,
     rank: state.rank,
     level: state.level,
     title: state.titles.find((title) => title.unlocked)?.name ?? 'UNRANKED HUNTER',
@@ -922,6 +1070,63 @@ export function buildSystemContext(state: GameState) {
     })),
     activeQuests: state.quests.filter((quest) => quest.status === 'pending'),
   };
+}
+
+export function buildCompactAiPayload(state: GameState, task: AiPayloadTask, event?: AiPayloadEvent) {
+  const context = buildSystemContext(state);
+  const pendingQuests = state.quests.filter((quest) => quest.status === 'pending');
+  const now = Date.now();
+  const snapshot = {
+    rank: state.rank,
+    level: state.level,
+    title: context.title,
+    hp: `${state.hp}/${state.maxHp}`,
+    mp: `${state.mp}/${state.maxMp}`,
+    xp: state.xp,
+    streaks: {
+      daily: state.dailyStreak,
+      proof: state.proofStreak,
+      boss: state.bossStreak,
+    },
+    profile: {
+      focus: context.profile.focus,
+      goals: context.profile.goals.slice(0, 3),
+      pressure: context.profile.pressureLevel,
+      proof: context.profile.proofStyle,
+      dailyMinutes: context.profile.dailyMinutes,
+    },
+    stats: state.stats.map((stat) => ({
+      key: stat.key,
+      value: stat.value,
+      band: getStatBand(stat.value).label,
+    })),
+    active_quests: pendingQuests.slice(0, 5).map((quest) => ({
+      id: quest.id,
+      title: quest.title,
+      stat: quest.statKey,
+      difficulty: quest.difficulty,
+      dueInMinutes: Math.max(0, Math.ceil((quest.dueAt - now) / 60000)),
+      proof: quest.verify,
+    })),
+    memory: {
+      repeatedFailures: state.aiMemory.repeatedFailures.slice(0, 3),
+      preferredQuestStats: state.aiMemory.preferredQuestStats.slice(0, 3),
+      proofQualityTrend: state.aiMemory.proofQualityTrend,
+      blockers: state.aiMemory.blockers.slice(0, 3),
+    },
+    risk: pendingQuests.length > 0 ? `${pendingQuests.length} pending quest(s) before reset.` : 'No pending quests.',
+  };
+
+  const payload = {
+    protocol_version: 1,
+    task,
+    system_protocol: context.protocol,
+    snapshot,
+    event: event ? compactEvent(event) : null,
+    limits: context.protocol.tokenBudget,
+  };
+
+  return trimPayloadToBudget(payload);
 }
 
 export function createLog(type: LogType, text: string): LogEntry {
@@ -1280,6 +1485,103 @@ function cloneSkills(skills: Skill[]) {
 
 function cloneTitles(titles: Title[]) {
   return titles.map((title) => ({ ...title }));
+}
+
+function compactEvent(event: AiPayloadEvent): AiPayloadEvent {
+  return {
+    type: clampText(event.type, 'event', 48),
+    summary: clampText(event.summary, 'System event.', 220),
+    questId: event.questId ? clampText(event.questId, event.questId, 80) : undefined,
+    proofDecision: event.proofDecision,
+    xpDelta: Number.isFinite(event.xpDelta) ? event.xpDelta : undefined,
+  };
+}
+
+function trimPayloadToBudget<T extends {
+  system_protocol: SystemProtocol;
+  snapshot: {
+    active_quests: Array<Record<string, unknown>>;
+    stats: Array<Record<string, unknown>>;
+    memory?: Record<string, unknown>;
+  };
+  limits: SystemProtocol['tokenBudget'];
+}>(payload: T): T {
+  if (byteSize(payload) <= payload.limits.totalMaxBytes) {
+    return payload;
+  }
+
+  const compact = {
+    ...payload,
+    system_protocol: {
+      ...payload.system_protocol,
+      rankPath: payload.system_protocol.rankPath.slice(0, 3),
+      questDoctrine: payload.system_protocol.questDoctrine.slice(0, 2),
+      rewardDoctrine: payload.system_protocol.rewardDoctrine.slice(0, 2),
+      penaltyDoctrine: payload.system_protocol.penaltyDoctrine.slice(0, 2),
+      proofRules: payload.system_protocol.proofRules.slice(0, 3),
+      skillTreeFocus: payload.system_protocol.skillTreeFocus.slice(0, 3),
+      safetyLimits: payload.system_protocol.safetyLimits.slice(0, 3),
+    },
+    snapshot: {
+      ...payload.snapshot,
+      active_quests: payload.snapshot.active_quests.slice(0, 3),
+      stats: payload.snapshot.stats.map((stat) => ({
+        key: stat.key,
+        value: stat.value,
+        band: stat.band,
+      })),
+      memory: payload.snapshot.memory ? {
+        proofQualityTrend: payload.snapshot.memory.proofQualityTrend,
+        blockers: Array.isArray(payload.snapshot.memory.blockers)
+          ? payload.snapshot.memory.blockers.slice(0, 2)
+          : [],
+      } : undefined,
+    },
+  };
+
+  if (byteSize(compact) <= compact.limits.totalMaxBytes) {
+    return compact as T;
+  }
+
+  return {
+    ...compact,
+    system_protocol: {
+      ...compact.system_protocol,
+      statDoctrine: clampText(compact.system_protocol.statDoctrine, compact.system_protocol.statDoctrine, 120),
+      hiddenTrial: clampText(compact.system_protocol.hiddenTrial, compact.system_protocol.hiddenTrial, 80),
+    },
+    snapshot: {
+      ...compact.snapshot,
+      active_quests: compact.snapshot.active_quests.slice(0, 2),
+      memory: undefined,
+    },
+  } as T;
+}
+
+function byteSize(value: unknown) {
+  return JSON.stringify(value).length;
+}
+
+function clampText(value: unknown, fallback: string, maxLength: number) {
+  const text = typeof value === 'string' && value.trim().length > 0 ? value.trim() : fallback;
+  return text.length <= maxLength ? text : `${text.slice(0, Math.max(0, maxLength - 3)).trim()}...`;
+}
+
+function clampStringList(value: unknown, fallback: string[], maxItems: number, maxLength: number) {
+  const source = Array.isArray(value) && value.length > 0 ? value : fallback;
+  return source
+    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    .slice(0, maxItems)
+    .map((item) => clampText(item, '', maxLength));
+}
+
+function toTitleCase(value: string) {
+  return value
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 6)
+    .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1).toLowerCase()}`)
+    .join(' ');
 }
 
 function unique<T>(items: T[]) {

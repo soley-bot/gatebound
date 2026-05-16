@@ -1,5 +1,6 @@
 import { corsHeaders, enforceDailyAiLimit, jsonResponse, requireUser } from '../_shared/http.ts';
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
+import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
 
 const chatSchema = {
   type: 'object',
@@ -43,19 +44,25 @@ Deno.serve(async (req) => {
   if (error) return jsonResponse({ error: error.message }, 400);
 
   const defaults = getProviderDefaults();
+  const clientPayload = body.payload && JSON.stringify(body.payload).length <= 5200 ? body.payload : null;
+  const compactPayload = clientPayload ?? buildCompactSystemPayload('chat', context, {
+    type: 'user_message',
+    summary: typeof body.message === 'string' ? body.message : 'User requested System guidance.',
+  });
   const reply = await callAiJson({
     model: defaults.chatModel,
     instructions: [
       'You are THE SYSTEM inside a self-improvement RPG app.',
       personaDirective(context.system_persona),
-      'Do not produce generic motivation. Use the user stats, active quests, rank, streaks, and stated focus.',
+      'Use the compact System payload, not raw history. Treat system_protocol as the global ruleset.',
+      'Do not produce generic motivation. Use class, arc, hidden trial, stats, active quests, rank, streaks, and stated focus.',
       'Keep the message under 90 words. Give one concrete next action the app can display separately.',
       'Stay safe, constructive, and non-abusive. No medical, financial, or dangerous advice.',
     ].join(' '),
     input: {
       message: body.message,
       intent: body.intent ?? 'coach',
-      context,
+      payload: compactPayload,
     },
     schema: chatSchema,
   });

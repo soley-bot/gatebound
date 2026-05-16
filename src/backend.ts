@@ -1,4 +1,4 @@
-import { AllocationInput, GeneratedQuestInput, Profile, SkillKey, defaultStats, normalizeProfile, skillCatalog } from './system';
+import { AllocationInput, GeneratedQuestInput, Profile, SkillKey, createSystemProtocol, defaultStats, normalizeProfile, skillCatalog } from './system';
 import { requireSupabase } from './supabase';
 
 type EdgeFunctionResult<T> = {
@@ -118,8 +118,8 @@ export function reviewProof(input: {
   return invokeFunction('review-proof', input);
 }
 
-export function systemChat(message: string, intent = 'coach') {
-  return invokeFunction('system-chat', { message, intent });
+export function systemChat(message: string, intent = 'coach', payload?: unknown) {
+  return invokeFunction('system-chat', { message, intent, payload });
 }
 
 export function completeRemoteQuest(questId: string) {
@@ -218,6 +218,7 @@ async function upsertProfileRow(userId: string, profile: Profile) {
     pressure_level: profile.pressureLevel,
     daily_minutes: profile.dailyMinutes,
     proof_style: profile.proofStyle,
+    system_protocol: createSystemProtocol(profile),
   };
   const result = await client.from('profiles').upsert(fullRow);
 

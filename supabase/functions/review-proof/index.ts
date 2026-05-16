@@ -1,5 +1,6 @@
 import { corsHeaders, createServiceClient, enforceDailyAiLimit, jsonResponse, requireUser } from '../_shared/http.ts';
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
+import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
 
 const proofSchema = {
   type: 'object',
@@ -46,6 +47,14 @@ Deno.serve(async (req) => {
 
   if (questError) return jsonResponse({ error: questError.message }, 400);
 
+  const { data: profile, error: profileError } = await auth.supabase
+    .from('profiles')
+    .select('*, user_stats(*), quests(*), ai_memories(*)')
+    .eq('user_id', auth.user.id)
+    .single();
+
+  if (profileError) return jsonResponse({ error: profileError.message }, 400);
+
   const attachments: Array<{ mimeType: string; base64: string }> = [];
 
   if (typeof body.photo_path === 'string' && body.photo_path.length > 0) {
@@ -64,18 +73,33 @@ Deno.serve(async (req) => {
   }
 
   const defaults = getProviderDefaults();
+  const payload = buildCompactSystemPayload('review_proof', profile, {
+    type: 'proof_submitted',
+    summary: `Proof submitted for ${quest.title}.`,
+    questId: body.quest_id,
+  });
   const review = await callAiJson({
     model: defaults.proofModel,
     instructions: [
       'You are THE SYSTEM proof reviewer.',
+      'Use the compact System payload and current quest proof only. Do not request full history.',
       'Judge only whether the submitted note/photo/timer evidence reasonably supports the quest.',
       'Rejected proof does not fail a quest unless the backend deadline has passed.',
       'Be direct, safe, and non-abusive.',
     ].join(' '),
     input: {
-      quest,
+      payload,
+      quest: {
+        id: quest.id,
+        title: quest.title,
+        description: quest.description,
+        stat_key: quest.stat_key,
+        difficulty: quest.difficulty,
+        verification_requirements: quest.verification_requirements,
+      },
       proof: {
-        ...body,
+        note: typeof body.note === 'string' ? body.note.slice(0, 1200) : '',
+        timer_seconds: body.timer_seconds ?? null,
         photo_attached: attachments.length > 0,
       },
     },
