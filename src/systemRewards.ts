@@ -8,6 +8,8 @@ import type {
   LogEntry,
   LogType,
   Skill,
+  SystemEvolutionCandidate,
+  SystemEvolutionFlavor,
   SystemRewardFlavor,
   Title,
   TitleKey,
@@ -82,6 +84,52 @@ export function getNewlyUnlockedTitles(previous: GameState, next: GameState): Ti
   );
 }
 
+export function getSystemEvolutionCandidates(previous: GameState, next: GameState): SystemEvolutionCandidate[] {
+  const candidates: SystemEvolutionCandidate[] = [];
+  const previousTitleKeys = new Set(previous.titles.map((title) => title.key));
+  const classSignal = next.titles.find((title) =>
+    title.key === 'SYS_CLASS_FOUNDATION' &&
+    title.unlocked &&
+    !previousTitleKeys.has(title.key),
+  );
+
+  if (classSignal) {
+    candidates.push({
+      kind: 'class',
+      key: classSignal.key,
+      trigger: 'foundation_proof',
+      fallback: {
+        name: next.systemProtocol.playerClass,
+        icon: classSignal.icon,
+        desc: classSignal.desc,
+        effect: classSignal.effect,
+        branch: next.systemProtocol.currentArc,
+      },
+    });
+  }
+
+  if (previous.proofStreak < 3 && next.proofStreak >= 3) {
+    const skill = next.skills.find((item) => item.unlocked && item.key === 'BREAKDOWN')
+      ?? next.skills.find((item) => item.unlocked);
+
+    if (skill) {
+      candidates.push({
+        kind: 'skill',
+        key: skill.key,
+        trigger: 'proof_streak',
+        fallback: {
+          name: skill.name,
+          icon: skill.icon,
+          desc: skill.desc,
+          effect: 'Flavor only. No mechanic change.',
+        },
+      });
+    }
+  }
+
+  return candidates.slice(0, 2);
+}
+
 export function unlockTitles(state: GameState) {
   return state.titles.map((title) => {
     if (title.key === 'THE_PERSISTENT' && state.dailyStreak >= 7) {
@@ -107,6 +155,23 @@ export function applySystemRewardDrops(
   let titles = state.titles;
   let skills = state.skills;
   const logs: LogEntry[] = [];
+
+  if (shouldDropFoundationClass(state) && !titles.some((title) => title.key === 'SYS_CLASS_FOUNDATION')) {
+    const className = clampRewardText(state.systemProtocol.playerClass, 'FOUNDATION AWAKENED', 36).toUpperCase();
+    titles = [
+      ...titles,
+      {
+        key: 'SYS_CLASS_FOUNDATION',
+        name: className,
+        icon: 'diamond-stone',
+        unlocked: true,
+        desc: 'A first class path formed from repeated proof.',
+        effect: 'Class path flavor unlocked. No stat or XP change.',
+        origin: 'system',
+      },
+    ];
+    logs.push(createLogEntry('RANK', `CLASS EVOLUTION SIGNAL: ${className}.`));
+  }
 
   for (const pool of titleDropPools) {
     const key = `SYS_TITLE_${pool.id}`;
@@ -214,10 +279,90 @@ export function applySystemRewardFlavor(state: GameState, flavorInput: SystemRew
   };
 }
 
+export function applySystemEvolutionFlavor(state: GameState, flavorInput: SystemEvolutionFlavor): GameState {
+  const flavor = normalizeSystemEvolutionFlavor(flavorInput);
+  if (!flavor) return state;
+
+  if (flavor.kind === 'class') {
+    const target = state.titles.find((title) => title.key === flavor.key);
+    if (!target || !target.unlocked || !isFlavorableOrigin(target.origin) || !flavor.key.startsWith('SYS_CLASS_')) {
+      return state;
+    }
+
+    const nextClass = flavor.name ?? state.systemProtocol.playerClass;
+    const nextArc = flavor.branch ?? state.systemProtocol.currentArc;
+    const titles = state.titles.map((title) =>
+      title.key === flavor.key
+        ? {
+            ...title,
+            name: nextClass,
+            icon: flavor.icon ?? title.icon,
+            desc: flavor.desc ?? title.desc,
+            effect: flavor.effect ?? title.effect,
+            origin: 'ai' as const,
+          }
+        : title,
+    );
+
+    return {
+      ...state,
+      systemProtocol: {
+        ...state.systemProtocol,
+        playerClass: nextClass,
+        currentArc: nextArc,
+        skillTreeFocus: [
+          `Class path: ${nextClass}.`,
+          ...state.systemProtocol.skillTreeFocus.filter((item) => !item.toLowerCase().startsWith('class path:')),
+        ].slice(0, 4),
+        updatedAt: Date.now(),
+      },
+      titles,
+      logs: [createRewardLog('RANK', `CLASS EVOLVED: ${nextClass}.`), ...state.logs].slice(0, LOG_CAP),
+    };
+  }
+
+  const target = state.skills.find((skill) => skill.key === flavor.key);
+  if (!target || !target.unlocked) return state;
+
+  const skills = state.skills.map((skill): Skill =>
+    skill.key === flavor.key
+      ? {
+          ...skill,
+          name: flavor.name ?? skill.name,
+          icon: flavor.icon ?? skill.icon,
+          desc: flavor.desc ?? skill.desc,
+          origin: 'ai' as const,
+        }
+      : skill,
+  );
+
+  return {
+    ...state,
+    skills,
+    logs: [createRewardLog('SYS', `SKILL BRANCH FLAVOR: ${flavor.name ?? target.name}.`), ...state.logs].slice(0, LOG_CAP),
+  };
+}
+
 function pickSystemReward<T>(items: readonly T[], state: GameState, salt: string): T {
   const seed = `${state.profile?.focus ?? 'system'}:${state.level}:${state.proofStreak}:${state.completedCycles}:${state.failedQuestCount}:${salt}`;
   const hash = seed.split('').reduce((sum, char) => sum + char.charCodeAt(0), 0);
   return items[hash % items.length];
+}
+
+function normalizeSystemEvolutionFlavor(input: SystemEvolutionFlavor): SystemEvolutionFlavor | null {
+  if (!input || (input.kind !== 'class' && input.kind !== 'skill')) return null;
+  const key = clampRewardText(input.key, '', 80);
+  if (!key) return null;
+
+  return {
+    kind: input.kind,
+    key,
+    name: input.name ? clampRewardText(input.name, '', 36).toUpperCase() : undefined,
+    icon: input.icon ? clampRewardText(input.icon, '', 16) : undefined,
+    desc: input.desc ? clampRewardText(input.desc, '', 120) : undefined,
+    effect: input.effect ? clampRewardText(input.effect, '', 100) : undefined,
+    branch: input.branch ? clampRewardText(input.branch, '', 72) : undefined,
+  };
 }
 
 function normalizeSystemRewardFlavor(input: SystemRewardFlavor): SystemRewardFlavor | null {
@@ -242,6 +387,10 @@ function clampRewardText(value: unknown, fallback: string, maxLength: number) {
 
 function isFlavorableOrigin(origin: unknown) {
   return origin === 'system' || origin === 'ai';
+}
+
+function shouldDropFoundationClass(state: GameState) {
+  return state.level >= 3 && state.proofStreak >= 3;
 }
 
 function createRewardLog(type: LogType, text: string): LogEntry {

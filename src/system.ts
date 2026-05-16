@@ -25,9 +25,11 @@ import {
   normalizeSystemProtocol,
 } from './systemProfile';
 import {
+  applySystemEvolutionFlavor,
   applySystemRewardDrops,
   applySystemRewardFlavor,
   getNewlyUnlockedTitles,
+  getSystemEvolutionCandidates,
   getSkillUnlockClue,
   getTitleUnlockClue,
   getTitleProgress,
@@ -51,8 +53,10 @@ export {
   normalizeSystemProtocol,
 } from './systemProfile';
 export {
+  applySystemEvolutionFlavor,
   applySystemRewardFlavor,
   getNewlyUnlockedTitles,
+  getSystemEvolutionCandidates,
   getSkillUnlockClue,
   getTitleUnlockClue,
   getTitleProgress,
@@ -202,6 +206,29 @@ export type SystemRewardFlavor = {
   icon?: string;
   desc?: string;
   effect?: string;
+};
+
+export type SystemEvolutionFlavor = {
+  kind: 'class' | 'skill';
+  key: string;
+  name?: string;
+  icon?: string;
+  desc?: string;
+  effect?: string;
+  branch?: string;
+};
+
+export type SystemEvolutionCandidate = {
+  kind: 'class' | 'skill';
+  key: string;
+  trigger: string;
+  fallback: {
+    name: string;
+    icon?: string;
+    desc: string;
+    effect?: string;
+    branch?: string;
+  };
 };
 
 export type AiPayloadTask = 'generate_quests' | 'chat' | 'review_proof' | 'director_update';

@@ -17,7 +17,7 @@ export function getNewSystemRewardFlavorRequests(previous: GameState, next: Game
   const previousTitleKeys = new Set(previous.titles.map((title) => title.key));
   const previousSkillKeys = new Set(previous.skills.map((skill) => skill.key));
   const titleRequests: RewardFlavorRequest[] = next.titles
-    .filter((title) => title.origin === 'system' && !previousTitleKeys.has(title.key))
+    .filter((title) => title.origin === 'system' && !previousTitleKeys.has(title.key) && !title.key.startsWith('SYS_CLASS_'))
     .map((title) => ({
       kind: 'title',
       key: title.key,

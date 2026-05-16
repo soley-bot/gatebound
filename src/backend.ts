@@ -6,6 +6,7 @@ import {
   SkillKey,
   SystemDirective,
   SystemEventType,
+  SystemEvolutionFlavor,
   SystemProtocol,
   SystemRewardFlavor,
   createSystemProtocol,
@@ -43,6 +44,13 @@ export type GeneratedSystemDirectiveResponse = {
 
 export type GeneratedRewardFlavorResponse = {
   flavor: SystemRewardFlavor;
+  system_log: string;
+  ai_provider?: string;
+  ai_model?: string;
+};
+
+export type GeneratedSystemEvolutionResponse = {
+  evolution: SystemEvolutionFlavor;
   system_log: string;
   ai_provider?: string;
   ai_model?: string;
@@ -168,6 +176,22 @@ export function generateRewardFlavor(input: {
   payload?: unknown;
 }) {
   return invokeFunction<GeneratedRewardFlavorResponse>('generate-reward-flavor', input);
+}
+
+export function generateSystemEvolution(input: {
+  kind: 'class' | 'skill';
+  key: string;
+  trigger: string;
+  fallback: {
+    name: string;
+    icon?: string;
+    desc: string;
+    effect?: string;
+    branch?: string;
+  };
+  payload?: unknown;
+}) {
+  return invokeFunction<GeneratedSystemEvolutionResponse>('generate-system-evolution', input);
 }
 
 export function reviewProof(input: {

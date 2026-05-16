@@ -4,6 +4,7 @@ import {
   completeRemoteQuest,
   generateDailyQuests,
   generateRewardFlavor,
+  generateSystemEvolution,
   generateSystemDirective,
   reviewProof,
   runRemoteDailyReset,
@@ -12,7 +13,7 @@ import {
   GeneratedQuestResponse,
 } from './backend';
 import { isSupabaseConfigured, supabase } from './supabase';
-import { AllocationInput, GameState, SkillKey, SystemDirective, SystemEventType, SystemRewardFlavor } from './system';
+import { AllocationInput, GameState, SkillKey, SystemDirective, SystemEventType, SystemEvolutionFlavor, SystemRewardFlavor } from './system';
 import { normalizeSystemDirective } from './systemDirector';
 
 export async function syncCompleteQuest(questId: string): Promise<void> {
@@ -180,6 +181,37 @@ export async function syncSystemRewardFlavor(input: {
     return data.flavor;
   } catch (err) {
     console.warn('[sync] syncSystemRewardFlavor failed:', err);
+    return null;
+  }
+}
+
+export async function syncSystemEvolutionFlavor(input: {
+  kind: 'class' | 'skill';
+  key: string;
+  trigger: string;
+  fallback: {
+    name: string;
+    icon?: string;
+    desc: string;
+    effect?: string;
+    branch?: string;
+  };
+  payload?: unknown;
+}): Promise<SystemEvolutionFlavor | null> {
+  if (!isSupabaseConfigured) return null;
+  if (!supabase) return null;
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) return null;
+
+    const { data, error } = await generateSystemEvolution(input);
+    if (error || !data?.evolution) {
+      console.warn('[sync] syncSystemEvolutionFlavor failed:', error);
+      return null;
+    }
+    return data.evolution;
+  } catch (err) {
+    console.warn('[sync] syncSystemEvolutionFlavor failed:', err);
     return null;
   }
 }

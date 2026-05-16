@@ -43,6 +43,7 @@ import {
   syncLocalStateBackup,
   syncRegenerateQuests,
   syncSystemDirective,
+  syncSystemEvolutionFlavor,
   syncSystemRewardFlavor,
 } from './src/sync';
 import { useDailyResetCheck } from './src/hooks/useDailyResetCheck';
@@ -81,6 +82,7 @@ import {
   getNewSystemRewardFlavorRequests,
   type RewardFlavorRequest,
 } from './src/rewardFlavor';
+import { buildSystemEvolutionPayload } from './src/systemEvolution';
 import {
   AllocationInput,
   GameState,
@@ -94,8 +96,10 @@ import {
   SystemPersonaKey,
   SystemDirective,
   SystemEventType,
+  SystemEvolutionFlavor,
   SystemRewardFlavor,
   TabKey,
+  applySystemEvolutionFlavor,
   allocateLevelUp,
   calculateCycleDeadline,
   completeQuest,
@@ -104,6 +108,7 @@ import {
   createQuestFromGeneratedInput,
   createStarterProfile,
   getNewlyUnlockedTitles,
+  getSystemEvolutionCandidates,
   getSystemPersona,
   initializeProfile,
   initializeProfileWithQuests,
@@ -382,6 +387,9 @@ export default function App() {
               onApplyDirective={(directive) => {
                 setGame((state) => applySystemDirective(state, directive));
               }}
+              onApplyEvolutionFlavor={(flavor) => {
+                setGame((state) => applySystemEvolutionFlavor(state, flavor));
+              }}
               onApplyRewardFlavor={(flavor) => {
                 setGame((state) => applySystemRewardFlavor(state, flavor));
               }}
@@ -574,6 +582,7 @@ function MainApp({
   onUseSkill,
   onDailyReset,
   onApplyDirective,
+  onApplyEvolutionFlavor,
   onApplyRewardFlavor,
   onRegenerateQuests,
   onReset,
@@ -595,6 +604,7 @@ function MainApp({
   onUseSkill: (skillKey: SkillKey, questId?: string) => void;
   onDailyReset: () => void;
   onApplyDirective: (directive: SystemDirective) => void;
+  onApplyEvolutionFlavor: (flavor: SystemEvolutionFlavor) => void;
   onApplyRewardFlavor: (flavor: SystemRewardFlavor) => void;
   onRegenerateQuests: () => void;
   onReset: () => void;
@@ -683,14 +693,26 @@ function MainApp({
     });
   }
 
+  function triggerSystemEvolutionFlavor(projectedState: GameState, request: ReturnType<typeof getSystemEvolutionCandidates>[number]) {
+    const payload = buildSystemEvolutionPayload(projectedState, request);
+
+    void syncSystemEvolutionFlavor({ ...request, payload }).then((flavor) => {
+      if (flavor) {
+        onApplyEvolutionFlavor(flavor);
+      }
+    });
+  }
+
   function completeFromModal(quest: Quest) {
     const projectedState = completeQuest(game, quest.id);
     const allComplete = projectedState.quests.every((item) => item.status !== 'pending');
     const shareKind: ShareCardKind | null = allComplete ? 'daily_clear' : projectedState.proofStreak > 0 && projectedState.proofStreak % 3 === 0 ? 'proof_streak' : null;
     const rewardFlavorRequests = getNewSystemRewardFlavorRequests(game, projectedState);
+    const evolutionFlavorRequests = getSystemEvolutionCandidates(game, projectedState);
     successHaptic();
     onCompleteQuest(quest.id);
     rewardFlavorRequests.forEach((request) => triggerSystemRewardFlavor(projectedState, request));
+    evolutionFlavorRequests.forEach((request) => triggerSystemEvolutionFlavor(projectedState, request));
     triggerSystemDirective('quest_completed', {
       questId: quest.id,
       summary: `${quest.title} completed and accepted.`,

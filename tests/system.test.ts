@@ -1,5 +1,6 @@
 import {
   SkillKey,
+  applySystemEvolutionFlavor,
   applySystemRewardFlavor,
   allocateLevelUp,
   buildSystemContext,
@@ -8,6 +9,7 @@ import {
   createStarterProfile,
   failQuest,
   getNewlyUnlockedTitles,
+  getSystemEvolutionCandidates,
   getSkillEffectSummary,
   getSkillUnlockClue,
   getStatBand,
@@ -500,6 +502,74 @@ test('AI reward flavor cannot create rewards before deterministic trigger', () =
 
   assert.equal(flavored.skills.some((skill) => skill.key === 'SYS_SKILL_PROOF_SENSE'), false);
   assert.equal(flavored.logs[0]?.text.includes('TRACE MEMORY'), false);
+});
+
+test('class evolution signal appears after deterministic foundation proof', () => {
+  const state = {
+    ...activeState(),
+    xp: 400,
+    level: 3,
+    proofStreak: 2,
+  };
+  const completed = completeQuest(state, state.quests[0].id);
+  const classSignal = completed.titles.find((title) => title.key === 'SYS_CLASS_FOUNDATION');
+  const candidates = getSystemEvolutionCandidates(state, completed);
+
+  assert.ok(classSignal);
+  assert.equal(classSignal?.origin, 'system');
+  assert.equal(candidates.some((candidate) => candidate.kind === 'class' && candidate.key === 'SYS_CLASS_FOUNDATION'), true);
+});
+
+test('AI class evolution can rename class path without changing mechanics', () => {
+  const state = {
+    ...activeState(),
+    xp: 400,
+    level: 3,
+    proofStreak: 2,
+  };
+  const completed = completeQuest(state, state.quests[0].id);
+  const evolved = applySystemEvolutionFlavor(completed, {
+    kind: 'class',
+    key: 'SYS_CLASS_FOUNDATION',
+    name: 'GATE BUILDER',
+    icon: 'diamond',
+    desc: 'The first stable class path formed from repeated proof.',
+    effect: 'Flavor only. No extra stats or XP.',
+    branch: 'Foundation Gate Path',
+    xp: 9999,
+    level: 99,
+  } as any);
+  const classTitle = evolved.titles.find((title) => title.key === 'SYS_CLASS_FOUNDATION');
+
+  assert.equal(evolved.systemProtocol.playerClass, 'GATE BUILDER');
+  assert.equal(evolved.systemProtocol.currentArc, 'Foundation Gate Path');
+  assert.equal(classTitle?.name, 'GATE BUILDER');
+  assert.equal(evolved.xp, completed.xp);
+  assert.equal(evolved.level, completed.level);
+  assert.equal(evolved.rank, completed.rank);
+  assert.equal(evolved.stats.map((stat) => stat.value).join(','), completed.stats.map((stat) => stat.value).join(','));
+});
+
+test('AI skill evolution can branch unlocked skills only', () => {
+  const state = activeState();
+  const evolved = applySystemEvolutionFlavor(state, {
+    kind: 'skill',
+    key: 'BREAKDOWN',
+    name: 'MICRO GATE SPLIT',
+    icon: 'spark',
+    desc: 'Break a quest into smaller gates.',
+    effect: 'Flavor only. No cooldown or cost change.',
+  });
+  const denied = applySystemEvolutionFlavor(state, {
+    kind: 'skill',
+    key: 'REROLL',
+    name: 'LOCKED BRANCH',
+    desc: 'Should not update locked skills.',
+  });
+
+  assert.equal(evolved.skills.find((skill) => skill.key === 'BREAKDOWN')?.name, 'MICRO GATE SPLIT');
+  assert.equal(evolved.skills.find((skill) => skill.key === 'BREAKDOWN')?.mpCost, state.skills.find((skill) => skill.key === 'BREAKDOWN')?.mpCost);
+  assert.equal(denied.skills.find((skill) => skill.key === 'REROLL')?.name, 'REROLL');
 });
 
 test('initializeProfileWithQuests can use an AI-authored system protocol', () => {

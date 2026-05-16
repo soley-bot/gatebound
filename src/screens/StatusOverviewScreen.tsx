@@ -51,6 +51,7 @@ export function StatusOverviewScreen({
               </Text>
               <Text style={styles.identityTitle}>{context.title}</Text>
               <Text style={styles.statusOperatorInline} numberOfLines={1}>USER / {profile?.name ?? 'Unknown User'}</Text>
+              <Text style={styles.statusOperatorInline} numberOfLines={1}>CLASS / {context.protocol.playerClass}</Text>
             </View>
             <View style={styles.statusPersonaStack}>
               <Text style={styles.identityLabel}>SYS</Text>
