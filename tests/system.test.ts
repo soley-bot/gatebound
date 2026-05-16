@@ -1,6 +1,7 @@
 import {
   SkillKey,
   applySystemEvolutionFlavor,
+  applyBossGateFlavor,
   applySystemRewardFlavor,
   allocateLevelUp,
   buildSystemContext,
@@ -9,6 +10,7 @@ import {
   createStarterProfile,
   failQuest,
   getNewlyUnlockedTitles,
+  getBossGateFlavorCandidates,
   getSystemEvolutionCandidates,
   getSkillEffectSummary,
   getSkillUnlockClue,
@@ -19,6 +21,7 @@ import {
   initializeProfile,
   initializeProfileWithQuests,
   normalizeSystemProtocol,
+  regenerateQuests,
   runDailyReset,
   useSkill,
 } from '../src/system';
@@ -570,6 +573,54 @@ test('AI skill evolution can branch unlocked skills only', () => {
   assert.equal(evolved.skills.find((skill) => skill.key === 'BREAKDOWN')?.name, 'MICRO GATE SPLIT');
   assert.equal(evolved.skills.find((skill) => skill.key === 'BREAKDOWN')?.mpCost, state.skills.find((skill) => skill.key === 'BREAKDOWN')?.mpCost);
   assert.equal(denied.skills.find((skill) => skill.key === 'REROLL')?.name, 'REROLL');
+});
+
+test('boss gate appears on deterministic gate cycle and can request AI flavor', () => {
+  const state = {
+    ...activeState(),
+    questCycle: 6,
+  };
+  const next = regenerateQuests(state);
+  const bossQuest = next.quests.find((quest) => quest.difficulty === 'boss');
+  const candidates = getBossGateFlavorCandidates(state, next);
+
+  assert.ok(bossQuest);
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].key, bossQuest?.id);
+});
+
+test('AI boss gate flavor cannot change quest mechanics', () => {
+  const state = {
+    ...activeState(),
+    questCycle: 6,
+  };
+  const next = regenerateQuests(state);
+  const bossQuest = next.quests.find((quest) => quest.difficulty === 'boss');
+
+  assert.ok(bossQuest);
+
+  const flavored = applyBossGateFlavor(next, {
+    key: bossQuest!.id,
+    title: 'First Gate: Proof Breaker',
+    description: 'Face one focused work block and return with proof.',
+    verify: 'Submit note, timer, and proof.',
+    reasoning: 'The gate formed from repeated daily clears.',
+    xpReward: 9999,
+    stake: 99,
+    difficulty: 'easy',
+  } as any);
+  const updatedBoss = flavored.quests.find((quest) => quest.id === bossQuest!.id);
+  const denied = applyBossGateFlavor(next, {
+    key: next.quests[0].id,
+    title: 'Not A Boss',
+    description: 'Should not update normal quest.',
+  });
+
+  assert.equal(updatedBoss?.title, 'First Gate: Proof Breaker');
+  assert.equal(updatedBoss?.xpReward, bossQuest?.xpReward);
+  assert.equal(updatedBoss?.stake, bossQuest?.stake);
+  assert.equal(updatedBoss?.difficulty, 'boss');
+  assert.equal(denied.quests[0].title, next.quests[0].title);
 });
 
 test('initializeProfileWithQuests can use an AI-authored system protocol', () => {

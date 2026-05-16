@@ -41,6 +41,7 @@ import { clearSavedState, loadSavedState, saveState } from './src/storage';
 import { isSupabaseConfigured, supabase } from './src/supabase';
 import {
   syncLocalStateBackup,
+  syncBossGateFlavor,
   syncRegenerateQuests,
   syncSystemDirective,
   syncSystemEvolutionFlavor,
@@ -82,9 +83,11 @@ import {
   getNewSystemRewardFlavorRequests,
   type RewardFlavorRequest,
 } from './src/rewardFlavor';
+import { buildBossGatePayload } from './src/bossGate';
 import { buildSystemEvolutionPayload } from './src/systemEvolution';
 import {
   AllocationInput,
+  BossGateFlavorCandidate,
   GameState,
   Profile,
   Quest,
@@ -119,6 +122,8 @@ import {
   systemPersonas,
   updateActiveTab,
   applySystemRewardFlavor,
+  applyBossGateFlavor,
+  getBossGateFlavorCandidates,
   useSkill,
 } from './src/system';
 
@@ -317,6 +322,36 @@ export default function App() {
     await requestPasswordReset(session.user.email);
   }
 
+  function triggerBossGateFlavor(projectedState: GameState, request: BossGateFlavorCandidate) {
+    const payload = buildBossGatePayload(projectedState, request);
+
+    void syncBossGateFlavor({ ...request, payload }).then((flavor) => {
+      if (flavor) {
+        setGame((state) => applyBossGateFlavor(state, flavor));
+      }
+    });
+  }
+
+  function setRegeneratedQuests(
+    createNext: (state: GameState) => GameState,
+  ) {
+    let projectedState: GameState | null = null;
+    let bossRequests: BossGateFlavorCandidate[] = [];
+
+    setGame((state) => {
+      const next = createNext(state);
+      projectedState = next;
+      bossRequests = getBossGateFlavorCandidates(state, next);
+      return next;
+    });
+
+    setTimeout(() => {
+      const nextState = projectedState;
+      if (!nextState) return;
+      bossRequests.forEach((request) => triggerBossGateFlavor(nextState, request));
+    }, 0);
+  }
+
   async function handleRegenerateQuests() {
     if (!game.profile) return;
     setIsGenerating(true);
@@ -325,14 +360,19 @@ export default function App() {
       if (isSupabaseConfigured && session) {
         const result = await syncRegenerateQuests();
         if (result && result.quests && result.quests.length > 0) {
-          setGame((state) => {
+          setRegeneratedQuests((state) => {
             const next = regenerateQuests(state);
             const dueAt = calculateCycleDeadline();
+            const generatedQuests = result.quests.map((quest, index): Quest =>
+              createQuestFromGeneratedInput(quest, next.questCycle, index, dueAt),
+            );
+            const bossQuest = next.quests.find((quest) => quest.difficulty === 'boss');
+            const quests = bossQuest && !generatedQuests.some((quest) => quest.difficulty === 'boss')
+              ? [...generatedQuests, bossQuest]
+              : generatedQuests;
             return {
               ...next,
-              quests: result.quests.map((quest, index): Quest =>
-                createQuestFromGeneratedInput(quest, next.questCycle, index, dueAt),
-              ),
+              quests,
               lastQuestGenAt: Date.now(),
             };
           });
@@ -340,10 +380,10 @@ export default function App() {
           return;
         }
       }
-      setGame((state) => regenerateQuests(state));
+      setRegeneratedQuests((state) => regenerateQuests(state));
       setSystemNotice('New local quests ready.');
     } catch (error) {
-      setGame((state) => regenerateQuests(state));
+      setRegeneratedQuests((state) => regenerateQuests(state));
       setSystemNotice(error instanceof Error ? `REMOTE REFRESH FAILED / ${error.message}` : 'REMOTE REFRESH FAILED / local fallback.');
     } finally {
       setIsGenerating(false);

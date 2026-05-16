@@ -2,6 +2,7 @@ import {
   allocateRemoteLevelUp,
   backupLocalState,
   completeRemoteQuest,
+  generateBossGate,
   generateDailyQuests,
   generateRewardFlavor,
   generateSystemEvolution,
@@ -13,7 +14,7 @@ import {
   GeneratedQuestResponse,
 } from './backend';
 import { isSupabaseConfigured, supabase } from './supabase';
-import { AllocationInput, GameState, SkillKey, SystemDirective, SystemEventType, SystemEvolutionFlavor, SystemRewardFlavor } from './system';
+import { AllocationInput, BossGateFlavor, GameState, SkillKey, SystemDirective, SystemEventType, SystemEvolutionFlavor, SystemRewardFlavor } from './system';
 import { normalizeSystemDirective } from './systemDirector';
 
 export async function syncCompleteQuest(questId: string): Promise<void> {
@@ -212,6 +213,35 @@ export async function syncSystemEvolutionFlavor(input: {
     return data.evolution;
   } catch (err) {
     console.warn('[sync] syncSystemEvolutionFlavor failed:', err);
+    return null;
+  }
+}
+
+export async function syncBossGateFlavor(input: {
+  key: string;
+  trigger: string;
+  fallback: {
+    title: string;
+    description: string;
+    verify: string;
+    reasoning: string;
+  };
+  payload?: unknown;
+}): Promise<BossGateFlavor | null> {
+  if (!isSupabaseConfigured) return null;
+  if (!supabase) return null;
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) return null;
+
+    const { data, error } = await generateBossGate(input);
+    if (error || !data?.boss_gate) {
+      console.warn('[sync] syncBossGateFlavor failed:', error);
+      return null;
+    }
+    return data.boss_gate;
+  } catch (err) {
+    console.warn('[sync] syncBossGateFlavor failed:', err);
     return null;
   }
 }

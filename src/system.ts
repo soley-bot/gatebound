@@ -47,6 +47,10 @@ export {
   calculateLevel,
 } from './systemProgression';
 export {
+  applyBossGateFlavor,
+  getBossGateFlavorCandidates,
+} from './systemBossGate';
+export {
   createStarterProfile,
   createSystemProtocol,
   normalizeProfile,
@@ -228,6 +232,25 @@ export type SystemEvolutionCandidate = {
     desc: string;
     effect?: string;
     branch?: string;
+  };
+};
+
+export type BossGateFlavor = {
+  key: string;
+  title?: string;
+  description?: string;
+  verify?: string;
+  reasoning?: string;
+};
+
+export type BossGateFlavorCandidate = {
+  key: string;
+  trigger: string;
+  fallback: {
+    title: string;
+    description: string;
+    verify: string;
+    reasoning: string;
   };
 };
 

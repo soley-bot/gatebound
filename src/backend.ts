@@ -1,5 +1,6 @@
 import {
   AllocationInput,
+  BossGateFlavor,
   GameState,
   GeneratedQuestInput,
   Profile,
@@ -51,6 +52,13 @@ export type GeneratedRewardFlavorResponse = {
 
 export type GeneratedSystemEvolutionResponse = {
   evolution: SystemEvolutionFlavor;
+  system_log: string;
+  ai_provider?: string;
+  ai_model?: string;
+};
+
+export type GeneratedBossGateResponse = {
+  boss_gate: BossGateFlavor;
   system_log: string;
   ai_provider?: string;
   ai_model?: string;
@@ -192,6 +200,20 @@ export function generateSystemEvolution(input: {
   payload?: unknown;
 }) {
   return invokeFunction<GeneratedSystemEvolutionResponse>('generate-system-evolution', input);
+}
+
+export function generateBossGate(input: {
+  key: string;
+  trigger: string;
+  fallback: {
+    title: string;
+    description: string;
+    verify: string;
+    reasoning: string;
+  };
+  payload?: unknown;
+}) {
+  return invokeFunction<GeneratedBossGateResponse>('generate-boss-gate', input);
 }
 
 export function reviewProof(input: {
