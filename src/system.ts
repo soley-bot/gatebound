@@ -499,11 +499,17 @@ export function initializeProfile(profile: Profile): GameState {
   };
 }
 
-export function initializeProfileWithQuests(profile: Profile, generatedQuests: GeneratedQuestInput[]): GameState {
+export function initializeProfileWithQuests(
+  profile: Profile,
+  generatedQuests: GeneratedQuestInput[],
+  generatedProtocol?: Partial<SystemProtocol>,
+): GameState {
   const base = createEmptyState();
   const normalizedProfile = normalizeProfile(profile);
   const stats = cloneStats(baselineStats[normalizedProfile.baseline]);
-  const systemProtocol = createSystemProtocol(normalizedProfile, stats);
+  const systemProtocol = generatedProtocol
+    ? normalizeSystemProtocol(generatedProtocol, normalizedProfile, stats)
+    : createSystemProtocol(normalizedProfile, stats);
   const dueAt = calculateCycleDeadline();
   const quests = generatedQuests.map((quest, index) => createQuestFromGeneratedInput(quest, 1, index, dueAt));
 

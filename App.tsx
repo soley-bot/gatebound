@@ -29,6 +29,7 @@ import {
 } from 'react-native';
 
 import {
+  generateSystemProtocol,
   generateDailyQuests,
   requestPasswordReset,
   resendConfirmation,
@@ -75,6 +76,7 @@ import {
   getSystemPersona,
   initializeProfile,
   initializeProfileWithQuests,
+  normalizeSystemProtocol,
   normalizeSavedState,
   regenerateQuests,
   runDailyReset,
@@ -224,14 +226,18 @@ export default function App() {
           throw new Error(profileResult.error);
         }
 
+        const protocolResult = await generateSystemProtocol();
+        const generatedProtocol = protocolResult.data?.protocol
+          ? normalizeSystemProtocol(protocolResult.data.protocol, profile)
+          : undefined;
         const questResult = await generateDailyQuests();
 
         if (questResult.error || !questResult.data?.quests?.length) {
           throw new Error(questResult.error ?? 'The System returned no quests.');
         }
 
-        setGame(initializeProfileWithQuests(profile, questResult.data.quests));
-        setSystemNotice(`AI QUEST CYCLE ONLINE / ${questResult.data.ai_provider ?? 'provider'}:${questResult.data.ai_model ?? 'model'}`);
+        setGame(initializeProfileWithQuests(profile, questResult.data.quests, generatedProtocol));
+        setSystemNotice(`AI SYSTEM ONLINE / ${protocolResult.data?.ai_model ?? 'protocol'} · QUESTS ${questResult.data.ai_model ?? 'model'}`);
         return;
       }
 

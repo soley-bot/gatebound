@@ -10,6 +10,7 @@ import {
   getStatBand,
   initializeProfile,
   initializeProfileWithQuests,
+  normalizeSystemProtocol,
   runDailyReset,
   useSkill,
 } from '../src/system';
@@ -277,6 +278,62 @@ test('compact AI payload carries global protocol without raw history', () => {
   assert.equal(Object.prototype.hasOwnProperty.call(payload.snapshot, 'logs'), false);
   assert.ok(encoded.length <= payload.limits.totalMaxBytes);
   assert.ok(encoded.includes('Asked what to do next.'));
+});
+
+test('initializeProfileWithQuests can use an AI-authored system protocol', () => {
+  const protocol = normalizeSystemProtocol({
+    version: 1,
+    playerClass: 'Awakened Builder',
+    currentArc: 'Prototype Gate Arc',
+    hiddenTrial: 'Prove the app can survive real user pressure.',
+    systemVoice: 'Direct System voice.',
+  });
+  const state = initializeProfileWithQuests(
+    {
+      name: 'Dara',
+      focus: 'ship cloud quests',
+      goals: ['finish auth'],
+      systemPersona: 'MENTOR',
+      baseline: 'advanced',
+      pressureLevel: 'standard',
+      dailyMinutes: 60,
+      proofStyle: 'note',
+    },
+    [
+      {
+        id: 'db-quest-123',
+        title: 'Cloud Link',
+        description: 'Connect the app to the backend.',
+        stat_key: 'INT',
+        difficulty: 'normal',
+        xp_reward: 120,
+        stake: 3,
+        verification_requirements: ['note', 'timer'],
+        ai_reasoning: 'Backend integration is the current bottleneck.',
+        due_at: '2026-05-16T21:00:00.000Z',
+      },
+    ],
+    protocol,
+  );
+
+  assert.equal(state.systemProtocol.playerClass, 'Awakened Builder');
+  assert.equal(state.systemProtocol.currentArc, 'Prototype Gate Arc');
+  assert.equal(state.systemProtocol.tokenBudget.totalMaxBytes, 5200);
+});
+
+test('normalizeSystemProtocol clamps oversized AI protocol fields', () => {
+  const longText = 'x'.repeat(1000);
+  const protocol = normalizeSystemProtocol({
+    version: 1,
+    playerClass: longText,
+    currentArc: longText,
+    rankPath: Array.from({ length: 20 }).map((_, index) => `${index}-${longText}`),
+    tokenBudget: { protocolMaxBytes: 9999, snapshotMaxBytes: 9999, eventMaxBytes: 9999, totalMaxBytes: 9999 },
+  });
+
+  assert.equal(protocol.playerClass.length <= 48, true);
+  assert.equal(protocol.rankPath.length, 4);
+  assert.equal(protocol.tokenBudget.totalMaxBytes, 5200);
 });
 
 test('initializeProfileWithQuests accepts AI generated quest payloads', () => {
