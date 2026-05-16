@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View, StyleSheet } from 'react-native';
 import { syncReviewProof } from '../sync';
 import { uploadProofPhoto } from '../backend';
+import { ProofActionRow } from './proof/ProofActionRow';
+import { loadPicker, type Picker } from './proof/picker';
 
 type Decision = 'accepted' | 'rejected' | 'needs_more_evidence';
 
@@ -12,21 +14,6 @@ type Props = {
   onSubmitted: (result: { decision: Decision; reasoning: string }) => void;
   onCancel: () => void;
 };
-
-type Picker = {
-  launchImageLibraryAsync: (opts?: any) => Promise<any>;
-  requestMediaLibraryPermissionsAsync?: () => Promise<any>;
-};
-
-function loadPicker(): Picker | null {
-  try {
-    const mod = require('expo-image-picker');
-    if (mod && typeof mod.launchImageLibraryAsync === 'function') return mod;
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 export default function ProofForm({ questId, questTitle, verificationRequirements, onSubmitted, onCancel }: Props) {
   const [note, setNote] = useState('');
@@ -200,7 +187,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
             onPress={handleLocalAccept}
             style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
           >
-            <Text style={styles.primaryButtonText}>[ MARK COMPLETE LOCALLY ]</Text>
+            <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>[ MARK COMPLETE LOCALLY ]</Text>
           </Pressable>
         </View>
       ) : null}
@@ -214,32 +201,14 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
               onPress={handleAcknowledge}
               style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
             >
-              <Text style={styles.primaryButtonText}>[ OK ]</Text>
+              <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>[ OK ]</Text>
             </Pressable>
           ) : null}
         </View>
       ) : null}
 
       {phase === 'idle' ? (
-        <View style={styles.actionRow}>
-          <Pressable
-            onPress={onCancel}
-            style={({ pressed }) => [styles.dangerButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.dangerButtonText}>[ ABORT ]</Text>
-          </Pressable>
-          <Pressable
-            onPress={handleSubmit}
-            disabled={!canSubmit}
-            style={({ pressed }) => [
-              styles.primaryButton,
-              !canSubmit && styles.primaryButtonDisabled,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text style={styles.primaryButtonText}>[ TRANSMIT PROOF ]</Text>
-          </Pressable>
-        </View>
+        <ProofActionRow canSubmit={canSubmit} onCancel={onCancel} onSubmit={handleSubmit} />
       ) : null}
     </View>
   );
@@ -374,39 +343,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
   },
-  actionRow: {
-    marginTop: 14,
-    flexDirection: 'row',
-    gap: 10,
-  },
   primaryButton: {
     flex: 1,
+    minHeight: 56,
     backgroundColor: '#38BDF8',
     paddingVertical: 12,
+    paddingHorizontal: 10,
     alignItems: 'center',
-  },
-  primaryButtonDisabled: {
-    opacity: 0.4,
+    justifyContent: 'center',
   },
   primaryButtonText: {
     color: '#06121F',
     fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 12,
-    letterSpacing: 1.6,
-  },
-  dangerButton: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: 'rgba(252, 165, 165, 0.62)',
-    paddingVertical: 12,
-    alignItems: 'center',
-    backgroundColor: 'rgba(7, 24, 48, 0.6)',
-  },
-  dangerButtonText: {
-    color: '#FF5C72',
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 12,
-    letterSpacing: 1.6,
+    fontSize: 11,
+    letterSpacing: 1.1,
+    textAlign: 'center',
   },
   pressed: {
     opacity: 0.7,

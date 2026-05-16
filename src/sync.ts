@@ -1,5 +1,6 @@
 import {
   allocateRemoteLevelUp,
+  backupLocalState,
   completeRemoteQuest,
   generateDailyQuests,
   generateSystemDirective,
@@ -10,7 +11,8 @@ import {
   GeneratedQuestResponse,
 } from './backend';
 import { isSupabaseConfigured } from './supabase';
-import { AllocationInput, SkillKey, SystemDirective, SystemEventType, normalizeSystemDirective } from './system';
+import { AllocationInput, GameState, SkillKey, SystemDirective, SystemEventType } from './system';
+import { normalizeSystemDirective } from './systemDirector';
 
 export async function syncCompleteQuest(questId: string): Promise<void> {
   if (!isSupabaseConfigured) return;
@@ -45,6 +47,17 @@ export async function syncDailyReset(): Promise<void> {
     await runRemoteDailyReset();
   } catch (err) {
     console.warn('[sync] syncDailyReset failed:', err);
+  }
+}
+
+export async function syncLocalStateBackup(state: GameState): Promise<{ error: string | null }> {
+  if (!isSupabaseConfigured) return { error: 'Supabase is not configured.' };
+  try {
+    return await backupLocalState(state);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Cloud backup failed.';
+    console.warn('[sync] syncLocalStateBackup failed:', err);
+    return { error: message };
   }
 }
 

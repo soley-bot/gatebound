@@ -1,0 +1,304 @@
+import {
+  LOG_CAP,
+  fallbackDirectiveCopy,
+} from './systemCatalog';
+import {
+  buildSystemContext,
+  createLog,
+  getStatBand,
+  normalizeSystemProtocol,
+  type AiPayloadEvent,
+  type AiPayloadTask,
+  type GameState,
+  type SystemDirective,
+  type SystemEventType,
+  type SystemProtocol,
+  type SystemProtocolPatch,
+} from './system';
+
+export function buildCompactAiPayload(state: GameState, task: AiPayloadTask, event?: AiPayloadEvent) {
+  const context = buildSystemContext(state);
+  const pendingQuests = state.quests.filter((quest) => quest.status === 'pending');
+  const now = Date.now();
+  const snapshot = {
+    rank: state.rank,
+    level: state.level,
+    title: context.title,
+    hp: `${state.hp}/${state.maxHp}`,
+    mp: `${state.mp}/${state.maxMp}`,
+    xp: state.xp,
+    streaks: {
+      daily: state.dailyStreak,
+      proof: state.proofStreak,
+      boss: state.bossStreak,
+    },
+    profile: {
+      focus: context.profile.focus,
+      goals: context.profile.goals.slice(0, 3),
+      pressure: context.profile.pressureLevel,
+      proof: context.profile.proofStyle,
+      dailyMinutes: context.profile.dailyMinutes,
+    },
+    stats: state.stats.map((stat) => ({
+      key: stat.key,
+      value: stat.value,
+      band: getStatBand(stat.value).label,
+    })),
+    active_quests: pendingQuests.slice(0, 5).map((quest) => ({
+      id: quest.id,
+      title: quest.title,
+      stat: quest.statKey,
+      difficulty: quest.difficulty,
+      dueInMinutes: Math.max(0, Math.ceil((quest.dueAt - now) / 60000)),
+      proof: quest.verify,
+    })),
+    memory: {
+      repeatedFailures: state.aiMemory.repeatedFailures.slice(0, 3),
+      preferredQuestStats: state.aiMemory.preferredQuestStats.slice(0, 3),
+      proofQualityTrend: state.aiMemory.proofQualityTrend,
+      blockers: state.aiMemory.blockers.slice(0, 3),
+    },
+    risk: pendingQuests.length > 0 ? `${pendingQuests.length} pending quest(s) before reset.` : 'No pending quests.',
+  };
+
+  const payload = {
+    protocol_version: 1,
+    task,
+    persona: {
+      key: context.persona.key,
+      name: context.persona.name,
+      archetype: context.persona.archetype,
+      chatDirective: context.persona.chatDirective,
+    },
+    system_protocol: context.protocol,
+    snapshot,
+    event: event ? compactEvent(event) : null,
+    limits: context.protocol.tokenBudget,
+  };
+
+  return trimPayloadToBudget(payload);
+}
+
+export function buildSystemEventPayload(
+  state: GameState,
+  eventType: SystemEventType,
+  event: Partial<Omit<AiPayloadEvent, 'type'>> = {},
+) {
+  return buildCompactAiPayload(state, 'director_update', {
+    type: eventType,
+    summary: event.summary ?? getSystemEventSummary(state, eventType),
+    questId: event.questId,
+    proofDecision: event.proofDecision,
+    xpDelta: event.xpDelta,
+  });
+}
+
+export function normalizeSystemDirective(
+  input: (Partial<Omit<SystemDirective, 'protocolPatch'>> & { protocolPatch?: unknown }) | null | undefined,
+  fallbackEvent: SystemEventType = 'quest_completed',
+): SystemDirective {
+  const fallback = fallbackDirectiveCopy[fallbackEvent];
+  const directive = input ?? {};
+  const protocolPatch = normalizeProtocolPatch(directive.protocolPatch);
+
+  return {
+    notificationTitle: clampText(directive.notificationTitle, fallback.notificationTitle, 48),
+    systemMessage: clampText(directive.systemMessage, fallback.systemMessage, 240),
+    nextAction: clampText(directive.nextAction, fallback.nextAction, 120),
+    unlockHint: clampText(directive.unlockHint, fallback.unlockHint, 120),
+    ...(Object.keys(protocolPatch).length > 0 ? { protocolPatch } : {}),
+  };
+}
+
+export function createFallbackSystemDirective(state: GameState, eventType: SystemEventType): SystemDirective {
+  const protocol = normalizeSystemProtocol(state.systemProtocol, state.profile, state.stats);
+  const pendingCount = state.quests.filter((quest) => quest.status === 'pending').length;
+  const title = state.titles.find((item) => item.unlocked)?.name ?? `${state.rank}-RANK`;
+  const nextQuest = state.quests.find((quest) => quest.status === 'pending');
+  const fallbackByEvent: Record<SystemEventType, SystemDirective> = {
+    quest_completed: {
+      notificationTitle: 'QUEST RESULT',
+      systemMessage: `${protocol.playerClass} proof accepted. ${protocol.currentArc} remains active until the cycle is cleared.`,
+      nextAction: nextQuest ? `Open ${nextQuest.title}.` : 'Regenerate or wait for the next quest cycle.',
+      unlockHint: pendingCount > 0 ? `${pendingCount} objective(s) remain before cycle closure.` : 'Cycle clear signals title evolution later.',
+    },
+    level_up: {
+      notificationTitle: 'LEVEL THRESHOLD',
+      systemMessage: `Level ${state.level} reached. Deterministic allocation is required before growth can stabilize.`,
+      nextAction: 'Allocate every pending stat and skill point.',
+      unlockHint: 'Repeated proof streaks and boss clears reveal future class paths.',
+    },
+    title_unlocked: {
+      notificationTitle: 'TITLE SIGNAL',
+      systemMessage: `${title} resonance detected. The title is evidence of repeated behavior, not a random reward.`,
+      nextAction: 'Inspect Status and continue the active arc.',
+      unlockHint: protocol.hiddenTrial,
+    },
+    daily_reset: {
+      notificationTitle: 'PENALTY DIRECTIVE',
+      systemMessage: 'Daily reset closed the gate. Unfinished objectives were converted into in-app consequences only.',
+      nextAction: 'Review failed objectives, then start a smaller proof-backed action.',
+      unlockHint: 'Recovery streaks can unlock resistance-oriented titles.',
+    },
+    proof_reviewed: {
+      notificationTitle: 'PROOF REVIEW',
+      systemMessage: `Evidence has been evaluated under ${protocol.playerClass} rules. Proof quality now affects future directives.`,
+      nextAction: 'If accepted, complete the quest. If rejected, submit clearer evidence.',
+      unlockHint: 'A strong proof streak sharpens the next title signal.',
+    },
+  };
+
+  return normalizeSystemDirective(fallbackByEvent[eventType], eventType);
+}
+
+export function applySystemDirective(state: GameState, directiveInput: SystemDirective): GameState {
+  const directive = normalizeSystemDirective(directiveInput);
+  const protocolPatch = directive.protocolPatch ?? {};
+  const systemProtocol = normalizeSystemProtocol({
+    ...state.systemProtocol,
+    ...protocolPatch,
+    updatedAt: Object.keys(protocolPatch).length > 0 ? Date.now() : state.systemProtocol.updatedAt,
+  }, state.profile, state.stats);
+
+  return {
+    ...state,
+    systemProtocol,
+    lastDirective: directive,
+    logs: capLogs([
+      createLog('AI', `${directive.notificationTitle}: ${directive.systemMessage}`),
+      ...state.logs,
+    ]),
+  };
+}
+
+function capLogs(logs: GameState['logs']): GameState['logs'] {
+  return logs.length > LOG_CAP ? logs.slice(0, LOG_CAP) : logs;
+}
+
+function getSystemEventSummary(state: GameState, eventType: SystemEventType) {
+  const pendingCount = state.quests.filter((quest) => quest.status === 'pending').length;
+  const summaries: Record<SystemEventType, string> = {
+    quest_completed: `Quest completed. ${pendingCount} pending quest(s) remain.`,
+    level_up: `Level ${state.level} reached with ${state.unallocatedStatPoints} stat point(s) and ${state.unallocatedSkillPoints} skill point(s) pending.`,
+    title_unlocked: 'A title unlock signal was detected from deterministic progression rules.',
+    daily_reset: `Daily reset ran with ${state.failedQuestCount} total failed quest(s) recorded.`,
+    proof_reviewed: 'A quest proof review finished and needs a compact System reaction.',
+  };
+
+  return summaries[eventType];
+}
+
+function normalizeProtocolPatch(input: unknown): SystemProtocolPatch {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return {};
+  }
+
+  const patch = input as Record<string, unknown>;
+  const normalized: SystemProtocolPatch = {};
+
+  if (typeof patch.currentArc === 'string') {
+    normalized.currentArc = clampText(patch.currentArc, '', 72);
+  }
+  if (typeof patch.hiddenTrial === 'string') {
+    normalized.hiddenTrial = clampText(patch.hiddenTrial, '', 120);
+  }
+  if (Array.isArray(patch.questDoctrine)) {
+    normalized.questDoctrine = clampStringList(patch.questDoctrine, [], 4, 140);
+  }
+  if (Array.isArray(patch.skillTreeFocus)) {
+    normalized.skillTreeFocus = clampStringList(patch.skillTreeFocus, [], 4, 100);
+  }
+  if (typeof patch.systemVoice === 'string') {
+    normalized.systemVoice = clampText(patch.systemVoice, '', 180);
+  }
+
+  return normalized;
+}
+
+function compactEvent(event: AiPayloadEvent): AiPayloadEvent {
+  return {
+    type: clampText(event.type, 'event', 48) as SystemEventType,
+    summary: clampText(event.summary, 'System event.', 220),
+    questId: event.questId ? clampText(event.questId, event.questId, 80) : undefined,
+    proofDecision: event.proofDecision,
+    xpDelta: Number.isFinite(event.xpDelta) ? event.xpDelta : undefined,
+  };
+}
+
+function trimPayloadToBudget<T extends {
+  system_protocol: SystemProtocol;
+  snapshot: {
+    active_quests: Array<Record<string, unknown>>;
+    stats: Array<Record<string, unknown>>;
+    memory?: Record<string, unknown>;
+  };
+  limits: SystemProtocol['tokenBudget'];
+}>(payload: T): T {
+  if (byteSize(payload) <= payload.limits.totalMaxBytes) {
+    return payload;
+  }
+
+  const compact = {
+    ...payload,
+    system_protocol: {
+      ...payload.system_protocol,
+      rankPath: payload.system_protocol.rankPath.slice(0, 3),
+      questDoctrine: payload.system_protocol.questDoctrine.slice(0, 2),
+      rewardDoctrine: payload.system_protocol.rewardDoctrine.slice(0, 2),
+      penaltyDoctrine: payload.system_protocol.penaltyDoctrine.slice(0, 2),
+      proofRules: payload.system_protocol.proofRules.slice(0, 3),
+      skillTreeFocus: payload.system_protocol.skillTreeFocus.slice(0, 3),
+      safetyLimits: payload.system_protocol.safetyLimits.slice(0, 3),
+    },
+    snapshot: {
+      ...payload.snapshot,
+      active_quests: payload.snapshot.active_quests.slice(0, 3),
+      stats: payload.snapshot.stats.map((stat) => ({
+        key: stat.key,
+        value: stat.value,
+        band: stat.band,
+      })),
+      memory: payload.snapshot.memory ? {
+        proofQualityTrend: payload.snapshot.memory.proofQualityTrend,
+        blockers: Array.isArray(payload.snapshot.memory.blockers)
+          ? payload.snapshot.memory.blockers.slice(0, 2)
+          : [],
+      } : undefined,
+    },
+  };
+
+  if (byteSize(compact) <= compact.limits.totalMaxBytes) {
+    return compact as T;
+  }
+
+  return {
+    ...compact,
+    system_protocol: {
+      ...compact.system_protocol,
+      statDoctrine: clampText(compact.system_protocol.statDoctrine, compact.system_protocol.statDoctrine, 120),
+      hiddenTrial: clampText(compact.system_protocol.hiddenTrial, compact.system_protocol.hiddenTrial, 80),
+    },
+    snapshot: {
+      ...compact.snapshot,
+      active_quests: compact.snapshot.active_quests.slice(0, 2),
+      memory: undefined,
+    },
+  } as T;
+}
+
+function byteSize(value: unknown) {
+  return JSON.stringify(value).length;
+}
+
+function clampText(value: unknown, fallback: string, maxLength: number) {
+  const text = typeof value === 'string' && value.trim().length > 0 ? value.trim() : fallback;
+  return text.length <= maxLength ? text : `${text.slice(0, Math.max(0, maxLength - 3)).trim()}...`;
+}
+
+function clampStringList(value: unknown, fallback: string[], maxItems: number, maxLength: number) {
+  const source = Array.isArray(value) && value.length > 0 ? value : fallback;
+  return source
+    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    .slice(0, maxItems)
+    .map((item) => clampText(item, '', maxLength));
+}

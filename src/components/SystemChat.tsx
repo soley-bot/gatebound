@@ -1,22 +1,19 @@
 import { useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 'react-native';
 import { syncSystemChat } from '../sync';
-import { GameState, buildCompactAiPayload, buildSystemContext } from '../system';
-
-type Message = { id: string; role: 'user' | 'system'; text: string; ts: number; nextAction?: string; source?: 'ai' | 'local'; error?: boolean };
-
-const quickIntents = [
-  { id: 'coach', label: 'NEXT MOVE', prompt: 'What should I do next right now?' },
-  { id: 'quest', label: 'QUEST HELP', prompt: 'Break down my most important active quest.' },
-  { id: 'review', label: 'FAILURE REVIEW', prompt: 'Review what is most likely blocking me today.' },
-] as const;
+import { GameState, buildSystemContext } from '../system';
+import { buildCompactAiPayload } from '../systemDirector';
+import { MessageBubble, TypingBubble } from './chat/MessageBubble';
+import { PanelCorners } from './chat/PanelCorners';
+import { quickIntents } from './chat/quickIntents';
+import type { ChatMessage } from './chat/types';
 
 function makeId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 export default function SystemChat({ game }: { game: GameState }) {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [pending, setPending] = useState(false);
   const [input, setInput] = useState('');
   const scrollRef = useRef<ScrollView>(null);
@@ -49,13 +46,13 @@ export default function SystemChat({ game }: { game: GameState }) {
 
     if (isGreeting) {
       return {
-        message: `${persona} mode. Signal received. I will keep this compact: one action, one proof, no lecture.`,
+        message: `${persona} mode. I hear you. I can answer normally, then anchor it to your current arc and next proof-backed move.`,
         next_action: quest ? `Open ${quest.title} and submit one proof artifact.` : 'Pull a quest cycle.',
       };
     }
 
     return {
-      message: `${persona} mode. ${protocol.currentArc}. I read your message as a request for direction, not conversation filler.`,
+      message: `${persona} mode. I read this against your current arc: ${protocol.currentArc}. Turn it into one small action that can leave proof today.`,
       next_action: quest ? `Open ${quest.title} and complete the first visible step.` : 'Pull a quest cycle.',
     };
   };
@@ -63,7 +60,7 @@ export default function SystemChat({ game }: { game: GameState }) {
   const onSubmit = async (overrideText?: string, intent = 'coach') => {
     const text = (overrideText ?? input).trim();
     if (!text || pending) return;
-    const userMsg: Message = { id: makeId(), role: 'user', text, ts: Date.now() };
+    const userMsg: ChatMessage = { id: makeId(), role: 'user', text, ts: Date.now() };
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setPending(true);
@@ -96,19 +93,13 @@ export default function SystemChat({ game }: { game: GameState }) {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <View style={styles.cornerTL} />
-        <View style={styles.cornerTR} />
-        <View style={styles.cornerBL} />
-        <View style={styles.cornerBR} />
+        <PanelCorners />
         <Text style={styles.bracketLabel}>[ SYSTEM / DIALOG ]</Text>
         <Text style={styles.subtitle}>Direct channel to The System.</Text>
       </View>
 
       <View style={styles.listPanel}>
-        <View style={styles.cornerTL} />
-        <View style={styles.cornerTR} />
-        <View style={styles.cornerBL} />
-        <View style={styles.cornerBR} />
+        <PanelCorners />
         <ScrollView
           ref={scrollRef}
           style={styles.scroll}
@@ -123,53 +114,13 @@ export default function SystemChat({ game }: { game: GameState }) {
               <Text style={styles.bubbleText}>Ask normally. The System will translate it into the next proof-backed move.</Text>
             </View>
           ) : null}
-          {messages.map((m) => {
-            const isUser = m.role === 'user';
-            return (
-              <View key={m.id} style={[styles.row, isUser ? styles.rowRight : styles.rowLeft]}>
-                <View
-                  style={[
-                    styles.bubble,
-                    isUser ? styles.bubbleUser : styles.bubbleSystem,
-                    m.error && styles.bubbleError,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.bubbleLabel,
-                      isUser ? styles.labelUser : styles.labelSystem,
-                      m.error && styles.labelError,
-                    ]}
-                  >
-                    {isUser ? 'USER' : m.source === 'local' ? 'SYSTEM / LOCAL' : 'SYSTEM / AI'}
-                  </Text>
-                  <Text style={[styles.bubbleText, m.error && styles.textError]}>{m.text}</Text>
-                  {m.nextAction ? (
-                    <View style={styles.nextActionBox}>
-                      <Text style={styles.bubbleLabel}>NEXT ACTION /</Text>
-                      <Text style={styles.nextActionText}>{m.nextAction}</Text>
-                    </View>
-                  ) : null}
-                </View>
-              </View>
-            );
-          })}
-          {pending && (
-            <View style={[styles.row, styles.rowLeft]}>
-              <View style={[styles.bubble, styles.bubbleSystem, styles.bubbleTyping]}>
-                <Text style={[styles.bubbleLabel, styles.labelSystem]}>SYSTEM /</Text>
-                <Text style={styles.typingText}>SYSTEM ANALYZING...</Text>
-              </View>
-            </View>
-          )}
+          {messages.map((m) => <MessageBubble key={m.id} message={m} />)}
+          {pending && <TypingBubble />}
         </ScrollView>
       </View>
 
       <View style={styles.inputPanel}>
-        <View style={styles.cornerTL} />
-        <View style={styles.cornerTR} />
-        <View style={styles.cornerBL} />
-        <View style={styles.cornerBR} />
+        <PanelCorners />
         <View style={styles.quickRow}>
           {quickIntents.map((intent) => (
             <Pressable
@@ -178,7 +129,9 @@ export default function SystemChat({ game }: { game: GameState }) {
               disabled={pending}
               style={({ pressed }) => [styles.quickButton, pressed && styles.transmitPressed]}
             >
-              <Text style={styles.quickText}>{intent.label}</Text>
+              <Text style={styles.quickText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>
+                {intent.label}
+              </Text>
             </Pressable>
           ))}
         </View>
@@ -200,7 +153,14 @@ export default function SystemChat({ game }: { game: GameState }) {
             pressed && !disabled && styles.transmitPressed,
           ]}
         >
-          <Text style={[styles.transmitText, disabled && styles.transmitTextDisabled]}>TRANSMIT</Text>
+          <Text
+            style={[styles.transmitText, disabled && styles.transmitTextDisabled]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.68}
+          >
+            TRANSMIT
+          </Text>
         </Pressable>
       </View>
     </View>
@@ -212,16 +172,6 @@ const PANEL_BORDER = 'rgba(107, 219, 255, 0.34)';
 const PRIMARY = '#38BDF8';
 const TEXT = '#DBF3FF';
 const LABEL = '#BAE6FD';
-const SYSTEM_ACCENT = '#C4B5FD';
-const ERROR = '#FF5C72';
-const ACCENT = '#6BDBFF';
-
-const cornerBase = {
-  position: 'absolute' as const,
-  width: 10,
-  height: 10,
-  borderColor: ACCENT,
-};
 
 const styles = StyleSheet.create({
   container: {
@@ -280,84 +230,17 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '900',
   },
-  row: {
-    width: '100%',
-    flexDirection: 'row',
-  },
-  rowLeft: {
-    justifyContent: 'flex-start',
-  },
-  rowRight: {
-    justifyContent: 'flex-end',
-  },
-  bubble: {
-    maxWidth: '90%',
-    borderWidth: 1,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    gap: 4,
-    backgroundColor: 'rgba(2, 12, 26, 0.72)',
-  },
-  bubbleUser: {
-    borderColor: PRIMARY,
-    minWidth: 76,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
-  },
-  bubbleSystem: {
-    borderColor: SYSTEM_ACCENT,
-    borderLeftWidth: 3,
-    borderLeftColor: ACCENT,
-  },
-  bubbleError: {
-    borderColor: ERROR,
-    borderLeftColor: ERROR,
-  },
-  bubbleTyping: {
-    opacity: 0.85,
-  },
   bubbleLabel: {
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 1.4,
   },
-  labelUser: {
-    color: PRIMARY,
-  },
-  labelSystem: {
-    color: SYSTEM_ACCENT,
-  },
-  labelError: {
-    color: ERROR,
-  },
   bubbleText: {
     color: TEXT,
     fontFamily: 'JetBrainsMono_400Regular',
     fontSize: 13,
     lineHeight: 18,
-  },
-  textError: {
-    color: ERROR,
-  },
-  nextActionBox: {
-    marginTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(107, 219, 255, 0.18)',
-    paddingTop: 8,
-    gap: 4,
-  },
-  nextActionText: {
-    color: '#FDE68A',
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 12,
-    lineHeight: 17,
-  },
-  typingText: {
-    color: LABEL,
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.2,
   },
   inputPanel: {
     position: 'relative',
@@ -387,6 +270,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   quickButton: {
+    minHeight: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: 'rgba(125, 211, 252, 0.32)',
     backgroundColor: 'rgba(56, 189, 248, 0.1)',
@@ -396,10 +282,12 @@ const styles = StyleSheet.create({
   quickText: {
     color: LABEL,
     fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 10,
-    letterSpacing: 1.1,
+    fontSize: 9,
+    letterSpacing: 0.8,
+    textAlign: 'center',
   },
   transmit: {
+    minHeight: 44,
     borderWidth: 1,
     borderColor: PRIMARY,
     backgroundColor: 'rgba(56, 189, 248, 0.16)',
@@ -418,37 +306,10 @@ const styles = StyleSheet.create({
     fontFamily: 'ChakraPetch_700Bold',
     fontSize: 14,
     fontWeight: '800',
-    letterSpacing: 2,
+    letterSpacing: 1.4,
+    textAlign: 'center',
   },
   transmitTextDisabled: {
     color: 'rgba(186, 230, 253, 0.4)',
-  },
-  cornerTL: {
-    ...cornerBase,
-    top: -1,
-    left: -1,
-    borderTopWidth: 2,
-    borderLeftWidth: 2,
-  },
-  cornerTR: {
-    ...cornerBase,
-    top: -1,
-    right: -1,
-    borderTopWidth: 2,
-    borderRightWidth: 2,
-  },
-  cornerBL: {
-    ...cornerBase,
-    bottom: -1,
-    left: -1,
-    borderBottomWidth: 2,
-    borderLeftWidth: 2,
-  },
-  cornerBR: {
-    ...cornerBase,
-    bottom: -1,
-    right: -1,
-    borderBottomWidth: 2,
-    borderRightWidth: 2,
   },
 });

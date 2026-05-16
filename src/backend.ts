@@ -1,5 +1,6 @@
 import {
   AllocationInput,
+  GameState,
   GeneratedQuestInput,
   Profile,
   SkillKey,
@@ -201,6 +202,32 @@ export async function updateProfile(profile: Profile) {
   }
 
   const { error } = await upsertProfileRow(userData.user.id, normalizedProfile);
+
+  return { error: error?.message ?? null };
+}
+
+export async function backupLocalState(state: GameState) {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError || !userData.user) {
+    return { error: userError?.message ?? 'Not signed in.' };
+  }
+
+  const profile = normalizeProfile(state.profile ?? {});
+  const { error: profileError } = await upsertProfileRow(userData.user.id, profile);
+
+  if (profileError) {
+    return { error: profileError.message };
+  }
+
+  const { error } = await client
+    .from('profiles')
+    .update({
+      system_state: state,
+      system_state_uploaded_at: new Date().toISOString(),
+    })
+    .eq('user_id', userData.user.id);
 
   return { error: error?.message ?? null };
 }

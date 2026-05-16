@@ -14,10 +14,10 @@ const chatSchema = {
 
 function personaDirective(key: string) {
   const directives: Record<string, string> = {
-    MONARCH: 'Monarch: speak like a cold ruler. Command, do not ramble. End with one order.',
+    MONARCH: 'Monarch: speak like a calm ruler. Be decisive, composed, and direct. End with one order.',
     TACTICIAN: 'Tactician: speak like a battle strategist. Diagnose, plan, then assign one move.',
     MENTOR: 'Mentor: speak like a strict teacher. Clarify, steady the user, then assign one achievable step.',
-    RIVAL: 'Rival: speak like a competitive challenger. Provoke safely, challenge excuses, then set a finish line.',
+    RIVAL: 'Rival: speak like a competitive challenger. Push with controlled pressure, never insult, then set a finish line.',
   };
 
   return directives[key] ?? directives.TACTICIAN;
@@ -67,7 +67,9 @@ Deno.serve(async (req) => {
         personaDirective(String(context?.system_persona ?? payloadPersonaKey(compactPayload) ?? 'TACTICIAN')),
         'Use the compact System payload, not raw history. Treat system_protocol as the global ruleset.',
         'If the payload came from local app state, still answer from that payload instead of asking for setup.',
+        'If the user greets you or speaks casually, acknowledge it naturally before giving the next action.',
         'Do not produce generic motivation. Use class, arc, hidden trial, stats, active quests, rank, streaks, and stated focus.',
+        'Do not scold the user or describe their message as filler.',
         'Keep the message under 90 words. Give one concrete next action the app can display separately.',
         'Stay safe, constructive, and non-abusive. No medical, financial, or dangerous advice.',
       ].join(' '),

@@ -8,12 +8,14 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test:system": "tsc -p tsconfig.test.json && node .tmp-test/tests/system.test.js"
+    "test:system": "tsc -p tsconfig.test.json && node .tmp-test/tests/system.test.js",
+    "verify:expo": "npm run typecheck && npm run test:system && npx expo install --check"
   },
   "dependencies": {
     "@expo-google-fonts/chakra-petch": "^0.4.1",
     "@expo-google-fonts/jetbrains-mono": "^0.4.1",
     "@expo/metro-runtime": "~6.1.2",
+    "@expo/vector-icons": "^15.0.3",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@supabase/supabase-js": "^2.105.4",
     "expo": "~54.0.33",
@@ -31,6 +33,9 @@
     "@playwright/test": "^1.60.0",
     "@types/react": "~19.1.0",
     "typescript": "~5.9.2"
+  },
+  "overrides": {
+    "postcss": "^8.5.14"
   },
   "private": true
 }

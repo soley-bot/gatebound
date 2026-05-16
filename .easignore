@@ -1,0 +1,17 @@
+node_modules/
+.expo/
+.tmp-test/
+output/
+.agents/
+.expo-open-app*.log
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# Local-only secrets and generated native folders.
+.env*.local
+ios/
+android/
+
+# Local Supabase and test caches are not needed in cloud build uploads.
+supabase/.temp/

@@ -1,3 +1,57 @@
+import {
+  LOG_CAP,
+  baselineStats,
+  defaultStats,
+  defaultTitles,
+  skillCatalog,
+  statBands,
+  systemPersonas,
+} from './systemCatalog';
+import {
+  calculateAllocationReward,
+  calculateCycleDeadline,
+  calculateLevel,
+  calculateQuestPenalty,
+  calculateRank,
+  calculateStatLoss,
+  clampXp,
+  mergePendingAllocation,
+  sumStatSpend,
+} from './systemProgression';
+import {
+  createStarterProfile,
+  createSystemProtocol,
+  normalizeProfile,
+  normalizeSystemProtocol,
+} from './systemProfile';
+import {
+  applySystemRewardDrops,
+  getNewlyUnlockedTitles,
+  getTitleProgress,
+  unlockTitles,
+} from './systemRewards';
+
+export {
+  defaultStats,
+  skillCatalog,
+  statBands,
+  systemPersonas,
+} from './systemCatalog';
+export {
+  calculateCycleDeadline,
+  calculateLevel,
+} from './systemProgression';
+export {
+  createStarterProfile,
+  createSystemProtocol,
+  normalizeProfile,
+  normalizeSystemProtocol,
+} from './systemProfile';
+export {
+  getNewlyUnlockedTitles,
+  getTitleProgress,
+} from './systemRewards';
+
 export type StatKey = 'STR' | 'AGI' | 'VIT' | 'INT' | 'SNS' | 'CHA';
 
 export type QuestStatus = 'pending' | 'complete' | 'failed';
@@ -10,7 +64,7 @@ export type LogType = 'SYS' | 'ACK' | 'ERR' | 'AI' | 'RANK' | 'USER';
 
 export type TabKey = 'Status' | 'Quests' | 'Skills' | 'Log' | 'Chat' | 'Settings';
 
-export type SkillKey = 'REROLL' | 'SHIELD' | 'OVERDRIVE' | 'TIME_EXTEND' | 'BREAKDOWN';
+export type SkillKey = string;
 
 export type SystemPersonaKey = 'MONARCH' | 'TACTICIAN' | 'MENTOR' | 'RIVAL';
 export type BaselineKey = 'beginner' | 'intermediate' | 'advanced';
@@ -80,6 +134,7 @@ export type Skill = {
   cooldownUntil: number | null;
   unlockRequirement: string;
   desc: string;
+  origin?: 'core' | 'system' | 'ai';
 };
 
 export type SystemPersona = {
@@ -150,14 +205,16 @@ export type StatBand = {
   description: string;
 };
 
-export type TitleKey = 'THE_PERSISTENT' | 'IRON_WILL' | 'NIGHT_HUNTER' | 'PROOF_BEARER';
+export type TitleKey = string;
 
 export type Title = {
   key: TitleKey;
   name: string;
+  icon?: string;
   unlocked: boolean;
   desc: string;
   effect: string;
+  origin?: 'core' | 'system' | 'ai';
 };
 
 export type TitleProgress = {
@@ -250,216 +307,9 @@ export type GameState = {
   lastDirective: SystemDirective | null;
 };
 
-const LOG_CAP = 100;
-
 function capLogs(logs: LogEntry[]): LogEntry[] {
   return logs.length > LOG_CAP ? logs.slice(0, LOG_CAP) : logs;
 }
-
-const rankMilestones = [
-  { rank: 'S', level: 50, completedCycles: 180, bossStreak: 12 },
-  { rank: 'A', level: 35, completedCycles: 100, bossStreak: 8 },
-  { rank: 'B', level: 22, completedCycles: 55, bossStreak: 5 },
-  { rank: 'C', level: 12, completedCycles: 25, bossStreak: 3 },
-  { rank: 'D', level: 5, completedCycles: 7, bossStreak: 1 },
-  { rank: 'E', level: 1, completedCycles: 0, bossStreak: 0 },
-];
-
-const difficultyXpRanges: Record<QuestDifficulty, { min: number; max: number; penaltyRatio: number }> = {
-  easy: { min: 40, max: 70, penaltyRatio: 0.25 },
-  normal: { min: 80, max: 140, penaltyRatio: 0.4 },
-  hard: { min: 150, max: 240, penaltyRatio: 0.55 },
-  boss: { min: 300, max: 600, penaltyRatio: 0.7 },
-};
-
-const AI_TOKEN_BUDGET = {
-  protocolMaxBytes: 2600,
-  snapshotMaxBytes: 1400,
-  eventMaxBytes: 700,
-  totalMaxBytes: 5200,
-};
-
-export const defaultStats: Stat[] = [
-  { key: 'STR', label: 'Strength', value: 12 },
-  { key: 'AGI', label: 'Agility', value: 14 },
-  { key: 'VIT', label: 'Vitality', value: 18 },
-  { key: 'INT', label: 'Intellect', value: 16 },
-  { key: 'SNS', label: 'Sense', value: 10 },
-  { key: 'CHA', label: 'Charisma', value: 11 },
-];
-
-export const statBands: Array<{ min: number; max: number; band: StatBand }> = [
-  { min: 0, max: 9, band: { label: 'Dormant', range: '0-9', description: 'Untrained. The System sees this as unstable.' } },
-  { min: 10, max: 19, band: { label: 'Novice', range: '10-19', description: 'Early control. Usable, but easy to disrupt.' } },
-  { min: 20, max: 39, band: { label: 'Trained', range: '20-39', description: 'Reliable under normal pressure.' } },
-  { min: 40, max: 59, band: { label: 'Adept', range: '40-59', description: 'Strong enough to alter skill efficiency.' } },
-  { min: 60, max: 79, band: { label: 'Elite', range: '60-79', description: 'High performance. The System adapts around it.' } },
-  { min: 80, max: 100, band: { label: 'Master', range: '80-100', description: 'Rare control. Major mechanical advantage.' } },
-];
-
-export const systemPersonas: SystemPersona[] = [
-  {
-    key: 'MONARCH',
-    name: 'Monarch',
-    archetype: 'cold ruler',
-    tone: 'commanding, severe, concise',
-    chatDirective: 'Issue orders, name the weakness, and end with one non-negotiable next action.',
-    questDirective: 'Generate ambitious quests with visible proof and high accountability.',
-  },
-  {
-    key: 'TACTICIAN',
-    name: 'Tactician',
-    archetype: 'battle strategist',
-    tone: 'analytical, precise, tactical',
-    chatDirective: 'Diagnose the situation, give a short plan, and explain why the next move matters.',
-    questDirective: 'Generate practical quests with clear sequencing and measurable outcomes.',
-  },
-  {
-    key: 'MENTOR',
-    name: 'Mentor',
-    archetype: 'strict teacher',
-    tone: 'firm, calm, protective',
-    chatDirective: 'Correct gently, reduce confusion, and give one achievable next step.',
-    questDirective: 'Generate sustainable quests that build discipline without overwhelming the user.',
-  },
-  {
-    key: 'RIVAL',
-    name: 'Rival',
-    archetype: 'provoking challenger',
-    tone: 'competitive, sharp, energetic',
-    chatDirective: 'Challenge excuses, keep it safe, and turn the answer into a dare with a clear finish line.',
-    questDirective: 'Generate quests that feel like direct challenges with fast feedback.',
-  },
-];
-
-export const skillCatalog: Skill[] = [
-  {
-    key: 'REROLL',
-    name: 'REROLL',
-    icon: '↻',
-    level: 0,
-    maxLevel: 3,
-    unlocked: false,
-    type: 'active',
-    mpCost: 15,
-    cd: '12h',
-    cooldownHours: 12,
-    cooldownUntil: null,
-    unlockRequirement: 'Spend 1 skill point.',
-    desc: 'Replace one active quest with a recalibrated objective.',
-  },
-  {
-    key: 'SHIELD',
-    name: 'SHIELD',
-    icon: '◇',
-    level: 0,
-    maxLevel: 3,
-    unlocked: false,
-    type: 'active',
-    mpCost: 25,
-    cd: '24h',
-    cooldownHours: 24,
-    cooldownUntil: null,
-    unlockRequirement: 'Spend 1 skill point.',
-    desc: 'Block the next failed-quest penalty. The failure is still recorded.',
-  },
-  {
-    key: 'OVERDRIVE',
-    name: 'OVERDRIVE',
-    icon: '⚡',
-    level: 0,
-    maxLevel: 3,
-    unlocked: false,
-    type: 'active',
-    mpCost: 20,
-    cd: '24h',
-    cooldownHours: 24,
-    cooldownUntil: null,
-    unlockRequirement: 'Spend 1 skill point.',
-    desc: 'The next accepted quest grants bonus EXP.',
-  },
-  {
-    key: 'TIME_EXTEND',
-    name: 'TIME EXTEND',
-    icon: '⌛',
-    level: 0,
-    maxLevel: 2,
-    unlocked: false,
-    type: 'active',
-    mpCost: 40,
-    cd: '48h',
-    cooldownHours: 48,
-    cooldownUntil: null,
-    unlockRequirement: 'Reach level 3 and spend 1 skill point.',
-    desc: 'Add two hours to today\'s remaining quest deadlines.',
-  },
-  {
-    key: 'BREAKDOWN',
-    name: 'BREAKDOWN',
-    icon: '✦',
-    level: 1,
-    maxLevel: 3,
-    unlocked: true,
-    type: 'active',
-    mpCost: 10,
-    cd: '6h',
-    cooldownHours: 6,
-    cooldownUntil: null,
-    unlockRequirement: 'Starter System utility.',
-    desc: 'Split one quest into smaller execution steps.',
-  },
-];
-
-const baselineStats: Record<BaselineKey, Stat[]> = {
-  beginner: [
-    { key: 'STR', label: 'Strength', value: 9 },
-    { key: 'AGI', label: 'Agility', value: 9 },
-    { key: 'VIT', label: 'Vitality', value: 10 },
-    { key: 'INT', label: 'Intellect', value: 12 },
-    { key: 'SNS', label: 'Sense', value: 8 },
-    { key: 'CHA', label: 'Charisma', value: 8 },
-  ],
-  intermediate: defaultStats,
-  advanced: [
-    { key: 'STR', label: 'Strength', value: 22 },
-    { key: 'AGI', label: 'Agility', value: 24 },
-    { key: 'VIT', label: 'Vitality', value: 26 },
-    { key: 'INT', label: 'Intellect', value: 28 },
-    { key: 'SNS', label: 'Sense', value: 21 },
-    { key: 'CHA', label: 'Charisma', value: 21 },
-  ],
-};
-
-const defaultTitles: Title[] = [
-  {
-    key: 'THE_PERSISTENT',
-    name: 'THE PERSISTENT',
-    unlocked: false,
-    desc: 'Granted by a 7-day completion streak.',
-    effect: '+5% EXP on accepted quests.',
-  },
-  {
-    key: 'IRON_WILL',
-    name: 'IRON WILL',
-    unlocked: false,
-    desc: 'Granted after recovering from repeated failed quests.',
-    effect: 'Small resistance to in-app penalties.',
-  },
-  {
-    key: 'NIGHT_HUNTER',
-    name: 'NIGHT HUNTER',
-    unlocked: false,
-    desc: 'Granted by completing late-night quest cycles.',
-    effect: 'Improves time-related skill tuning.',
-  },
-  {
-    key: 'PROOF_BEARER',
-    name: 'PROOF BEARER',
-    unlocked: false,
-    desc: 'Granted by a strong proof acceptance streak.',
-    effect: 'Improves proof leniency slightly.',
-  },
-];
 
 export function createEmptyState(): GameState {
   const stats = cloneStats(defaultStats);
@@ -941,190 +791,8 @@ export function normalizeSavedState(state: Partial<GameState>): GameState {
   return recalculateDerivedState(merged);
 }
 
-export function normalizeProfile(profile: Partial<Profile>): Profile {
-  return {
-    name: profile.name?.trim() || 'Unknown User',
-    focus: profile.focus?.trim() || 'build discipline',
-    goals: Array.isArray(profile.goals) ? profile.goals.filter(Boolean) : [],
-    systemPersona: isSystemPersona(profile.systemPersona) ? profile.systemPersona : 'TACTICIAN',
-    baseline: isBaseline(profile.baseline) ? profile.baseline : 'intermediate',
-    pressureLevel: isPressureLevel(profile.pressureLevel) ? profile.pressureLevel : 'standard',
-    dailyMinutes: Number.isFinite(profile.dailyMinutes) ? Math.max(15, Math.min(240, Math.round(profile.dailyMinutes ?? 60))) : 60,
-    proofStyle: isProofStyle(profile.proofStyle) ? profile.proofStyle : 'mixed',
-  };
-}
-
-export function createStarterProfile(scanMaterial = ''): Profile {
-  const material = scanMaterial.trim();
-
-  return normalizeProfile({
-    name: 'Unknown Operator',
-    focus: material ? summarizeScanMaterialFocus(material) : 'observe and calibrate',
-    goals: [],
-    systemPersona: 'TACTICIAN',
-    baseline: 'intermediate',
-    pressureLevel: 'standard',
-    dailyMinutes: 60,
-    proofStyle: 'mixed',
-  });
-}
-
-function summarizeScanMaterialFocus(material: string) {
-  const firstSignal = material
-    .split(/[.\r\n]/)
-    .map((line) => line.trim())
-    .find(Boolean) ?? material;
-  const cleaned = firstSignal
-    .replace(/^i\s+(have|am|work|want|need|study|lead|build)\s+/i, '')
-    .replace(/^(a|an|the)\s+/i, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const words = cleaned.split(/\s+/).filter(Boolean).slice(0, 5).join(' ');
-
-  return clampText(words || 'observe and calibrate', 'observe and calibrate', 48).toLowerCase();
-}
-
-export function createSystemProtocol(profileInput: Partial<Profile> | null, stats: Stat[] = defaultStats): SystemProtocol {
-  const profile = normalizeProfile(profileInput ?? {});
-  const persona = getSystemPersona(profile.systemPersona);
-  const strongest = getStrongestStat(stats);
-  const weakest = getWeakestStat(stats);
-  const classPrefix: Record<SystemPersonaKey, string> = {
-    MONARCH: 'Sovereign',
-    TACTICIAN: 'Tactical',
-    MENTOR: 'Disciplined',
-    RIVAL: 'Relentless',
-  };
-  const classSuffix = profile.proofStyle === 'photo'
-    ? 'Witness'
-    : profile.proofStyle === 'timer'
-    ? 'Executor'
-    : profile.proofStyle === 'note'
-    ? 'Scribe'
-    : 'Operator';
-
-  return normalizeSystemProtocol({
-    version: 1,
-    playerClass: `${classPrefix[profile.systemPersona]} ${classSuffix}`,
-    currentArc: `${toTitleCase(profile.focus)} Foundation Arc`,
-    hiddenTrial: `Convert ${profile.focus} into proof before pressure increases.`,
-    statDoctrine: `Primary edge ${strongest}; weakest signal ${weakest}. Stats must change quest pressure, skill efficiency, and proof expectations.`,
-    rankPath: ['E: prove daily compliance', 'D: complete a weekly boss cycle', 'C+: unlock specialized class trials'],
-    questDoctrine: [
-      persona.questDirective,
-      `Respect daily budget ${profile.dailyMinutes}m and pressure ${profile.pressureLevel}.`,
-      'Generate main, side, and proof quests from the current arc rather than generic habits.',
-    ],
-    rewardDoctrine: [
-      'Reward proof-backed action with XP, stat pressure, title hints, and skill unlock clues.',
-      'Early rewards should be frequent; later rank gains require harder trials.',
-    ],
-    penaltyDoctrine: [
-      'Penalties are in-app only: XP loss, stat decay, streak reset, or recalibration.',
-      'Never use shame, money punishment, device locks, unsafe fitness, or medical claims.',
-    ],
-    proofRules: [
-      `Preferred proof: ${profile.proofStyle}.`,
-      'Accept evidence that reasonably matches the quest, even if imperfect.',
-      'Ask for more evidence before rejection when effort is plausible.',
-    ],
-    skillTreeFocus: [
-      `${strongest} creates advantage.`,
-      `${weakest} needs controlled training.`,
-      'INT lowers MP cost; AGI lowers cooldown; proof streaks unlock titles.',
-    ],
-    systemVoice: `${persona.name}: ${persona.chatDirective}`,
-    safetyLimits: [
-      'Constructive pressure only.',
-      'No dangerous, abusive, financial, medical, or coercive instructions.',
-      'The deterministic app enforces numeric limits.',
-    ],
-    tokenBudget: AI_TOKEN_BUDGET,
-    updatedAt: Date.now(),
-  }, profile, stats);
-}
-
-export function normalizeSystemProtocol(
-  protocolInput: Partial<SystemProtocol> | undefined,
-  profileInput: Partial<Profile> | null = null,
-  stats: Stat[] = defaultStats,
-): SystemProtocol {
-  if (!protocolInput || protocolInput.version !== 1) {
-    if (protocolInput === undefined) {
-      return createSystemProtocol(profileInput, stats);
-    }
-  }
-
-  const profile = normalizeProfile(profileInput ?? {});
-  const persona = getSystemPersona(profile.systemPersona);
-  const fallbackClass = `${persona.name} Operator`;
-  const protocol = protocolInput ?? {};
-
-  return {
-    version: 1,
-    playerClass: clampText(protocol.playerClass, fallbackClass, 48),
-    currentArc: clampText(protocol.currentArc, `${toTitleCase(profile.focus)} Foundation Arc`, 72),
-    hiddenTrial: clampText(protocol.hiddenTrial, `Prove ${profile.focus} through evidence.`, 120),
-    statDoctrine: clampText(protocol.statDoctrine, 'Stats alter quests, skills, proof, and penalties.', 180),
-    rankPath: clampStringList(protocol.rankPath, ['E: stabilize', 'D: specialize', 'C+: evolve'], 4, 72),
-    questDoctrine: clampStringList(protocol.questDoctrine, [persona.questDirective], 4, 140),
-    rewardDoctrine: clampStringList(protocol.rewardDoctrine, ['Reward proof-backed action with XP, stat pressure, and unlock hints.'], 3, 140),
-    penaltyDoctrine: clampStringList(protocol.penaltyDoctrine, ['Use in-app consequences only.'], 3, 140),
-    proofRules: clampStringList(protocol.proofRules, [`Preferred proof: ${profile.proofStyle}.`], 4, 120),
-    skillTreeFocus: clampStringList(protocol.skillTreeFocus, ['Skills evolve from repeated behavior and stat growth.'], 4, 100),
-    systemVoice: clampText(protocol.systemVoice, `${persona.name}: ${persona.chatDirective}`, 180),
-    safetyLimits: clampStringList(protocol.safetyLimits, ['No dangerous, abusive, financial, medical, or coercive instructions.'], 4, 130),
-    tokenBudget: {
-      ...AI_TOKEN_BUDGET,
-      ...protocol.tokenBudget,
-      totalMaxBytes: Math.min(protocol.tokenBudget?.totalMaxBytes ?? AI_TOKEN_BUDGET.totalMaxBytes, AI_TOKEN_BUDGET.totalMaxBytes),
-    },
-    updatedAt: Number.isFinite(protocol.updatedAt) ? Number(protocol.updatedAt) : Date.now(),
-  };
-}
-
 export function getStatBand(value: number): StatBand {
   return statBands.find(({ min, max }) => value >= min && value <= max)?.band ?? statBands[statBands.length - 1].band;
-}
-
-export function getTitleProgress(state: GameState, titleKey: TitleKey): TitleProgress {
-  const progressByTitle: Record<TitleKey, { current: number; target: number; label: string }> = {
-    THE_PERSISTENT: {
-      current: state.dailyStreak,
-      target: 7,
-      label: 'daily completion streak',
-    },
-    IRON_WILL: {
-      current: state.failedQuestCount,
-      target: 3,
-      label: 'recorded recovery failures',
-    },
-    NIGHT_HUNTER: {
-      current: state.completedCycles,
-      target: 5,
-      label: 'completed quest cycles',
-    },
-    PROOF_BEARER: {
-      current: state.proofStreak,
-      target: 10,
-      label: 'accepted proof streak',
-    },
-  };
-  const progress = progressByTitle[titleKey];
-
-  return {
-    ...progress,
-    current: Math.max(0, progress.current),
-    complete: progress.current >= progress.target,
-  };
-}
-
-export function getNewlyUnlockedTitles(previous: GameState, next: GameState): Title[] {
-  return next.titles.filter((title) =>
-    title.unlocked && !previous.titles.some((previousTitle) =>
-      previousTitle.key === title.key && previousTitle.unlocked,
-    ),
-  );
 }
 
 export function getSystemPersona(key: SystemPersonaKey): SystemPersona {
@@ -1177,161 +845,6 @@ export function buildSystemContext(state: GameState) {
   };
 }
 
-export function buildCompactAiPayload(state: GameState, task: AiPayloadTask, event?: AiPayloadEvent) {
-  const context = buildSystemContext(state);
-  const pendingQuests = state.quests.filter((quest) => quest.status === 'pending');
-  const now = Date.now();
-  const snapshot = {
-    rank: state.rank,
-    level: state.level,
-    title: context.title,
-    hp: `${state.hp}/${state.maxHp}`,
-    mp: `${state.mp}/${state.maxMp}`,
-    xp: state.xp,
-    streaks: {
-      daily: state.dailyStreak,
-      proof: state.proofStreak,
-      boss: state.bossStreak,
-    },
-    profile: {
-      focus: context.profile.focus,
-      goals: context.profile.goals.slice(0, 3),
-      pressure: context.profile.pressureLevel,
-      proof: context.profile.proofStyle,
-      dailyMinutes: context.profile.dailyMinutes,
-    },
-    stats: state.stats.map((stat) => ({
-      key: stat.key,
-      value: stat.value,
-      band: getStatBand(stat.value).label,
-    })),
-    active_quests: pendingQuests.slice(0, 5).map((quest) => ({
-      id: quest.id,
-      title: quest.title,
-      stat: quest.statKey,
-      difficulty: quest.difficulty,
-      dueInMinutes: Math.max(0, Math.ceil((quest.dueAt - now) / 60000)),
-      proof: quest.verify,
-    })),
-    memory: {
-      repeatedFailures: state.aiMemory.repeatedFailures.slice(0, 3),
-      preferredQuestStats: state.aiMemory.preferredQuestStats.slice(0, 3),
-      proofQualityTrend: state.aiMemory.proofQualityTrend,
-      blockers: state.aiMemory.blockers.slice(0, 3),
-    },
-    risk: pendingQuests.length > 0 ? `${pendingQuests.length} pending quest(s) before reset.` : 'No pending quests.',
-  };
-
-  const payload = {
-    protocol_version: 1,
-    task,
-    persona: {
-      key: context.persona.key,
-      name: context.persona.name,
-      archetype: context.persona.archetype,
-      chatDirective: context.persona.chatDirective,
-    },
-    system_protocol: context.protocol,
-    snapshot,
-    event: event ? compactEvent(event) : null,
-    limits: context.protocol.tokenBudget,
-  };
-
-  return trimPayloadToBudget(payload);
-}
-
-export function buildSystemEventPayload(
-  state: GameState,
-  eventType: SystemEventType,
-  event: Partial<Omit<AiPayloadEvent, 'type'>> = {},
-) {
-  return buildCompactAiPayload(state, 'director_update', {
-    type: eventType,
-    summary: event.summary ?? getSystemEventSummary(state, eventType),
-    questId: event.questId,
-    proofDecision: event.proofDecision,
-    xpDelta: event.xpDelta,
-  });
-}
-
-export function normalizeSystemDirective(
-  input: (Partial<Omit<SystemDirective, 'protocolPatch'>> & { protocolPatch?: unknown }) | null | undefined,
-  fallbackEvent: SystemEventType = 'quest_completed',
-): SystemDirective {
-  const fallback = fallbackDirectiveCopy[fallbackEvent];
-  const directive = input ?? {};
-  const protocolPatch = normalizeProtocolPatch(directive.protocolPatch);
-
-  return {
-    notificationTitle: clampText(directive.notificationTitle, fallback.notificationTitle, 48),
-    systemMessage: clampText(directive.systemMessage, fallback.systemMessage, 240),
-    nextAction: clampText(directive.nextAction, fallback.nextAction, 120),
-    unlockHint: clampText(directive.unlockHint, fallback.unlockHint, 120),
-    ...(Object.keys(protocolPatch).length > 0 ? { protocolPatch } : {}),
-  };
-}
-
-export function createFallbackSystemDirective(state: GameState, eventType: SystemEventType): SystemDirective {
-  const protocol = normalizeSystemProtocol(state.systemProtocol, state.profile, state.stats);
-  const pendingCount = state.quests.filter((quest) => quest.status === 'pending').length;
-  const title = state.titles.find((item) => item.unlocked)?.name ?? `${state.rank}-RANK`;
-  const nextQuest = state.quests.find((quest) => quest.status === 'pending');
-  const fallbackByEvent: Record<SystemEventType, SystemDirective> = {
-    quest_completed: {
-      notificationTitle: 'QUEST RESULT',
-      systemMessage: `${protocol.playerClass} proof accepted. ${protocol.currentArc} remains active until the cycle is cleared.`,
-      nextAction: nextQuest ? `Open ${nextQuest.title}.` : 'Regenerate or wait for the next quest cycle.',
-      unlockHint: pendingCount > 0 ? `${pendingCount} objective(s) remain before cycle closure.` : 'Cycle clear signals title evolution later.',
-    },
-    level_up: {
-      notificationTitle: 'LEVEL THRESHOLD',
-      systemMessage: `Level ${state.level} reached. Deterministic allocation is required before growth can stabilize.`,
-      nextAction: 'Allocate every pending stat and skill point.',
-      unlockHint: 'Repeated proof streaks and boss clears reveal future class paths.',
-    },
-    title_unlocked: {
-      notificationTitle: 'TITLE SIGNAL',
-      systemMessage: `${title} resonance detected. The title is evidence of repeated behavior, not a random reward.`,
-      nextAction: 'Inspect Status and continue the active arc.',
-      unlockHint: protocol.hiddenTrial,
-    },
-    daily_reset: {
-      notificationTitle: 'PENALTY DIRECTIVE',
-      systemMessage: 'Daily reset closed the gate. Unfinished objectives were converted into in-app consequences only.',
-      nextAction: 'Review failed objectives, then start a smaller proof-backed action.',
-      unlockHint: 'Recovery streaks can unlock resistance-oriented titles.',
-    },
-    proof_reviewed: {
-      notificationTitle: 'PROOF REVIEW',
-      systemMessage: `Evidence has been evaluated under ${protocol.playerClass} rules. Proof quality now affects future directives.`,
-      nextAction: 'If accepted, complete the quest. If rejected, submit clearer evidence.',
-      unlockHint: 'A strong proof streak sharpens the next title signal.',
-    },
-  };
-
-  return normalizeSystemDirective(fallbackByEvent[eventType], eventType);
-}
-
-export function applySystemDirective(state: GameState, directiveInput: SystemDirective): GameState {
-  const directive = normalizeSystemDirective(directiveInput);
-  const protocolPatch = directive.protocolPatch ?? {};
-  const systemProtocol = normalizeSystemProtocol({
-    ...state.systemProtocol,
-    ...protocolPatch,
-    updatedAt: Object.keys(protocolPatch).length > 0 ? Date.now() : state.systemProtocol.updatedAt,
-  }, state.profile, state.stats);
-
-  return {
-    ...state,
-    systemProtocol,
-    lastDirective: directive,
-    logs: capLogs([
-      createLog('AI', `${directive.notificationTitle}: ${directive.systemMessage}`),
-      ...state.logs,
-    ]),
-  };
-}
-
 export function createLog(type: LogType, text: string): LogEntry {
   return {
     id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -1339,30 +852,6 @@ export function createLog(type: LogType, text: string): LogEntry {
     text,
     timestamp: Date.now(),
   };
-}
-
-export function calculateLevel(xp: number) {
-  return Math.floor(xp / 200) + 1;
-}
-
-export function calculateCycleDeadline(timestamp = Date.now(), resetHour = 4) {
-  const date = new Date(timestamp);
-  const deadline = new Date(date);
-  deadline.setHours(resetHour, 0, 0, 0);
-
-  if (timestamp >= deadline.getTime()) {
-    deadline.setDate(deadline.getDate() + 1);
-  }
-
-  return deadline.getTime();
-}
-
-function calculateRank(state: Pick<GameState, 'level' | 'completedCycles' | 'bossStreak'>) {
-  return rankMilestones.find((threshold) =>
-    state.level >= threshold.level &&
-    state.completedCycles >= threshold.completedCycles &&
-    state.bossStreak >= threshold.bossStreak
-  )?.rank ?? 'E';
 }
 
 function calculateSkillMpCost(state: GameState, skill: Skill) {
@@ -1487,68 +976,6 @@ function createRerollQuest(previous: Quest, cycle: number): Quest {
   };
 }
 
-function calculateAllocationReward(previousLevel: number, nextLevel: number) {
-  let statPoints = 0;
-  let skillPoints = 0;
-
-  for (let level = previousLevel + 1; level <= nextLevel; level += 1) {
-    statPoints += 3;
-    if (level % 3 === 0) {
-      skillPoints += 1;
-    }
-  }
-
-  return { statPoints, skillPoints };
-}
-
-function mergePendingAllocation(
-  current: LevelAllocation | null,
-  level: number,
-  reward: { statPoints: number; skillPoints: number },
-): LevelAllocation | null {
-  if (reward.statPoints === 0 && reward.skillPoints === 0) {
-    return current;
-  }
-
-  return {
-    id: current?.id ?? `allocation-${Date.now()}`,
-    level,
-    statPoints: (current?.statPoints ?? 0) + reward.statPoints,
-    skillPoints: (current?.skillPoints ?? 0) + reward.skillPoints,
-    completed: false,
-  };
-}
-
-function calculateQuestPenalty(state: GameState, quest: Quest) {
-  const range = difficultyXpRanges[quest.difficulty];
-  const vitality = state.stats.find((stat) => stat.key === 'VIT')?.value ?? 0;
-  const titleResistance = hasTitle(state, 'IRON_WILL') ? 0.9 : 1;
-  const vitalityResistance = Math.max(0.75, 1 - vitality / 500);
-
-  return Math.ceil(quest.xpReward * range.penaltyRatio * titleResistance * vitalityResistance);
-}
-
-function calculateStatLoss(state: GameState, quest: Quest) {
-  const vitality = state.stats.find((stat) => stat.key === 'VIT')?.value ?? 0;
-  const resistance = Math.max(0, Math.floor(vitality / 25));
-  return Math.max(1, quest.stake - resistance);
-}
-
-function clampXp(difficulty: QuestDifficulty, xp: number) {
-  const range = difficultyXpRanges[difficulty];
-  return Math.max(range.min, Math.min(range.max, xp));
-}
-
-function sumStatSpend(stats: Partial<Record<StatKey, number>>) {
-  return Object.values(stats).reduce((sum, amount) => {
-    const value = amount ?? 0;
-    if (!Number.isInteger(value) || value < 0) {
-      throw new Error('Stat allocation values must be non-negative integers.');
-    }
-    return sum + value;
-  }, 0);
-}
-
 function unlockOrUpgradeSkill(skills: Skill[], skillKey: SkillKey) {
   return skills.map((skill) => {
     if (skill.key !== skillKey) {
@@ -1569,33 +996,15 @@ function unlockOrUpgradeSkill(skills: Skill[], skillKey: SkillKey) {
 
 function recalculateDerivedState(state: GameState): GameState {
   const rank = calculateRank(state);
-  const nextTitles = unlockTitles(state);
-  const nextMemory = createMemoryFromState({ ...state, rank, titles: nextTitles });
+  const unlockedTitles = unlockTitles(state);
+  const rewardState = applySystemRewardDrops({ ...state, rank, titles: unlockedTitles }, createLog);
+  const nextMemory = createMemoryFromState({ ...rewardState, rank });
 
   return {
-    ...state,
+    ...rewardState,
     rank,
-    titles: nextTitles,
     aiMemory: nextMemory,
   };
-}
-
-function unlockTitles(state: GameState) {
-  return state.titles.map((title) => {
-    if (title.key === 'THE_PERSISTENT' && state.dailyStreak >= 7) {
-      return { ...title, unlocked: true };
-    }
-    if (title.key === 'IRON_WILL' && state.failedQuestCount >= 3) {
-      return { ...title, unlocked: true };
-    }
-    if (title.key === 'NIGHT_HUNTER' && state.completedCycles >= 5) {
-      return { ...title, unlocked: true };
-    }
-    if (title.key === 'PROOF_BEARER' && state.proofStreak >= 10) {
-      return { ...title, unlocked: true };
-    }
-    return title;
-  });
 }
 
 function createDefaultMemory(stats: Stat[]): AiMemory {
@@ -1629,22 +1038,6 @@ function createMemoryFromState(state: GameState): AiMemory {
   };
 }
 
-function isSystemPersona(value: unknown): value is SystemPersonaKey {
-  return typeof value === 'string' && systemPersonas.some((persona) => persona.key === value);
-}
-
-function isBaseline(value: unknown): value is BaselineKey {
-  return value === 'beginner' || value === 'intermediate' || value === 'advanced';
-}
-
-function isPressureLevel(value: unknown): value is PressureLevel {
-  return value === 'low' || value === 'standard' || value === 'hard';
-}
-
-function isProofStyle(value: unknown): value is ProofStyle {
-  return value === 'note' || value === 'photo' || value === 'timer' || value === 'mixed';
-}
-
 function hasTitle(state: GameState, titleKey: TitleKey) {
   return state.titles.some((title) => title.key === titleKey && title.unlocked);
 }
@@ -1665,17 +1058,31 @@ function mergeStats(stats: Stat[]) {
 }
 
 function mergeSkills(skills: Skill[]) {
-  return skillCatalog.map((defaultSkill) => ({
+  const coreSkills = skillCatalog.map((defaultSkill) => ({
     ...defaultSkill,
     ...skills.find((skill) => skill.key === defaultSkill.key),
   }));
+  const generatedSkills = skills.filter((skill) =>
+    !skillCatalog.some((defaultSkill) => defaultSkill.key === skill.key) &&
+    typeof skill.key === 'string' &&
+    typeof skill.name === 'string',
+  );
+
+  return [...coreSkills, ...generatedSkills];
 }
 
 function mergeTitles(titles: Title[]) {
-  return defaultTitles.map((defaultTitle) => ({
+  const coreTitles = defaultTitles.map((defaultTitle) => ({
     ...defaultTitle,
     ...titles.find((title) => title.key === defaultTitle.key),
   }));
+  const generatedTitles = titles.filter((title) =>
+    !defaultTitles.some((defaultTitle) => defaultTitle.key === title.key) &&
+    typeof title.key === 'string' &&
+    typeof title.name === 'string',
+  );
+
+  return [...coreTitles, ...generatedTitles];
 }
 
 function cloneStats(stats: Stat[]) {
@@ -1688,176 +1095,6 @@ function cloneSkills(skills: Skill[]) {
 
 function cloneTitles(titles: Title[]) {
   return titles.map((title) => ({ ...title }));
-}
-
-const fallbackDirectiveCopy: Record<SystemEventType, SystemDirective> = {
-  quest_completed: {
-    notificationTitle: 'QUEST RESULT',
-    systemMessage: 'Proof accepted. The active arc has advanced by one confirmed action.',
-    nextAction: 'Open the next pending quest.',
-    unlockHint: 'Clear more proof-backed quests to reveal title signals.',
-  },
-  level_up: {
-    notificationTitle: 'LEVEL THRESHOLD',
-    systemMessage: 'A growth threshold has been reached. Allocation remains deterministic.',
-    nextAction: 'Allocate pending points.',
-    unlockHint: 'Skill evolution unlocks through repeated proof and level thresholds.',
-  },
-  title_unlocked: {
-    notificationTitle: 'TITLE SIGNAL',
-    systemMessage: 'A title resonance was detected from repeated behavior.',
-    nextAction: 'Inspect the Status window.',
-    unlockHint: 'Titles foreshadow future class paths.',
-  },
-  daily_reset: {
-    notificationTitle: 'PENALTY DIRECTIVE',
-    systemMessage: 'The cycle closed and unfinished objectives were resolved by app rules.',
-    nextAction: 'Start a smaller recovery objective.',
-    unlockHint: 'Recovery can unlock resistance-oriented titles.',
-  },
-  proof_reviewed: {
-    notificationTitle: 'PROOF REVIEW',
-    systemMessage: 'Evidence was reviewed. The System will use the result as behavioral signal.',
-    nextAction: 'Continue only with clear evidence.',
-    unlockHint: 'Consistent accepted proof unlocks stronger recognition.',
-  },
-};
-
-function getSystemEventSummary(state: GameState, eventType: SystemEventType) {
-  const pendingCount = state.quests.filter((quest) => quest.status === 'pending').length;
-  const summaries: Record<SystemEventType, string> = {
-    quest_completed: `Quest completed. ${pendingCount} pending quest(s) remain.`,
-    level_up: `Level ${state.level} reached with ${state.unallocatedStatPoints} stat point(s) and ${state.unallocatedSkillPoints} skill point(s) pending.`,
-    title_unlocked: 'A title unlock signal was detected from deterministic progression rules.',
-    daily_reset: `Daily reset ran with ${state.failedQuestCount} total failed quest(s) recorded.`,
-    proof_reviewed: 'A quest proof review finished and needs a compact System reaction.',
-  };
-
-  return summaries[eventType];
-}
-
-function normalizeProtocolPatch(input: unknown): SystemProtocolPatch {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    return {};
-  }
-
-  const patch = input as Record<string, unknown>;
-  const normalized: SystemProtocolPatch = {};
-
-  if (typeof patch.currentArc === 'string') {
-    normalized.currentArc = clampText(patch.currentArc, '', 72);
-  }
-  if (typeof patch.hiddenTrial === 'string') {
-    normalized.hiddenTrial = clampText(patch.hiddenTrial, '', 120);
-  }
-  if (Array.isArray(patch.questDoctrine)) {
-    normalized.questDoctrine = clampStringList(patch.questDoctrine, [], 4, 140);
-  }
-  if (Array.isArray(patch.skillTreeFocus)) {
-    normalized.skillTreeFocus = clampStringList(patch.skillTreeFocus, [], 4, 100);
-  }
-  if (typeof patch.systemVoice === 'string') {
-    normalized.systemVoice = clampText(patch.systemVoice, '', 180);
-  }
-
-  return normalized;
-}
-
-function compactEvent(event: AiPayloadEvent): AiPayloadEvent {
-  return {
-    type: clampText(event.type, 'event', 48),
-    summary: clampText(event.summary, 'System event.', 220),
-    questId: event.questId ? clampText(event.questId, event.questId, 80) : undefined,
-    proofDecision: event.proofDecision,
-    xpDelta: Number.isFinite(event.xpDelta) ? event.xpDelta : undefined,
-  };
-}
-
-function trimPayloadToBudget<T extends {
-  system_protocol: SystemProtocol;
-  snapshot: {
-    active_quests: Array<Record<string, unknown>>;
-    stats: Array<Record<string, unknown>>;
-    memory?: Record<string, unknown>;
-  };
-  limits: SystemProtocol['tokenBudget'];
-}>(payload: T): T {
-  if (byteSize(payload) <= payload.limits.totalMaxBytes) {
-    return payload;
-  }
-
-  const compact = {
-    ...payload,
-    system_protocol: {
-      ...payload.system_protocol,
-      rankPath: payload.system_protocol.rankPath.slice(0, 3),
-      questDoctrine: payload.system_protocol.questDoctrine.slice(0, 2),
-      rewardDoctrine: payload.system_protocol.rewardDoctrine.slice(0, 2),
-      penaltyDoctrine: payload.system_protocol.penaltyDoctrine.slice(0, 2),
-      proofRules: payload.system_protocol.proofRules.slice(0, 3),
-      skillTreeFocus: payload.system_protocol.skillTreeFocus.slice(0, 3),
-      safetyLimits: payload.system_protocol.safetyLimits.slice(0, 3),
-    },
-    snapshot: {
-      ...payload.snapshot,
-      active_quests: payload.snapshot.active_quests.slice(0, 3),
-      stats: payload.snapshot.stats.map((stat) => ({
-        key: stat.key,
-        value: stat.value,
-        band: stat.band,
-      })),
-      memory: payload.snapshot.memory ? {
-        proofQualityTrend: payload.snapshot.memory.proofQualityTrend,
-        blockers: Array.isArray(payload.snapshot.memory.blockers)
-          ? payload.snapshot.memory.blockers.slice(0, 2)
-          : [],
-      } : undefined,
-    },
-  };
-
-  if (byteSize(compact) <= compact.limits.totalMaxBytes) {
-    return compact as T;
-  }
-
-  return {
-    ...compact,
-    system_protocol: {
-      ...compact.system_protocol,
-      statDoctrine: clampText(compact.system_protocol.statDoctrine, compact.system_protocol.statDoctrine, 120),
-      hiddenTrial: clampText(compact.system_protocol.hiddenTrial, compact.system_protocol.hiddenTrial, 80),
-    },
-    snapshot: {
-      ...compact.snapshot,
-      active_quests: compact.snapshot.active_quests.slice(0, 2),
-      memory: undefined,
-    },
-  } as T;
-}
-
-function byteSize(value: unknown) {
-  return JSON.stringify(value).length;
-}
-
-function clampText(value: unknown, fallback: string, maxLength: number) {
-  const text = typeof value === 'string' && value.trim().length > 0 ? value.trim() : fallback;
-  return text.length <= maxLength ? text : `${text.slice(0, Math.max(0, maxLength - 3)).trim()}...`;
-}
-
-function clampStringList(value: unknown, fallback: string[], maxItems: number, maxLength: number) {
-  const source = Array.isArray(value) && value.length > 0 ? value : fallback;
-  return source
-    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-    .slice(0, maxItems)
-    .map((item) => clampText(item, '', maxLength));
-}
-
-function toTitleCase(value: string) {
-  return value
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 6)
-    .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1).toLowerCase()}`)
-    .join(' ');
 }
 
 function unique<T>(items: T[]) {

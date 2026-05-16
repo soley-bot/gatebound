@@ -1,10 +1,11 @@
 {
   "expo": {
-    "name": "mobile-prototype",
-    "slug": "mobile-prototype",
+    "name": "Gatebound",
+    "slug": "gatebound",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
+    "scheme": "gatebound",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "splash": {
@@ -13,9 +14,12 @@
       "backgroundColor": "#020617"
     },
     "ios": {
+      "bundleIdentifier": "com.gatebound.app",
       "supportsTablet": true
     },
     "android": {
+      "package": "com.gatebound.app",
+      "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#020617"

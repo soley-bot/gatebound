@@ -1,0 +1,81 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="46%" r="72%">
+      <stop offset="0%" stop-color="#08233F"/>
+      <stop offset="48%" stop-color="#03111F"/>
+      <stop offset="100%" stop-color="#010611"/>
+    </radialGradient>
+    <radialGradient id="core" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#E8FDFF"/>
+      <stop offset="35%" stop-color="#77F1FF"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </radialGradient>
+    <linearGradient id="gateStroke" x1="228" y1="184" x2="796" y2="840" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0FCFF"/>
+      <stop offset="38%" stop-color="#6BDBFF"/>
+      <stop offset="72%" stop-color="#C4B5FD"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <filter id="outerGlow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="18" result="blur"/>
+      <feColorMatrix in="blur" type="matrix" values="0 0 0 0 0.22 0 0 0 0 0.74 0 0 0 0 0.98 0 0 0 0.95 0"/>
+      <feMerge>
+        <feMergeNode/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="coreGlow" x="-120%" y="-120%" width="340%" height="340%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="22" result="blur"/>
+      <feColorMatrix in="blur" type="matrix" values="0 0 0 0 0.44 0 0 0 0 0.93 0 0 0 0 1 0 0 0 1 0"/>
+      <feMerge>
+        <feMergeNode/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <clipPath id="safe">
+      <rect width="1024" height="1024" rx="224"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#safe)">
+    <rect width="1024" height="1024" fill="url(#bg)"/>
+    <circle cx="512" cy="512" r="430" fill="#020617" opacity="0.38"/>
+
+    <g opacity="0.16">
+      <path d="M160 256H864" stroke="#7DEBFF" stroke-width="2"/>
+      <path d="M160 384H864" stroke="#7DEBFF" stroke-width="2"/>
+      <path d="M160 512H864" stroke="#7DEBFF" stroke-width="2"/>
+      <path d="M160 640H864" stroke="#7DEBFF" stroke-width="2"/>
+      <path d="M160 768H864" stroke="#7DEBFF" stroke-width="2"/>
+      <path d="M256 160V864" stroke="#7DEBFF" stroke-width="2"/>
+      <path d="M384 160V864" stroke="#7DEBFF" stroke-width="2"/>
+      <path d="M512 160V864" stroke="#7DEBFF" stroke-width="2"/>
+      <path d="M640 160V864" stroke="#7DEBFF" stroke-width="2"/>
+      <path d="M768 160V864" stroke="#7DEBFF" stroke-width="2"/>
+    </g>
+
+    <g filter="url(#outerGlow)">
+      <path d="M512 176L848 512L512 848L176 512L512 176Z" stroke="url(#gateStroke)" stroke-width="34" stroke-linejoin="round"/>
+      <path d="M512 274L750 512L512 750L274 512L512 274Z" stroke="#BDF7FF" stroke-width="18" stroke-linejoin="round" opacity="0.9"/>
+      <path d="M512 366L658 512L512 658L366 512L512 366Z" stroke="#38D9FF" stroke-width="12" stroke-linejoin="round" opacity="0.95"/>
+    </g>
+
+    <g opacity="0.82">
+      <path d="M512 142V270" stroke="#E0FCFF" stroke-width="10" stroke-linecap="round"/>
+      <path d="M512 754V882" stroke="#6BDBFF" stroke-width="10" stroke-linecap="round"/>
+      <path d="M142 512H270" stroke="#6BDBFF" stroke-width="10" stroke-linecap="round"/>
+      <path d="M754 512H882" stroke="#E0FCFF" stroke-width="10" stroke-linecap="round"/>
+    </g>
+
+    <g filter="url(#coreGlow)">
+      <circle cx="512" cy="512" r="58" fill="url(#core)"/>
+      <path d="M512 448L576 512L512 576L448 512L512 448Z" fill="#02101F" opacity="0.86"/>
+      <path d="M512 472L552 512L512 552L472 512L512 472Z" fill="#C8F2FF"/>
+    </g>
+
+    <path d="M302 302L240 240" stroke="#C4B5FD" stroke-width="8" stroke-linecap="round" opacity="0.7"/>
+    <path d="M722 302L784 240" stroke="#C4B5FD" stroke-width="8" stroke-linecap="round" opacity="0.7"/>
+    <path d="M302 722L240 784" stroke="#38BDF8" stroke-width="8" stroke-linecap="round" opacity="0.7"/>
+    <path d="M722 722L784 784" stroke="#38BDF8" stroke-width="8" stroke-linecap="round" opacity="0.7"/>
+  </g>
+</svg>
