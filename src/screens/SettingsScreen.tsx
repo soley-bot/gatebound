@@ -14,6 +14,7 @@ import {
 } from './settings/sections';
 import { styles } from './settings/styles';
 import { cancelDailyQuestReminder, scheduleDailyQuestReminder } from '../notifications';
+import { formatReminderTime, getPhoneCapabilityModel } from '../phoneCapabilities';
 import {
   defaultReminderPreference,
   loadReminderPreference,
@@ -245,6 +246,7 @@ function SettingsScreen({
         onTimeChange={handleReminderTimeChange}
         onEnable={handleEnableNotifications}
         onDisable={handleDisableNotifications}
+        capabilityModel={getPhoneCapabilityModel()}
       />
 
       <ProfileEditPanel
@@ -270,9 +272,3 @@ function SettingsScreen({
 }
 
 export default SettingsScreen;
-
-function formatReminderTime(preference: ReminderPreference) {
-  const hour12 = preference.hour % 12 || 12;
-  const suffix = preference.hour >= 12 ? 'PM' : 'AM';
-  return `${hour12}:${String(preference.minute).padStart(2, '0')} ${suffix}`;
-}

@@ -84,6 +84,9 @@ export type SystemPersonaKey = 'MONARCH' | 'TACTICIAN' | 'MENTOR' | 'RIVAL';
 export type BaselineKey = 'beginner' | 'intermediate' | 'advanced';
 export type PressureLevel = 'low' | 'standard' | 'hard';
 export type ProofStyle = 'note' | 'photo' | 'timer' | 'mixed';
+export type ProofType = 'note' | 'photo' | 'timer' | 'screenshot';
+export type MotivatingTone = 'firm' | 'steady' | 'recovery' | 'urgent';
+export type FailureReason = 'proof_rejected' | 'missed_reset' | 'quest_too_large' | 'boss_gate';
 
 export type Profile = {
   name: string;
@@ -320,6 +323,10 @@ export type AiMemory = {
   bestCompletionHour: number | null;
   repeatedFailures: string[];
   preferredQuestStats: StatKey[];
+  avoidedQuestStats: StatKey[];
+  preferredProofTypes: ProofType[];
+  motivatingTone: MotivatingTone;
+  failureReasons: FailureReason[];
   proofQualityTrend: 'unknown' | 'weak' | 'steady' | 'strong';
   strongestStat: StatKey;
   weakestStat: StatKey;
@@ -1139,6 +1146,10 @@ function createDefaultMemory(stats: Stat[]): AiMemory {
     bestCompletionHour: null,
     repeatedFailures: [],
     preferredQuestStats: [],
+    avoidedQuestStats: [],
+    preferredProofTypes: [],
+    motivatingTone: 'firm',
+    failureReasons: [],
     proofQualityTrend: 'unknown',
     strongestStat: getStrongestStat(stats),
     weakestStat: getWeakestStat(stats),
@@ -1148,25 +1159,117 @@ function createDefaultMemory(stats: Stat[]): AiMemory {
 }
 
 function createMemoryFromState(state: GameState): AiMemory {
-  const failedStats = state.quests
-    .filter((quest) => quest.status === 'failed')
-    .map((quest) => quest.statKey);
-  const completedStats = state.quests
-    .filter((quest) => quest.status === 'complete')
-    .map((quest) => quest.statKey);
+  const failedQuests = state.quests.filter((quest) => quest.status === 'failed');
+  const completedQuests = state.quests.filter((quest) => quest.status === 'complete');
+  const failedStats = failedQuests.map((quest) => quest.statKey);
+  const completedStats = completedQuests.map((quest) => quest.statKey);
 
   const completedHours = state.aiMemory.completedHours.slice(-30);
+  const avoidedQuestStats = rankStatKeys([
+    ...failedStats,
+    ...(state.aiMemory.avoidedQuestStats ?? []),
+  ]).slice(0, 3);
+  const preferredProofTypes = rankProofTypes([
+    ...completedQuests.flatMap((quest) => inferProofTypes(quest, state.profile?.proofStyle)),
+    ...(state.aiMemory.preferredProofTypes ?? []),
+  ]).slice(0, 3);
+  const failureReasons = unique([
+    ...deriveFailureReasons(failedQuests, state.lastPenalty),
+    ...(state.aiMemory.failureReasons ?? []),
+  ]).slice(0, 4) as FailureReason[];
 
   return {
     ...state.aiMemory,
     repeatedFailures: unique(failedStats).slice(0, 3),
     preferredQuestStats: unique(completedStats).slice(0, 3),
+    avoidedQuestStats,
+    preferredProofTypes,
+    motivatingTone: deriveMotivatingTone(state, failedQuests, completedQuests),
+    failureReasons,
     proofQualityTrend: state.proofStreak >= 10 ? 'strong' : state.proofStreak >= 3 ? 'steady' : state.failedQuestCount > 2 ? 'weak' : state.aiMemory.proofQualityTrend,
     strongestStat: getStrongestStat(state.stats),
     weakestStat: getWeakestStat(state.stats),
     bestCompletionHour: getMostFrequentHour(completedHours),
     completedHours,
   };
+}
+
+function rankStatKeys(values: StatKey[]) {
+  return rankByFrequency(values, ['STR', 'AGI', 'VIT', 'INT', 'SNS', 'CHA']);
+}
+
+function rankProofTypes(values: ProofType[]) {
+  return rankByFrequency(values, ['note', 'photo', 'timer', 'screenshot']);
+}
+
+function rankByFrequency<T extends string>(values: T[], fallbackOrder: T[]) {
+  const firstIndex = new Map<T, number>();
+  const counts = values.reduce<Map<T, number>>((acc, value, index) => {
+    if (!firstIndex.has(value)) {
+      firstIndex.set(value, index);
+    }
+    acc.set(value, (acc.get(value) ?? 0) + 1);
+    return acc;
+  }, new Map<T, number>());
+
+  return Array.from(counts.keys()).sort((a, b) => {
+    const countDiff = (counts.get(b) ?? 0) - (counts.get(a) ?? 0);
+    if (countDiff !== 0) return countDiff;
+    const firstDiff = (firstIndex.get(a) ?? 0) - (firstIndex.get(b) ?? 0);
+    if (firstDiff !== 0) return firstDiff;
+    return fallbackOrder.indexOf(a) - fallbackOrder.indexOf(b);
+  });
+}
+
+function inferProofTypes(quest: Quest, profileProofStyle?: ProofStyle): ProofType[] {
+  const source = `${quest.verify} ${quest.description}`.toLowerCase();
+  const types: ProofType[] = [];
+
+  if (/\bphoto|image|camera\b/.test(source)) types.push('photo');
+  if (/\bscreenshot|screen shot|screen\b/.test(source)) types.push('screenshot');
+  if (/\btimer|time record|minute|focused work block\b/.test(source) || (quest.timerSeconds ?? 0) > 0) types.push('timer');
+  if (/\bnote|write|summary\b/.test(source) || quest.proofNote !== undefined) types.push('note');
+
+  if (types.length === 0 && profileProofStyle && profileProofStyle !== 'mixed') {
+    types.push(profileProofStyle);
+  }
+
+  return unique(types).slice(0, 3) as ProofType[];
+}
+
+function deriveFailureReasons(failedQuests: Quest[], lastPenalty: PenaltyDetails | null): FailureReason[] {
+  const reasons: FailureReason[] = [];
+
+  if (lastPenalty?.reason === 'daily_reset') {
+    reasons.push('missed_reset');
+  }
+
+  failedQuests.forEach((quest) => {
+    if (quest.proofDecision === 'rejected' || quest.proofDecision === 'needs_more_evidence') {
+      reasons.push('proof_rejected');
+    }
+    if (quest.stake >= 4 || quest.difficulty === 'hard') {
+      reasons.push('quest_too_large');
+    }
+    if (quest.difficulty === 'boss') {
+      reasons.push('boss_gate');
+    }
+  });
+
+  return unique(reasons) as FailureReason[];
+}
+
+function deriveMotivatingTone(state: GameState, failedQuests: Quest[], completedQuests: Quest[]): MotivatingTone {
+  if (failedQuests.length > 0 || (state.failedQuestCount > 0 && state.proofStreak === 0)) {
+    return 'recovery';
+  }
+  if (state.hp <= Math.ceil(state.maxHp * 0.35)) {
+    return 'urgent';
+  }
+  if (state.proofStreak >= 3 || completedQuests.length > 1) {
+    return 'steady';
+  }
+  return completedQuests.length > 0 ? 'firm' : state.aiMemory.motivatingTone ?? 'firm';
 }
 
 function getMostFrequentHour(hours: number[]) {

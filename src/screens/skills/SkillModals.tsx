@@ -16,6 +16,7 @@ import {
   getSkillIconName,
   getTitleIconName,
 } from '../../components/system';
+import { getSkillBranchFlavor, getTitleEvolutionDetail } from './evolutionCopy';
 
 export type SkillRuntime = {
   effectiveCost: number;
@@ -74,6 +75,7 @@ export function ArtifactDetailModal({
               label="PROGRESS"
               detail={title.unlocked ? 'Unlocked.' : getTitleUnlockClue(game, title.key)}
             />
+            <DirectiveModalRow label="PATH" detail={getTitleEvolutionDetail(title)} />
             <DirectiveModalRow label="CLUE" detail={title.unlocked ? title.desc : `${progress.current}/${progress.target} ${progress.label}`} />
           </Panel>
           <SystemButton label="Close" onPress={onClose} />
@@ -86,6 +88,7 @@ export function ArtifactDetailModal({
   const runtime = artifact.runtime;
   const canActivate = skill.unlocked && runtime.ready;
   const mysteryName = skill.unlocked ? `${skill.name} / LV.${skill.level}` : '??? SKILL';
+  const branch = getSkillBranchFlavor(skill);
 
   return (
     <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.9)">
@@ -105,6 +108,7 @@ export function ArtifactDetailModal({
             {skill.unlocked ? `${skill.desc} ${getSkillEffectSummary(game, skill.key)}` : 'A locked skill signal is nearby. Keep building proof to reveal it.'}
           </Text>
           <StripeDivider />
+          <DirectiveModalRow label="BRANCH" detail={`${branch.name}: ${branch.note}`} />
           <DirectiveModalRow label="STATUS" detail={runtime.blockedReason ?? 'Ready to use.'} />
           <DirectiveModalRow label="COST" detail={`${runtime.effectiveCost} MP / cooldown ${runtime.effectiveCooldown}h`} />
           <DirectiveModalRow label="UNLOCK" detail={skill.unlocked ? 'Unlocked.' : getSkillUnlockClue(game, skill.key)} />

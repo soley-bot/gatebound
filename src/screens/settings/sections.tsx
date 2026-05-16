@@ -6,6 +6,11 @@ import {
   systemPersonas,
   type SystemPersonaKey,
 } from '../../system';
+import {
+  formatReminderTime,
+  getReminderCapabilityCopy,
+  type PhoneCapabilityModel,
+} from '../../phoneCapabilities';
 import type { ReminderPreference } from '../../storage';
 import { Panel } from './Panel';
 import { styles } from './styles';
@@ -383,6 +388,7 @@ type NotificationsPanelProps = {
   onTimeChange: (deltaHour: number) => void;
   onEnable: () => void;
   onDisable: () => void;
+  capabilityModel: PhoneCapabilityModel;
 };
 
 export function NotificationsPanel({
@@ -393,8 +399,15 @@ export function NotificationsPanel({
   onTimeChange,
   onEnable,
   onDisable,
+  capabilityModel,
 }: NotificationsPanelProps) {
   const timeLabel = formatReminderTime(preference);
+  const visibleCapabilities = capabilityModel.current.filter((capability) =>
+    capability.key === 'notification_timing' ||
+    capability.key === 'photo_proof' ||
+    capability.key === 'haptics' ||
+    capability.key === 'local_first_privacy'
+  );
 
   return (
     <Panel title="PHONE / REMINDERS">
@@ -408,6 +421,7 @@ export function NotificationsPanel({
             {timeLabel}
           </Text>
           <Text style={styles.reminderStatus}>{preference.enabled ? 'REMINDER ON' : 'REMINDER OFF'}</Text>
+          <Text style={styles.reminderCapabilityCopy}>{getReminderCapabilityCopy(preference)}</Text>
         </View>
         <View style={styles.reminderStepper}>
           <Pressable
@@ -433,6 +447,19 @@ export function NotificationsPanel({
             <Text style={styles.secondaryButtonText}>+1H</Text>
           </Pressable>
         </View>
+      </View>
+      <View style={styles.capabilityList}>
+        {visibleCapabilities.map((capability) => (
+          <View key={capability.key} style={styles.capabilityRow}>
+            <Text style={styles.capabilityName} numberOfLines={1}>{capability.label}</Text>
+            <Text style={styles.capabilityStatus} numberOfLines={1}>
+              {capability.status === 'active' ? 'LOCAL' : 'ASKS FIRST'}
+            </Text>
+          </View>
+        ))}
+        <Text style={styles.capabilityLocked}>
+          Calendar and health access are locked for later.
+        </Text>
       </View>
       <View style={styles.authActionRow}>
         <Pressable
@@ -466,12 +493,6 @@ export function NotificationsPanel({
       {message ? <Text style={styles.successText}>{message}</Text> : null}
     </Panel>
   );
-}
-
-function formatReminderTime(preference: ReminderPreference) {
-  const hour12 = preference.hour % 12 || 12;
-  const suffix = preference.hour >= 12 ? 'PM' : 'AM';
-  return `${hour12}:${String(preference.minute).padStart(2, '0')} ${suffix}`;
 }
 
 export function AboutPanel({ isSupabaseConfigured }: { isSupabaseConfigured: boolean }) {

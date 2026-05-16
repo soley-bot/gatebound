@@ -20,6 +20,13 @@ import {
   SkillTargetModal,
   type SkillRuntime,
 } from './skills/SkillModals';
+import {
+  getClassEvolutionSignal,
+  getSkillBranchFlavor,
+  getSkillBranchPreview,
+  getTitleEvolutionBadge,
+  getTitleEvolutionLine,
+} from './skills/evolutionCopy';
 
 type SkillArtifactSelection =
   | { kind: 'title'; key: string }
@@ -45,9 +52,12 @@ export default function SkillsScreen({
   const [targetingSkill, setTargetingSkill] = useState<SkillKey | null>(null);
   const [selectedArtifact, setSelectedArtifact] = useState<SkillArtifactSelection | null>(null);
   const now = Date.now();
-  const skillEffects = buildSystemContext(game).skillEffects;
+  const systemContext = buildSystemContext(game);
+  const skillEffects = systemContext.skillEffects;
   const unlockedTitles = game.titles.filter((title) => title.unlocked).length;
   const unlockedSkills = activeSkills.filter((skill) => skill.unlocked).length;
+  const classSignal = getClassEvolutionSignal(game);
+  const branchPreview = getSkillBranchPreview(activeSkills);
   const selectedTitle = selectedArtifact?.kind === 'title'
     ? game.titles.find((title) => title.key === selectedArtifact.key) ?? null
     : null;
@@ -101,6 +111,33 @@ export default function SkillsScreen({
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
       <Panel>
         <View style={styles.skillPanelHeaderRow}>
+          <BracketLabel>EVOLUTION</BracketLabel>
+          <Text style={styles.artifactCount}>{classSignal.badge}</Text>
+        </View>
+        <View style={styles.evolutionPathCard}>
+          <View style={styles.evolutionPathHeader}>
+            <View style={styles.evolutionPathMain}>
+              <Text style={styles.evolutionPathLabel}>CLASS PATH</Text>
+              <Text style={styles.evolutionPathName} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
+                {classSignal.name}
+              </Text>
+            </View>
+            <SystemIcon name="diamond-stone" size={22} color="#FDE68A" />
+          </View>
+          <Text style={styles.evolutionPathCopy} numberOfLines={2}>{classSignal.next}</Text>
+          <View style={styles.branchPreviewGrid}>
+            {branchPreview.map((branch) => (
+              <View key={branch.key} style={styles.branchPreviewChip}>
+                <Text style={styles.branchPreviewName} numberOfLines={1}>{branch.name}</Text>
+                <Text style={styles.branchPreviewBadge} numberOfLines={1}>{branch.badge}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      </Panel>
+
+      <Panel>
+        <View style={styles.skillPanelHeaderRow}>
           <BracketLabel>TITLES</BracketLabel>
           <Text style={styles.artifactCount}>{unlockedTitles}/{game.titles.length} OWNED</Text>
         </View>
@@ -131,13 +168,13 @@ export default function SkillsScreen({
                 <View style={styles.artifactTileBody}>
                   <View style={styles.artifactLineTop}>
                     <Text style={styles.skillName} numberOfLines={1}>{mysteryName}</Text>
-                    <Text style={styles.skillLevel}>{title.unlocked ? 'OWNED' : 'HIDDEN'}</Text>
+                    <Text style={styles.skillLevel}>{getTitleEvolutionBadge(title)}</Text>
                   </View>
                   <View style={styles.titleProgressTrackCompact}>
                     <View style={[styles.titleProgressFill, { width: `${progressPct}%` }]} />
                   </View>
                   <Text style={styles.artifactMeta} numberOfLines={1}>
-                    {title.unlocked ? 'Unlocked' : clue}
+                    {title.unlocked ? getTitleEvolutionLine(title) ?? 'Unlocked' : clue}
                   </Text>
                 </View>
               </Pressable>
@@ -155,6 +192,7 @@ export default function SkillsScreen({
           {activeSkills.map((skill) => {
             const runtime = getSkillRuntime(skill);
             const mysteryName = skill.unlocked ? `${skill.name} / LV.${skill.level}` : '??? SKILL';
+            const branch = getSkillBranchFlavor(skill);
             return (
               <Pressable
                 key={skill.key}
@@ -175,6 +213,10 @@ export default function SkillsScreen({
                     <Text style={[styles.artifactState, runtime.ready && styles.artifactStateReady]}>
                       {runtime.ready ? 'READY' : skill.unlocked ? 'LIMIT' : 'HIDDEN'}
                     </Text>
+                  </View>
+                  <View style={styles.skillBranchRow}>
+                    <Text style={styles.skillBranchName} numberOfLines={1}>{branch.name}</Text>
+                    <Text style={styles.skillBranchTag} numberOfLines={1}>{branch.badge}</Text>
                   </View>
                   <Text style={styles.artifactMeta} numberOfLines={1}>
                     {skill.unlocked ? runtime.blockedReason ?? `${runtime.effectiveCost} MP / CD ${runtime.effectiveCooldown}h` : getSkillUnlockClue(game, skill.key)}
@@ -338,6 +380,77 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 1.1,
   },
+  evolutionPathCard: {
+    borderWidth: 1,
+    borderColor: 'rgba(125, 235, 255, 0.24)',
+    backgroundColor: 'rgba(2, 10, 24, 0.46)',
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+  },
+  evolutionPathHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  evolutionPathMain: {
+    flex: 1,
+    minWidth: 0,
+  },
+  evolutionPathLabel: {
+    color: 'rgba(219, 243, 255, 0.48)',
+    fontFamily: fonts.monoBold,
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 1.1,
+  },
+  evolutionPathName: {
+    marginTop: 5,
+    color: '#DBF3FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 16,
+    fontWeight: '900',
+    letterSpacing: 1,
+    textShadowColor: 'rgba(107, 219, 255, 0.55)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 8,
+  },
+  evolutionPathCopy: {
+    marginTop: 7,
+    color: 'rgba(219, 243, 255, 0.62)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 10,
+    fontWeight: '700',
+    lineHeight: 14,
+  },
+  branchPreviewGrid: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 9,
+  },
+  branchPreviewChip: {
+    flex: 1,
+    minHeight: 38,
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.18)',
+    backgroundColor: 'rgba(107, 219, 255, 0.07)',
+    paddingHorizontal: 7,
+    paddingVertical: 6,
+    justifyContent: 'space-between',
+  },
+  branchPreviewName: {
+    color: '#C8F2FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 9,
+    fontWeight: '900',
+  },
+  branchPreviewBadge: {
+    color: 'rgba(253, 230, 138, 0.78)',
+    fontFamily: fonts.monoBold,
+    fontSize: 7,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
   artifactGridCompact: {
     gap: 8,
   },
@@ -407,6 +520,26 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     lineHeight: 13,
   },
+  skillBranchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  skillBranchName: {
+    color: 'rgba(200, 242, 255, 0.72)',
+    fontFamily: fonts.monoBold,
+    fontSize: 9,
+    fontWeight: '900',
+    flexShrink: 1,
+  },
+  skillBranchTag: {
+    color: 'rgba(253, 230, 138, 0.72)',
+    fontFamily: fonts.monoBold,
+    fontSize: 7,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
   artifactState: {
     color: 'rgba(219, 243, 255, 0.38)',
     fontFamily: fonts.monoBold,
@@ -449,6 +582,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 0.8,
+    flexShrink: 1,
   },
   skillDesc: {
     marginTop: 4,

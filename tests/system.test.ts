@@ -37,6 +37,7 @@ import { normalizeChatResponse } from '../src/chatActions';
 import { normalizeProofReview } from '../src/proofReview';
 import { buildShareCardData } from '../src/shareCard';
 import { shouldRunDailyReset } from '../src/hooks/useDailyResetCheck';
+import { buildPhoneCapabilityAiContext, getPhoneCapabilityModel } from '../src/phoneCapabilities';
 
 const assert = {
   equal(actual: unknown, expected: unknown) {
@@ -47,6 +48,13 @@ const assert = {
   ok(value: unknown) {
     if (!value) {
       throw new Error(`Expected truthy value, received ${String(value)}`);
+    }
+  },
+  deepEqual(actual: unknown, expected: unknown) {
+    const actualJson = JSON.stringify(actual);
+    const expectedJson = JSON.stringify(expected);
+    if (actualJson !== expectedJson) {
+      throw new Error(`Expected ${expectedJson}, received ${actualJson}`);
     }
   },
   throws(fn: () => unknown) {
@@ -117,6 +125,31 @@ test('system memory summary learns from completed proof without private text', (
   assert.ok(summary.bestCompletionTime.length > 0);
   assert.ok(summary.strongestHabit.includes('INT'));
   assert.ok(summary.preferredProof.length > 0);
+});
+
+test('memory learns compact quest preferences and failure patterns without proof text', () => {
+  const base = activeState();
+  const state = {
+    ...base,
+    quests: base.quests.map((quest, index) =>
+      index === 1
+        ? {
+            ...quest,
+            verify: 'Submit photo proof and a timer record.',
+            proofNote: 'private note should never enter memory',
+          }
+        : quest,
+    ),
+  };
+  const completed = completeQuest(state, state.quests[1].id);
+  const failed = failQuest(completed, completed.quests[0].id);
+  const memoryJson = JSON.stringify(failed.aiMemory).toLowerCase();
+
+  assert.deepEqual(failed.aiMemory.preferredProofTypes.slice(0, 2), ['photo', 'timer']);
+  assert.equal(failed.aiMemory.avoidedQuestStats[0], 'INT');
+  assert.ok(failed.aiMemory.failureReasons.includes('proof_rejected'));
+  assert.equal(failed.aiMemory.motivatingTone, 'recovery');
+  assert.equal(memoryJson.includes('private note'), false);
 });
 
 test('locked rewards expose simple mystery clues', () => {
@@ -344,9 +377,26 @@ test('compact AI payload carries global protocol without raw history', () => {
   assert.equal(payload.persona.name, 'Tactician');
   assert.equal(payload.system_protocol.version, 1);
   assert.equal(payload.snapshot.active_quests.length, state.quests.length);
+  assert.equal(payload.snapshot.phone_capabilities.local_first, true);
+  assert.ok(payload.snapshot.phone_capabilities.locked_later.includes('calendar'));
+  assert.ok(payload.snapshot.phone_capabilities.locked_later.includes('health'));
   assert.equal(Object.prototype.hasOwnProperty.call(payload.snapshot, 'logs'), false);
   assert.ok(encoded.length <= payload.limits.totalMaxBytes);
   assert.ok(encoded.includes('Asked what to do next.'));
+});
+
+test('phone capability model separates current permissions from locked later access', () => {
+  const model = getPhoneCapabilityModel();
+  const aiContext = buildPhoneCapabilityAiContext();
+
+  assert.equal(model.localFirst, true);
+  assert.ok(model.current.some((capability) => capability.key === 'notification_timing' && capability.permission === 'notifications'));
+  assert.ok(model.current.some((capability) => capability.key === 'photo_proof' && capability.permission === 'camera_or_media_library'));
+  assert.ok(model.current.some((capability) => capability.key === 'haptics' && capability.status === 'active'));
+  assert.ok(model.current.some((capability) => capability.key === 'local_first_privacy' && capability.status === 'active'));
+  assert.ok(model.later.every((capability) => capability.status === 'locked_later'));
+  assert.ok(aiContext.locked_later.includes('calendar'));
+  assert.ok(aiContext.locked_later.includes('health'));
 });
 
 test('daily quest planning payload uses local memory and simple why context', () => {
@@ -360,6 +410,10 @@ test('daily quest planning payload uses local memory and simple why context', ()
       repeatedFailures: ['VIT'],
       preferredQuestStats: ['INT' as const],
       proofQualityTrend: 'steady' as const,
+      avoidedQuestStats: ['VIT' as const],
+      preferredProofTypes: ['timer' as const, 'note' as const],
+      motivatingTone: 'steady' as const,
+      failureReasons: ['missed_reset' as const],
       blockers: ['energy tasks after work'],
       completedHours: [21, 21, 20],
     },
@@ -371,6 +425,10 @@ test('daily quest planning payload uses local memory and simple why context', ()
         bestCompletionHour?: number;
         repeatedFailures: string[];
         preferredQuestStats: string[];
+        avoidedQuestStats: string[];
+        preferredProofTypes: string[];
+        motivatingTone: string;
+        failureReasons: string[];
         blockers: string[];
       };
     };
@@ -381,8 +439,14 @@ test('daily quest planning payload uses local memory and simple why context', ()
   assert.equal(payload.snapshot.memory.bestCompletionHour, 21);
   assert.equal(payload.snapshot.memory.repeatedFailures[0], 'VIT');
   assert.equal(payload.snapshot.memory.preferredQuestStats[0], 'INT');
+  assert.equal(payload.snapshot.memory.avoidedQuestStats[0], 'VIT');
+  assert.equal(payload.snapshot.memory.preferredProofTypes[0], 'timer');
+  assert.equal(payload.snapshot.memory.motivatingTone, 'steady');
+  assert.equal(payload.snapshot.memory.failureReasons[0], 'missed_reset');
   assert.equal(payload.snapshot.memory.blockers[0], 'energy tasks after work');
   assert.ok(payload.event?.summary.includes('why'));
+  assert.ok(payload.event?.summary.includes('timer, note'));
+  assert.ok(payload.event?.summary.includes('missed_reset'));
 });
 
 test('proof review normalizes quality and next proof guidance', () => {
@@ -464,6 +528,45 @@ test('system event payload stays compact for director updates', () => {
   assert.equal(payload.event?.type, 'quest_completed');
   assert.ok(encoded.length <= payload.limits.totalMaxBytes);
   assert.equal(Object.prototype.hasOwnProperty.call(payload.snapshot, 'logs'), false);
+});
+
+test('compact AI payload includes learned memory without private proof text', () => {
+  const base = activeState();
+  const state = {
+    ...base,
+    quests: base.quests.map((quest, index) =>
+      index === 0
+        ? { ...quest, proofNote: 'private raw proof text should not be sent' }
+        : quest,
+    ),
+    aiMemory: {
+      ...base.aiMemory,
+      avoidedQuestStats: ['SNS' as const],
+      preferredProofTypes: ['photo' as const],
+      motivatingTone: 'recovery' as const,
+      failureReasons: ['proof_rejected' as const],
+      blockers: ['energy dip after work'],
+    },
+  };
+  const payload = buildCompactAiPayload(state, 'chat') as {
+    snapshot: {
+      memory: {
+        avoidedQuestStats: string[];
+        preferredProofTypes: string[];
+        motivatingTone: string;
+        failureReasons: string[];
+      };
+    };
+    limits: { totalMaxBytes: number };
+  };
+  const encoded = JSON.stringify(payload).toLowerCase();
+
+  assert.equal(payload.snapshot.memory.avoidedQuestStats[0], 'SNS');
+  assert.equal(payload.snapshot.memory.preferredProofTypes[0], 'photo');
+  assert.equal(payload.snapshot.memory.motivatingTone, 'recovery');
+  assert.equal(payload.snapshot.memory.failureReasons[0], 'proof_rejected');
+  assert.ok(encoded.length <= payload.limits.totalMaxBytes);
+  assert.equal(encoded.includes('private raw proof text should not be sent'), false);
 });
 
 test('system directive cannot mutate mechanics', () => {

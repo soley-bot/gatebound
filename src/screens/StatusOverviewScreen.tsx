@@ -12,6 +12,7 @@ import {
   getSystemPersona,
   type GameState,
 } from '../system';
+import { getClassEvolutionSignal } from './skills/evolutionCopy';
 
 export function StatusOverviewScreen({
   game,
@@ -33,6 +34,7 @@ export function StatusOverviewScreen({
   const nextObjective = activeQuest?.title ?? (game.quests.length ? 'Wait for the next quest reset' : 'Start your first quests');
   const resetLabel = `${String(game.dailyResetHour).padStart(2, '0')}:00`;
   const memory = getSystemMemorySummary(game);
+  const classSignal = getClassEvolutionSignal(game);
 
   return (
     <>
@@ -58,6 +60,22 @@ export function StatusOverviewScreen({
               <Text style={styles.personaBadge} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62}>
                 {persona.name}
               </Text>
+            </View>
+          </View>
+          <View style={styles.statusEvolutionStrip}>
+            <View style={styles.statusEvolutionHeader}>
+              <Text style={styles.statusEvolutionLabel}>CLASS PATH</Text>
+              <View style={styles.statusEvolutionBadge}>
+                <Text style={styles.statusEvolutionBadgeText}>{classSignal.badge}</Text>
+              </View>
+            </View>
+            <Text style={styles.statusEvolutionName} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
+              {classSignal.name}
+            </Text>
+            <Text style={styles.statusEvolutionCopy} numberOfLines={2}>{classSignal.summary}</Text>
+            <View style={styles.statusEvolutionMetaRow}>
+              <Text style={styles.statusEvolutionMeta} numberOfLines={1}>ARC / {classSignal.arc}</Text>
+              <Text style={styles.statusEvolutionMeta} numberOfLines={1}>NEXT / {classSignal.next}</Text>
             </View>
           </View>
           <View style={styles.statusResourceStack}>

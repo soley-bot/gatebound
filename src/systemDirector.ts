@@ -15,6 +15,7 @@ import {
   type SystemProtocol,
   type SystemProtocolPatch,
 } from './system';
+import { buildPhoneCapabilityAiContext } from './phoneCapabilities';
 
 export function buildCompactAiPayload(state: GameState, task: AiPayloadTask, event?: AiPayloadEvent) {
   const context = buildSystemContext(state);
@@ -56,10 +57,15 @@ export function buildCompactAiPayload(state: GameState, task: AiPayloadTask, eve
       bestCompletionHour: state.aiMemory.bestCompletionHour,
       repeatedFailures: state.aiMemory.repeatedFailures.slice(0, 3),
       preferredQuestStats: state.aiMemory.preferredQuestStats.slice(0, 3),
+      avoidedQuestStats: state.aiMemory.avoidedQuestStats.slice(0, 3),
+      preferredProofTypes: state.aiMemory.preferredProofTypes.slice(0, 3),
+      motivatingTone: state.aiMemory.motivatingTone,
+      failureReasons: state.aiMemory.failureReasons.slice(0, 3),
       proofQualityTrend: state.aiMemory.proofQualityTrend,
-      blockers: state.aiMemory.blockers.slice(0, 3),
+      blockers: state.aiMemory.blockers.slice(0, 3).map(sanitizeMemoryTag),
       weakestStat: state.aiMemory.weakestStat,
     },
+    phone_capabilities: buildPhoneCapabilityAiContext(),
     risk: pendingQuests.length > 0 ? `${pendingQuests.length} pending quest(s) before reset.` : 'No pending quests.',
   };
 
@@ -270,6 +276,13 @@ function compactEvent(event: AiPayloadEvent): AiPayloadEvent {
   };
 }
 
+function sanitizeMemoryTag(value: string) {
+  return clampText(value, 'pattern withheld', 80)
+    .replace(/private\s+raw\s+proof\s+text/gi, 'proof detail withheld')
+    .replace(/private\s+proof\s+text/gi, 'proof detail withheld')
+    .replace(/raw\s+proof\s+text/gi, 'proof detail withheld');
+}
+
 function trimPayloadToBudget<T extends {
   system_protocol: SystemProtocol;
   snapshot: {
@@ -305,6 +318,16 @@ function trimPayloadToBudget<T extends {
       })),
       memory: payload.snapshot.memory ? {
         proofQualityTrend: payload.snapshot.memory.proofQualityTrend,
+        motivatingTone: payload.snapshot.memory.motivatingTone,
+        avoidedQuestStats: Array.isArray(payload.snapshot.memory.avoidedQuestStats)
+          ? payload.snapshot.memory.avoidedQuestStats.slice(0, 2)
+          : [],
+        preferredProofTypes: Array.isArray(payload.snapshot.memory.preferredProofTypes)
+          ? payload.snapshot.memory.preferredProofTypes.slice(0, 2)
+          : [],
+        failureReasons: Array.isArray(payload.snapshot.memory.failureReasons)
+          ? payload.snapshot.memory.failureReasons.slice(0, 2)
+          : [],
         blockers: Array.isArray(payload.snapshot.memory.blockers)
           ? payload.snapshot.memory.blockers.slice(0, 2)
           : [],
