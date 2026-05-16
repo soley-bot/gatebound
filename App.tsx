@@ -445,110 +445,120 @@ function QuickScanScreen({
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.scanContent} showsVerticalScrollIndicator={false}>
-      <SystemHeader eyebrow="GATE SIGNAL FOUND" title="Awakening Contract" subtitle="Gatebound starts simple. The System learns from your proof, chat, completed quests, and failed quests." />
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      style={{ flex: 1 }}
+    >
+      <ScrollView
+        contentContainerStyle={styles.scanContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
+        <SystemHeader eyebrow="GATE SIGNAL FOUND" title="Awakening Contract" subtitle="Gatebound starts simple. The System learns from your proof, chat, completed quests, and failed quests." />
 
-      <Panel>
-        <Text style={styles.panelTitle}>CANDIDATE / UNREGISTERED</Text>
-        <Text style={styles.bodyText}>
-          You can start without filling in a profile. The first quests are simple, then the app learns from what you do.
-        </Text>
+        <Panel>
+          <Text style={styles.panelTitle}>CANDIDATE / UNREGISTERED</Text>
+          <Text style={styles.bodyText}>
+            You can start without filling in a profile. The first quests are simple, then the app learns from what you do.
+          </Text>
 
-        <View style={styles.directiveBlock}>
-          <Text style={styles.directiveLine}>&gt; THE SYSTEM IS OBSERVING</Text>
-          <Text style={styles.directiveLine}>&gt; FIRST GATE / BASIC QUESTS</Text>
-          <Text style={styles.directiveLine}>&gt; LEARNS / GOALS, QUESTS, PRESSURE, VOICE</Text>
-        </View>
+          <View style={styles.directiveBlock}>
+            <Text style={styles.directiveLine}>&gt; THE SYSTEM IS OBSERVING</Text>
+            <Text style={styles.directiveLine}>&gt; FIRST GATE / BASIC QUESTS</Text>
+            <Text style={styles.directiveLine}>&gt; LEARNS / GOALS, QUESTS, PRESSURE, VOICE</Text>
+          </View>
 
-        <Field
-          label="Optional notes"
-          value={scanMaterial}
-          onChangeText={setScanMaterial}
-          placeholder="Paste notes, goals, or leave blank"
-          multiline
-        />
+          <Field
+            label="Optional notes"
+            value={scanMaterial}
+            onChangeText={setScanMaterial}
+            placeholder="Paste notes, goals, or leave blank"
+            multiline
+          />
 
-        {notice ? <Text style={styles.authMessage}>{notice}</Text> : null}
-        <SystemButton
-          label={isGenerating ? 'Creating starter quests...' : 'Begin awakening'}
-          onPress={beginStarterScan}
-          disabled={isGenerating}
-        />
-        <Pressable
-          style={styles.authSwitchButton}
-          onPress={() => setShowManualSetup((current) => !current)}
-        >
-          <Text style={styles.authSwitchText}>{showManualSetup ? 'Hide manual setup' : 'Set up manually'}</Text>
-        </Pressable>
-      </Panel>
+          {notice ? <Text style={styles.authMessage}>{notice}</Text> : null}
+          <SystemButton
+            label={isGenerating ? 'Creating starter quests...' : 'Begin awakening'}
+            onPress={beginStarterScan}
+            disabled={isGenerating}
+          />
+          <Pressable
+            style={styles.authSwitchButton}
+            onPress={() => setShowManualSetup((current) => !current)}
+          >
+            <Text style={styles.authSwitchText}>{showManualSetup ? 'Hide manual setup' : 'Set up manually'}</Text>
+          </Pressable>
+        </Panel>
 
-      {showManualSetup ? (
-        <>
-          <Panel>
-            <Text style={styles.panelTitle}>MANUAL SETUP</Text>
-            <Text style={styles.bodyText}>
-              Optional. Use this if you want to tell the app more before starting.
-            </Text>
+        {showManualSetup ? (
+          <>
+            <Panel>
+              <Text style={styles.panelTitle}>MANUAL SETUP</Text>
+              <Text style={styles.bodyText}>
+                Optional. Use this if you want to tell the app more before starting.
+              </Text>
 
-            <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Dara" />
-            <Field label="Current mission" value={focus} onChangeText={setFocus} placeholder="e.g. build my mobile app" />
-            <Field label="Goal 1" value={goalOne} onChangeText={setGoalOne} placeholder="Most important 6 month outcome" />
-            <Field label="Goal 2" value={goalTwo} onChangeText={setGoalTwo} placeholder="Secondary outcome" />
-            <Field label="Goal 3" value={goalThree} onChangeText={setGoalThree} placeholder="Optional third outcome" />
-          </Panel>
+              <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Dara" />
+              <Field label="Current mission" value={focus} onChangeText={setFocus} placeholder="e.g. build my mobile app" />
+              <Field label="Goal 1" value={goalOne} onChangeText={setGoalOne} placeholder="Most important 6 month outcome" />
+              <Field label="Goal 2" value={goalTwo} onChangeText={setGoalTwo} placeholder="Secondary outcome" />
+              <Field label="Goal 3" value={goalThree} onChangeText={setGoalThree} placeholder="Optional third outcome" />
+            </Panel>
 
-          <Panel>
-            <Text style={styles.panelTitle}>SYSTEM PERSONALITY</Text>
-            <Text style={styles.bodyText}>{selectedPersona.name.toUpperCase()} / {selectedPersona.archetype}. {selectedPersona.tone}.</Text>
-            <OptionGrid
-              options={systemPersonas.map((persona) => ({ value: persona.key, label: persona.name, detail: persona.archetype }))}
-              value={systemPersona}
-              onChange={(value) => setSystemPersona(value as SystemPersonaKey)}
-            />
-          </Panel>
+            <Panel>
+              <Text style={styles.panelTitle}>SYSTEM PERSONALITY</Text>
+              <Text style={styles.bodyText}>{selectedPersona.name.toUpperCase()} / {selectedPersona.archetype}. {selectedPersona.tone}.</Text>
+              <OptionGrid
+                options={systemPersonas.map((persona) => ({ value: persona.key, label: persona.name, detail: persona.archetype }))}
+                value={systemPersona}
+                onChange={(value) => setSystemPersona(value as SystemPersonaKey)}
+              />
+            </Panel>
 
-          <Panel>
-            <Text style={styles.panelTitle}>STARTING LEVEL</Text>
-            <Text style={styles.bodyText}>Choose your starting stats and how strict the quests should feel.</Text>
-            <OptionGrid
-              options={[
-                { value: 'beginner', label: 'Beginner', detail: 'lower stats' },
-                { value: 'intermediate', label: 'Intermediate', detail: 'balanced' },
-                { value: 'advanced', label: 'Advanced', detail: 'higher start' },
-              ]}
-              value={baseline}
-              onChange={(value) => setBaseline(value as BaselineKey)}
-            />
-            <OptionGrid
-              options={[
-                { value: 'low', label: 'Low pressure', detail: 'gentler' },
-                { value: 'standard', label: 'Standard', detail: 'balanced' },
-                { value: 'hard', label: 'Hard', detail: 'stricter' },
-              ]}
-              value={pressureLevel}
-              onChange={(value) => setPressureLevel(value as PressureLevel)}
-            />
-            <Field label="Daily time budget minutes" value={dailyMinutes} onChangeText={(value) => setDailyMinutes(value.replace(/[^0-9]/g, ''))} placeholder="60" />
-            <OptionGrid
-              options={[
-                { value: 'note', label: 'Note', detail: 'written proof' },
-                { value: 'photo', label: 'Photo', detail: 'visual proof' },
-                { value: 'timer', label: 'Timer', detail: 'time proof' },
-                { value: 'mixed', label: 'Mixed', detail: 'flexible' },
-              ]}
-              value={proofStyle}
-              onChange={(value) => setProofStyle(value as ProofStyle)}
-            />
+            <Panel>
+              <Text style={styles.panelTitle}>STARTING LEVEL</Text>
+              <Text style={styles.bodyText}>Choose your starting stats and how strict the quests should feel.</Text>
+              <OptionGrid
+                options={[
+                  { value: 'beginner', label: 'Beginner', detail: 'lower stats' },
+                  { value: 'intermediate', label: 'Intermediate', detail: 'balanced' },
+                  { value: 'advanced', label: 'Advanced', detail: 'higher start' },
+                ]}
+                value={baseline}
+                onChange={(value) => setBaseline(value as BaselineKey)}
+              />
+              <OptionGrid
+                options={[
+                  { value: 'low', label: 'Low pressure', detail: 'gentler' },
+                  { value: 'standard', label: 'Standard', detail: 'balanced' },
+                  { value: 'hard', label: 'Hard', detail: 'stricter' },
+                ]}
+                value={pressureLevel}
+                onChange={(value) => setPressureLevel(value as PressureLevel)}
+              />
+              <TimeBudgetField value={dailyMinutes} onChange={setDailyMinutes} />
+              <OptionGrid
+                options={[
+                  { value: 'note', label: 'Note', detail: 'written proof' },
+                  { value: 'photo', label: 'Photo', detail: 'visual proof' },
+                  { value: 'timer', label: 'Timer', detail: 'time proof' },
+                  { value: 'mixed', label: 'Mixed', detail: 'flexible' },
+                ]}
+                value={proofStyle}
+                onChange={(value) => setProofStyle(value as ProofStyle)}
+              />
 
-            <SystemButton
-              label={isGenerating ? 'Creating AI quests...' : 'Use manual setup'}
-              onPress={submitProfile}
-              disabled={!canSubmit || isGenerating}
-            />
-          </Panel>
-        </>
-      ) : null}
-    </ScrollView>
+              <SystemButton
+                label={isGenerating ? 'Creating AI quests...' : 'Use manual setup'}
+                onPress={submitProfile}
+                disabled={!canSubmit || isGenerating}
+              />
+            </Panel>
+          </>
+        ) : null}
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -686,7 +696,7 @@ function MainApp({
       <View style={styles.topBar}>
         <View style={styles.topTitleRow}>
           <View style={styles.topDiamond}>
-            <SystemIcon name="diamond-stone" size={14} color="#E0FCFF" />
+            <SystemIcon name="radar" size={15} color="#E0FCFF" />
           </View>
           <Text style={styles.systemMark}>THE SYSTEM</Text>
           <Text style={styles.systemSubcopy}>/ {routeTitles[game.activeTab]}</Text>
@@ -1526,19 +1536,24 @@ function Field({
   value,
   onChangeText,
   placeholder,
+  hint,
   secureTextEntry = false,
   multiline = false,
+  keyboardType,
 }: {
   label: string;
   value: string;
   onChangeText: (value: string) => void;
   placeholder: string;
+  hint?: string;
   secureTextEntry?: boolean;
   multiline?: boolean;
+  keyboardType?: 'default' | 'numeric' | 'email-address';
 }) {
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
+      {hint ? <Text style={styles.fieldHint}>{hint}</Text> : null}
       <TextInput
         value={value}
         onChangeText={onChangeText}
@@ -1546,9 +1561,51 @@ function Field({
         placeholderTextColor="#64748B"
         secureTextEntry={secureTextEntry}
         autoCapitalize="none"
+        keyboardType={keyboardType}
         multiline={multiline}
         numberOfLines={multiline ? 4 : 1}
         style={[styles.input, multiline && styles.scanInputMulti]}
+      />
+    </View>
+  );
+}
+
+function TimeBudgetField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const choices = ['30', '60', '90'];
+
+  return (
+    <View style={styles.field}>
+      <Text style={styles.fieldLabel}>Daily quest time</Text>
+      <Text style={styles.fieldHint}>
+        This is the total time the app can ask from you each day. 60 means about one hour.
+      </Text>
+      <View style={styles.timeChoiceRow}>
+        {choices.map((choice) => {
+          const selected = value === choice;
+          return (
+            <Pressable
+              key={choice}
+              onPress={() => onChange(choice)}
+              style={[styles.timeChoice, selected && styles.timeChoiceSelected]}
+            >
+              <Text style={[styles.timeChoiceText, selected && styles.timeChoiceTextSelected]}>{choice} min</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <TextInput
+        value={value}
+        onChangeText={(next) => onChange(next.replace(/[^0-9]/g, '').slice(0, 3))}
+        placeholder="60"
+        placeholderTextColor="#64748B"
+        keyboardType="numeric"
+        style={styles.input}
       />
     </View>
   );

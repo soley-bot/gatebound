@@ -1,4 +1,4 @@
-import { StyleSheet } from 'react-native';
+import { Platform, StatusBar as NativeStatusBar, StyleSheet } from 'react-native';
 
 const fonts = {
   displayRegular: 'ChakraPetch_400Regular',
@@ -11,6 +11,8 @@ const fonts = {
   monoBold: 'JetBrainsMono_700Bold',
 };
 
+const androidStatusInset = Platform.OS === 'android' ? NativeStatusBar.currentHeight ?? 0 : 0;
+const androidBottomInset = Platform.OS === 'android' ? 18 : 0;
 
 export const styles = StyleSheet.create({
   appShell: {
@@ -237,7 +239,9 @@ export const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 10,
+    paddingHorizontal: 10,
+    paddingTop: Platform.OS === 'android' ? Math.max(10, androidStatusInset + 6) : 10,
+    paddingBottom: Platform.OS === 'android' ? 12 : 10,
   },
   phone: {
     width: '100%',
@@ -271,7 +275,9 @@ export const styles = StyleSheet.create({
   scanContent: {
     flexGrow: 1,
     justifyContent: 'center',
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: Platform.OS === 'android' ? 34 : 20,
+    paddingBottom: Platform.OS === 'android' ? 36 + androidBottomInset : 20,
     gap: 18,
   },
   scanHeader: {
@@ -297,7 +303,9 @@ export const styles = StyleSheet.create({
   },
   mainApp: {
     flex: 1,
-    padding: 14,
+    paddingHorizontal: 14,
+    paddingTop: Platform.OS === 'android' ? 24 : 14,
+    paddingBottom: Platform.OS === 'android' ? 10 : 14,
     gap: 12,
   },
   topBar: {
@@ -378,6 +386,7 @@ export const styles = StyleSheet.create({
     backgroundColor: 'rgba(7, 24, 48, 0.88)',
     paddingVertical: 8,
     paddingHorizontal: 4,
+    marginBottom: Platform.OS === 'android' ? androidBottomInset : 0,
   },
   tabButton: {
     flex: 1,
@@ -486,6 +495,41 @@ export const styles = StyleSheet.create({
     fontFamily: fonts.monoRegular,
     fontSize: 12,
     fontWeight: '900',
+  },
+  fieldHint: {
+    marginTop: 4,
+    color: 'rgba(186, 230, 253, 0.55)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 10,
+    fontWeight: '400',
+    lineHeight: 15,
+  },
+  timeChoiceRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+  timeChoice: {
+    flex: 1,
+    minHeight: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.22)',
+    backgroundColor: 'rgba(2, 6, 23, 0.48)',
+  },
+  timeChoiceSelected: {
+    borderColor: '#38BDF8',
+    backgroundColor: 'rgba(56, 189, 248, 0.18)',
+  },
+  timeChoiceText: {
+    color: '#BAE6FD',
+    fontFamily: fonts.displayBold,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  timeChoiceTextSelected: {
+    color: '#F8FAFC',
   },
   input: {
     borderWidth: 1,

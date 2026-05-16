@@ -32,6 +32,20 @@ function payloadPersonaKey(payload: unknown) {
   return typeof key === 'string' ? key : null;
 }
 
+function isChatAllowed(email: string | undefined | null) {
+  const raw = Deno.env.get('SYSTEM_CHAT_ALLOWED_EMAILS')
+    ?? Deno.env.get('AI_CHAT_ALLOWED_EMAILS')
+    ?? Deno.env.get('AI_ALLOWED_EMAILS')
+    ?? '';
+  const allowedEmails = raw
+    .split(/[,\s]+/)
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (allowedEmails.length === 0) return true;
+  return Boolean(email && allowedEmails.includes(email.toLowerCase()));
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -40,6 +54,9 @@ Deno.serve(async (req) => {
   try {
     const auth = await requireUser(req);
     if ('error' in auth) return auth.error;
+    if (!isChatAllowed(auth.user.email)) {
+      return jsonResponse({ error: 'System chat is not enabled for this account.' }, 403);
+    }
 
     const body = await req.json();
     const allowed = await enforceDailyAiLimit(auth.user.id, 'system-chat', 30);
