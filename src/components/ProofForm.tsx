@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Keyboard, Pressable, Text, TextInput, View, StyleSheet } from 'react-native';
 import { syncReviewProof } from '../sync';
 import { uploadProofPhoto } from '../backend';
@@ -37,14 +37,6 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
 
   const canEdit = phase === 'idle' || phase === 'fallback';
   const canSubmit = note.trim().length >= 10 && canEdit;
-
-  useEffect(() => {
-    if (result && result.decision === 'accepted') {
-      const t = setTimeout(() => onSubmitted(result), 1500);
-      return () => clearTimeout(t);
-    }
-    return undefined;
-  }, [result, onSubmitted]);
 
   async function handlePickPhoto() {
     if (!picker) return;
@@ -162,6 +154,14 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
     if (result) onSubmitted(result);
   }
 
+  function handleEditProof() {
+    Keyboard.dismiss();
+    tapHaptic();
+    setResult(null);
+    setError(null);
+    setPhase('idle');
+  }
+
   function handleCancel() {
     Keyboard.dismiss();
     onCancel();
@@ -187,7 +187,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
       ? '[ ACCEPTED ]'
       : result.decision === 'rejected'
       ? '[ REJECTED ]'
-      : '[ NEEDS MORE EVIDENCE ]'
+      : '[ NEEDS MORE PROOF ]'
     : '';
 
   return (
@@ -196,72 +196,76 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
       <Text style={styles.panelTitle}>{questTitle}</Text>
       <Text style={styles.requirements} numberOfLines={2}>{verificationRequirements}</Text>
 
-      <View style={styles.field}>
-        <Text style={styles.fieldLabel}>[ NOTE ]</Text>
-        <TextInput
-          value={note}
-          onChangeText={setNote}
-          editable={canEdit}
-          multiline
-          numberOfLines={4}
-          placeholder="Describe how you completed it..."
-          placeholderTextColor="rgba(186, 230, 253, 0.36)"
-          style={[styles.input, styles.inputMulti]}
-        />
-        <Text style={styles.helper}>{note.trim().length}/10 MIN</Text>
-      </View>
-
-      <View style={styles.field}>
-        <Text style={styles.fieldLabel}>[ TIMER / SECONDS ]</Text>
-        <TextInput
-          value={timerSeconds}
-          onChangeText={(v) => setTimerSeconds(v.replace(/[^0-9]/g, ''))}
-          editable={canEdit}
-          keyboardType="numeric"
-          placeholder="optional"
-          placeholderTextColor="rgba(186, 230, 253, 0.36)"
-          style={styles.input}
-        />
-      </View>
-
-      <View style={styles.field}>
-        <Text style={styles.fieldLabel}>[ PHOTO ]</Text>
-        {picker ? (
-          <View style={styles.photoActions}>
-            <Pressable
-              onPress={handleTakePhoto}
-              disabled={!canEdit || !picker.launchCameraAsync}
-              style={({ pressed }) => [styles.ghostButton, styles.photoButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.ghostButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-                CAMERA
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={handlePickPhoto}
-              disabled={!canEdit}
-              style={({ pressed }) => [styles.ghostButton, styles.photoButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.ghostButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-                GALLERY
-              </Text>
-            </Pressable>
+      {!result ? (
+        <>
+          <View style={styles.field}>
+            <Text style={styles.fieldLabel}>[ NOTE ]</Text>
+            <TextInput
+              value={note}
+              onChangeText={setNote}
+              editable={canEdit}
+              multiline
+              numberOfLines={4}
+              placeholder="Describe how you completed it..."
+              placeholderTextColor="rgba(186, 230, 253, 0.36)"
+              style={[styles.input, styles.inputMulti]}
+            />
+            <Text style={styles.helper}>{note.trim().length}/10 MIN</Text>
           </View>
-        ) : (
-          <View style={styles.lockedAttachment}>
-            <Text style={styles.lockedText}>PHOTO UPLOAD LOCKED</Text>
-            <Text style={styles.lockedSub}>Install expo-image-picker</Text>
-          </View>
-        )}
-        {photoUri ? <Text style={styles.helper} numberOfLines={1}>Photo ready.</Text> : null}
-      </View>
 
-      {error && phase !== 'fallback' ? <Text style={styles.errorText}>{error}</Text> : null}
+          <View style={styles.field}>
+            <Text style={styles.fieldLabel}>[ TIMER / SECONDS ]</Text>
+            <TextInput
+              value={timerSeconds}
+              onChangeText={(v) => setTimerSeconds(v.replace(/[^0-9]/g, ''))}
+              editable={canEdit}
+              keyboardType="numeric"
+              placeholder="optional"
+              placeholderTextColor="rgba(186, 230, 253, 0.36)"
+              style={styles.input}
+            />
+          </View>
+
+          <View style={styles.field}>
+            <Text style={styles.fieldLabel}>[ PHOTO ]</Text>
+            {picker ? (
+              <View style={styles.photoActions}>
+                <Pressable
+                  onPress={handleTakePhoto}
+                  disabled={!canEdit || !picker.launchCameraAsync}
+                  style={({ pressed }) => [styles.ghostButton, styles.photoButton, pressed && styles.pressed]}
+                >
+                  <Text style={styles.ghostButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                    CAMERA
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={handlePickPhoto}
+                  disabled={!canEdit}
+                  style={({ pressed }) => [styles.ghostButton, styles.photoButton, pressed && styles.pressed]}
+                >
+                  <Text style={styles.ghostButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                    GALLERY
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <View style={styles.lockedAttachment}>
+                <Text style={styles.lockedText}>PHOTO UPLOAD LOCKED</Text>
+                <Text style={styles.lockedSub}>Install expo-image-picker</Text>
+              </View>
+            )}
+            {photoUri ? <Text style={styles.helper} numberOfLines={1}>Photo ready.</Text> : null}
+          </View>
+        </>
+      ) : null}
+
+      {error && phase !== 'fallback' && !result ? <Text style={styles.errorText}>{error}</Text> : null}
 
       {phase === 'uploading' ? <Text style={styles.statusText}>UPLOADING...</Text> : null}
       {phase === 'submitting' ? <Text style={styles.statusText}>CHECKING PROOF...</Text> : null}
 
-      {phase === 'fallback' ? (
+      {phase === 'fallback' && !result ? (
         <View style={styles.fallbackBlock}>
           <Text style={styles.fallbackTitle}>AI check unavailable</Text>
           <Text style={styles.fallbackCopy}>{error ?? 'The proof was saved on this phone. Try again or complete locally.'}</Text>
@@ -287,14 +291,26 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
         <View style={[styles.resultBlock, { borderColor: decisionColor }]}>
           <Text style={[styles.resultLabel, { color: decisionColor }]}>{decisionLabel}</Text>
           <Text style={styles.resultReasoning}>{result.reasoning}</Text>
-          {result.decision !== 'accepted' ? (
+          <View style={styles.resultActions}>
+            {result.decision !== 'accepted' ? (
+              <Pressable
+                onPress={handleEditProof}
+                style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+              >
+                <Text style={styles.secondaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
+                  EDIT PROOF
+                </Text>
+              </Pressable>
+            ) : null}
             <Pressable
               onPress={handleAcknowledge}
               style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
             >
-              <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>[ OK ]</Text>
+              <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
+                {result.decision === 'accepted' ? 'COMPLETE QUEST' : 'CLOSE REVIEW'}
+              </Text>
             </Pressable>
-          ) : null}
+          </View>
         </View>
       ) : null}
 
@@ -470,6 +486,11 @@ const styles = StyleSheet.create({
     fontFamily: 'JetBrainsMono_400Regular',
     fontSize: 12,
     lineHeight: 18,
+  },
+  resultActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
   },
   primaryButton: {
     flex: 1,
