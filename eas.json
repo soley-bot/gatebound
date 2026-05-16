@@ -1,0 +1,10 @@
+{
+  "cli": {
+    "version": ">= 18.13.0"
+  },
+  "build": {
+    "production": {
+      "autoIncrement": true
+    }
+  }
+}
