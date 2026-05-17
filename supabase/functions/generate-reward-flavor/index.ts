@@ -189,7 +189,7 @@ function createMinimalProfileContext(userId: string) {
     proof_style: 'mixed',
     pressure_level: 'standard',
     baseline: 'beginner',
-    daily_minutes: 60,
+    daily_minutes: 1440,
     user_stats: [],
     user_skills: [],
     quests: [],

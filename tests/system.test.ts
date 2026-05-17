@@ -255,6 +255,22 @@ test('runDailyReset fails unfinished quests and applies in-app consequences', ()
   assert.ok(reset.logs.some((log) => log.text.includes('DAILY RESET')));
 });
 
+test('runDailyReset uses shield charges on only the first failed quests', () => {
+  const state = {
+    ...activeState(),
+    xp: 500,
+    activeEffects: {
+      ...activeState().activeEffects,
+      shieldCharges: 1,
+    },
+  };
+  const reset = runDailyReset(state, new Date('2026-05-15T21:00:00.000Z').getTime());
+
+  assert.equal(reset.activeEffects.shieldCharges, 0);
+  assert.ok(reset.lastPenalty?.xpLost);
+  assert.ok((reset.lastPenalty?.statLosses.length ?? 0) > 0);
+});
+
 test('failQuest consumes shield before applying penalty', () => {
   const state = {
     ...activeState(),

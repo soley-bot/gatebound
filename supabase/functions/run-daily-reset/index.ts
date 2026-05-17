@@ -21,7 +21,8 @@ Deno.serve(async (req: Request) => {
     .from('quests')
     .select('*')
     .eq('user_id', auth.user.id)
-    .eq('status', 'pending');
+    .eq('status', 'pending')
+    .lte('due_at', new Date().toISOString());
 
   if (questError) return jsonResponse({ error: questError.message }, 400);
   if (!quests?.length) return jsonResponse({ failed_count: 0, xp_lost: 0 });
@@ -46,7 +47,7 @@ Deno.serve(async (req: Request) => {
       failed_at: new Date().toISOString(),
     })
     .eq('user_id', auth.user.id)
-    .eq('status', 'pending');
+    .in('id', quests.map((quest) => quest.id));
 
   await service
     .from('profiles')

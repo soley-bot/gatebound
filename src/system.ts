@@ -661,15 +661,15 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
     };
   }
 
-  const penaltyXp = pendingQuests.reduce((sum, quest) => sum + calculateQuestPenalty(state, quest), 0);
-  const penalizedStats = pendingQuests.reduce((stats, quest) => {
-    const shielded = state.activeEffects.shieldCharges > 0;
+  const shieldedCount = Math.min(state.activeEffects.shieldCharges, pendingQuests.length);
+  const unshieldedQuests = pendingQuests.slice(shieldedCount);
+  const appliedPenaltyXp = unshieldedQuests.reduce((sum, quest) => sum + calculateQuestPenalty(state, quest), 0);
+  const penalizedStats = pendingQuests.reduce((stats, quest, index) => {
+    const shielded = index < shieldedCount;
     return shielded ? stats : adjustStat(stats, quest.statKey, -calculateStatLoss(state, quest));
   }, state.stats);
-  const shieldedCount = Math.min(state.activeEffects.shieldCharges, pendingQuests.length);
-  const appliedPenaltyXp = shieldedCount > 0 ? Math.max(0, penaltyXp - pendingQuests.slice(0, shieldedCount).reduce((sum, quest) => sum + calculateQuestPenalty(state, quest), 0)) : penaltyXp;
-  const statLossMap = pendingQuests.reduce<Record<StatKey, number>>((acc, quest) => {
-    const shielded = state.activeEffects.shieldCharges > 0;
+  const statLossMap = pendingQuests.reduce<Record<StatKey, number>>((acc, quest, index) => {
+    const shielded = index < shieldedCount;
     if (shielded) return acc;
     const amount = calculateStatLoss(state, quest);
     acc[quest.statKey] = (acc[quest.statKey] ?? 0) + amount;
