@@ -271,6 +271,25 @@ test('runDailyReset uses shield charges on only the first failed quests', () => 
   assert.ok((reset.lastPenalty?.statLosses.length ?? 0) > 0);
 });
 
+test('runDailyReset resets boss streak when an unfinished boss quest fails', () => {
+  const base = activeState();
+  const state = {
+    ...base,
+    bossStreak: 3,
+    quests: [
+      {
+        ...base.quests[0],
+        difficulty: 'boss' as const,
+        xpReward: 360,
+        stake: 5,
+      },
+    ],
+  };
+  const reset = runDailyReset(state, new Date('2026-05-15T21:00:00.000Z').getTime());
+
+  assert.equal(reset.bossStreak, 0);
+});
+
 test('failQuest consumes shield before applying penalty', () => {
   const state = {
     ...activeState(),

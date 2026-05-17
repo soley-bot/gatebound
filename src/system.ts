@@ -663,6 +663,7 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
 
   const shieldedCount = Math.min(state.activeEffects.shieldCharges, pendingQuests.length);
   const unshieldedQuests = pendingQuests.slice(shieldedCount);
+  const failedBossQuest = pendingQuests.some((quest) => quest.difficulty === 'boss');
   const appliedPenaltyXp = unshieldedQuests.reduce((sum, quest) => sum + calculateQuestPenalty(state, quest), 0);
   const penalizedStats = pendingQuests.reduce((stats, quest, index) => {
     const shielded = index < shieldedCount;
@@ -699,6 +700,7 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
     },
     dailyStreak: 0,
     proofStreak: 0,
+    bossStreak: failedBossQuest ? 0 : state.bossStreak,
     failedQuestCount: state.failedQuestCount + pendingQuests.length,
     lastResetAt: timestamp,
     lastPenalty,

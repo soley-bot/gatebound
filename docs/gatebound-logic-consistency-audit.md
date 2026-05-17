@@ -1,7 +1,7 @@
 # Gatebound Logic Consistency Audit
 
 Last updated: 2026-05-17
-Checkpoint base: `e48ba78 fix: align quest cycle timers`
+Checkpoint base: `15f69d8 fix: audit mechanics consistency`
 
 ## Purpose
 
@@ -42,6 +42,14 @@ The main rule is still: deterministic code owns mechanics. AI may flavor or sugg
 
 - Reward flavor fallback context now uses `daily_minutes: 1440`, matching the current daily cycle.
 
+### Supabase Mutation Functions
+
+- `complete-quest` now mirrors local reward basics: clamped XP, Overdrive, level calculation, HP/MP changes, proof streak, daily clear, boss streak, rank recalculation, and allocation merge behavior.
+- `use-skill` now mirrors local INT MP discount, AGI cooldown reduction, Time Extend, Breakdown, Reroll, Shield, and Overdrive behavior more closely.
+- `run-daily-reset` now mirrors local expired-quest reset penalties more closely: shielded quest ordering, XP loss, stat loss, HP/MP loss, level/rank recalculation, boss streak reset, and selected expired quest updates.
+- `allocate-level-up` now validates exact point spend, available balances, stat clamp, and skill max level before applying allocation.
+- Local daily reset now resets boss streak when an unfinished boss quest fails, matching single boss failure behavior.
+
 ## Current Source Of Truth
 
 The app is currently local-first. The phone-side state in `src/system.ts` is the actual mechanics engine for normal use:
@@ -55,46 +63,33 @@ The app is currently local-first. The phone-side state in `src/system.ts` is the
 
 Cloud backup exists, and AI functions read compact context, but the main app does not currently call remote mutation functions for quest completion, skill use, or daily reset.
 
-## Remaining Inconsistencies To Fix Before Remote Mechanics Sync
+## Remaining Caveats Before Remote Mechanics Sync
 
-### Remote `complete-quest` Is Not Equivalent To Local `completeQuest`
+### Remote Title Effects Are Still Missing
 
-The Edge Function currently handles basic XP, level, MP, proof streak, and overdrive. It does not fully mirror local mechanics:
+The current remote schema does not have a reliable unlocked-title state. Because of that:
 
-- no `THE_PERSISTENT` title XP multiplier
-- no HP recovery on quest completion
-- no daily clear detection for `daily_streak` and `completed_cycles`
-- no boss streak update
-- no rank recalculation
-- no title/skill/system reward drops
-- no pending allocation merge behavior
+- `complete-quest` cannot apply the local `THE_PERSISTENT` XP multiplier.
+- `run-daily-reset` cannot apply the local `IRON_WILL` penalty resistance.
 
-Do not wire `syncCompleteQuest` into the live app until this is aligned or intentionally replaced by local-state backup.
+Do not invent title effects remotely until title ownership is stored in the database or backed up in a queryable state.
 
-### Remote `use-skill` Is Not Equivalent To Local `useSkill`
+### Mutation Functions Are Still Multi-Write
 
-The Edge Function uses catalog base MP cost and cooldown. Local mechanics reduce MP cost through INT and cooldown through AGI.
+The Edge Functions now check more errors, but they still perform several database writes without a single transaction/RPC.
 
-Remote `use-skill` also uses simpler breakdown/reroll behavior than local:
+Risk:
 
-- no stat-based MP cost reduction
-- no stat-based cooldown reduction
-- no local-style breakdown text using the quest title
-- no max-level guard when skills are upgraded elsewhere
+- a mid-function failure can leave partial remote state changes
+- this matters if remote mechanics become authoritative
 
-Do not wire `syncUseSkill` into the live app until the formulas are shared or duplicated exactly.
+Future hardening should move each mutation into a transaction-safe Postgres RPC or an equivalent server-side transaction pattern.
 
-### Remote `run-daily-reset` Is Still A Simplified Penalty Engine
+### Function Tests Are Still Thin
 
-The Edge Function is now deadline-safe, but it still does not fully mirror local reset mechanics:
+The app has local system tests and Deno syntax checks, but there are not yet durable Edge Function behavior tests with seeded database state.
 
-- no stat loss
-- no HP/MP loss
-- no level recalculation after XP loss
-- no boss streak reset behavior
-- no detailed `lastPenalty` equivalent because that is local state
-
-If remote reset becomes a real server-side mechanic, port the local penalty rules deliberately and add function-level tests.
+Add function-level tests before treating remote mutations as production-authoritative mechanics.
 
 ### `dailyResetHour` Is Now Mostly Legacy State
 
@@ -111,7 +106,7 @@ Do not mix it back into active deadline calculation without changing tests and c
 ## Recommended Next Pass
 
 1. Decide whether cloud should be a backup layer or a second mechanics engine.
-2. If backup-only: remove or clearly mark unused remote mutation wrappers.
-3. If server mechanics: extract shared formulas or port local mechanics into Edge Functions with tests.
+2. If backup-only: keep remote mutation functions deployed but do not wire them into the primary local flow.
+3. If server mechanics: move multi-write mutations into transaction-safe RPCs.
 4. Add a small "mechanics contract" test set for XP, reset, skill cost, cooldown, rank, and deadlines.
 5. Keep AI payloads as read-only summaries of mechanics, not alternate rules.

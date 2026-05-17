@@ -1,12 +1,23 @@
 import { corsHeaders, createServiceClient, jsonResponse, requireUser } from '../_shared/http.ts';
 
-Deno.serve(async (req: Request) => {
+type TargetQuest = {
+  id: string;
+  title: string;
+  xp_reward: number;
+  stake: number;
+};
+
+type TargetQuestResult =
+  | { quest: TargetQuest | null; error: null }
+  | { quest: null; error: Response };
+
+Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
   const auth = await requireUser(req);
-  if ('error' in auth) return auth.error;
+  if ('error' in auth) return auth.error ?? jsonResponse({ error: 'Unauthorized' }, 401);
 
   const body = await req.json();
   const skillKey = body.skill_key;
@@ -34,12 +45,26 @@ Deno.serve(async (req: Request) => {
 
   if (profileError) return jsonResponse({ error: profileError.message }, 400);
 
-  const cost = Number(skill.skill_catalog.mp_cost);
+  const { data: stats, error: statsError } = await service
+    .from('user_stats')
+    .select('stat_key, value')
+    .eq('user_id', auth.user.id)
+    .in('stat_key', ['INT', 'AGI']);
+
+  if (statsError) return jsonResponse({ error: statsError.message }, 400);
+
+  const intellect = getStatValue(stats, 'INT');
+  const agility = getStatValue(stats, 'AGI');
+  const mpDiscount = Math.min(8, Math.floor(intellect / 10));
+  const cooldownReduction = Math.min(8, Math.floor(agility / 12));
+  const cost = Math.max(1, Number(skill.skill_catalog.mp_cost) - mpDiscount);
+  const cooldownHours = Math.max(1, Number(skill.skill_catalog.cooldown_hours) - cooldownReduction);
+
   if (Number(profile.mp) < cost) return jsonResponse({ error: 'Not enough MP.' }, 400);
 
   const activeEffects = profile.active_effects ?? {};
   const nextEffects = { ...activeEffects };
-  const cooldownUntil = new Date(Date.now() + Number(skill.skill_catalog.cooldown_hours) * 60 * 60 * 1000).toISOString();
+  const cooldownUntil = new Date(Date.now() + cooldownHours * 60 * 60 * 1000).toISOString();
 
   if (skillKey === 'OVERDRIVE') {
     nextEffects.overdriveCharges = Number(nextEffects.overdriveCharges ?? 0) + Number(skill.level);
@@ -64,63 +89,124 @@ Deno.serve(async (req: Request) => {
         ? new Date(dueAt + 2 * 60 * 60 * 1000).toISOString()
         : new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
 
-      await service
+      const { error: timeExtendError } = await service
         .from('quests')
         .update({ due_at: nextDueAt })
         .eq('user_id', auth.user.id)
         .eq('id', quest.id)
         .eq('status', 'pending');
+
+      if (timeExtendError) return jsonResponse({ error: timeExtendError.message }, 400);
     }
   }
 
-  if (skillKey === 'BREAKDOWN' && questId) {
-    await service
-      .from('quests')
-      .update({
-        breakdown: [
-          'Prepare the environment.',
-          'Execute one focused block.',
-          'Submit proof before reset.',
-        ],
-      })
-      .eq('user_id', auth.user.id)
-      .eq('id', questId)
-      .eq('status', 'pending');
+  if (skillKey === 'BREAKDOWN') {
+    const targetQuest = await getTargetPendingQuest(service, auth.user.id, questId);
+
+    if (targetQuest.error) return targetQuest.error;
+    if (targetQuest.quest) {
+      const title = targetQuest.quest.title;
+
+      const { error: breakdownError } = await service
+        .from('quests')
+        .update({
+          breakdown: [
+            `Prepare the environment for ${title}.`,
+            'Execute one focused block with distractions removed.',
+            'Submit proof before the failure window closes.',
+          ],
+        })
+        .eq('user_id', auth.user.id)
+        .eq('id', targetQuest.quest.id)
+        .eq('status', 'pending');
+
+      if (breakdownError) return jsonResponse({ error: breakdownError.message }, 400);
+    }
   }
 
-  if (skillKey === 'REROLL' && questId) {
-    await service
-      .from('quests')
-      .update({
-        title: 'Smaller Quest',
-        description: 'Complete a smaller action with proof before reset.',
-        difficulty: 'normal',
-        xp_reward: 100,
-        stake: 2,
-        ai_reasoning: 'The System rerolled the quest while keeping the pressure fair.',
-      })
-      .eq('user_id', auth.user.id)
-      .eq('id', questId)
-      .eq('status', 'pending');
+  if (skillKey === 'REROLL') {
+    const targetQuest = await getTargetPendingQuest(service, auth.user.id, questId);
+
+    if (targetQuest.error) return targetQuest.error;
+    if (targetQuest.quest) {
+      const quest = targetQuest.quest;
+
+      const { error: rerollError } = await service
+        .from('quests')
+        .update({
+          title: 'Smaller Quest',
+          description: `Replace ${quest.title} with a smaller action with proof before reset.`,
+          difficulty: 'normal',
+          xp_reward: clampNormalXp(Math.max(80, Math.round(Number(quest.xp_reward) * 0.8))),
+          stake: Math.max(1, Number(quest.stake) - 1),
+          proof_decision: 'not_submitted',
+          ai_reasoning: 'The System rerolled the quest while keeping the pressure fair.',
+          breakdown: [],
+        })
+        .eq('user_id', auth.user.id)
+        .eq('id', quest.id)
+        .eq('status', 'pending');
+
+      if (rerollError) return jsonResponse({ error: rerollError.message }, 400);
+    }
   }
 
-  await service.from('profiles').update({
+  const { error: profileUpdateError } = await service.from('profiles').update({
     mp: Number(profile.mp) - cost,
     active_effects: nextEffects,
     updated_at: new Date().toISOString(),
   }).eq('user_id', auth.user.id);
 
-  await service.from('user_skills').update({
+  if (profileUpdateError) return jsonResponse({ error: profileUpdateError.message }, 400);
+
+  const { error: skillUpdateError } = await service.from('user_skills').update({
     cooldown_until: cooldownUntil,
     updated_at: new Date().toISOString(),
   }).eq('user_id', auth.user.id).eq('skill_key', skillKey);
 
-  await service.from('system_logs').insert({
+  if (skillUpdateError) return jsonResponse({ error: skillUpdateError.message }, 400);
+
+  const { error: logInsertError } = await service.from('system_logs').insert({
     user_id: auth.user.id,
     log_type: 'SYS',
     text: `${skillKey} activated.`,
     source: 'backend',
   });
 
+  if (logInsertError) return jsonResponse({ error: logInsertError.message }, 400);
+
   return jsonResponse({ accepted: true, skill_key: skillKey, cooldown_until: cooldownUntil });
 });
+
+function getStatValue(stats: Array<{ stat_key: string; value: number }> | null, statKey: string) {
+  return Number(stats?.find((stat) => stat.stat_key === statKey)?.value ?? 0);
+}
+
+function clampNormalXp(xp: number) {
+  return Math.max(80, Math.min(140, xp));
+}
+
+async function getTargetPendingQuest(
+  service: ReturnType<typeof createServiceClient>,
+  userId: string,
+  questId?: string,
+): Promise<TargetQuestResult> {
+  let query = service
+    .from('quests')
+    .select('id, title, xp_reward, stake')
+    .eq('user_id', userId)
+    .eq('status', 'pending');
+
+  if (questId) {
+    query = query.eq('id', questId);
+  }
+
+  const { data: quest, error } = await query
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) return { quest: null, error: jsonResponse({ error: error.message }, 400) };
+
+  return { quest, error: null };
+}

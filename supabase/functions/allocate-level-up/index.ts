@@ -2,24 +2,42 @@ import { corsHeaders, createServiceClient, jsonResponse, requireUser } from '../
 
 const validStats = new Set(['STR', 'AGI', 'VIT', 'INT', 'SNS', 'CHA']);
 
-Deno.serve(async (req: Request) => {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function clampStat(value: number) {
+  return Math.max(0, Math.min(100, value));
+}
+
+Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
   const auth = await requireUser(req);
-  if ('error' in auth) return auth.error;
+  if ('error' in auth) return auth.error ?? jsonResponse({ error: 'Unauthorized' }, 401);
 
   const body = await req.json();
   const stats = body.stats ?? {};
-  const skillKey = body.skill_key as string | undefined;
-  const statEntries = Object.entries(stats) as Array<[string, number]>;
-  const statSpend = statEntries.reduce((sum, [key, value]) => {
-    if (!validStats.has(key) || !Number.isInteger(value) || value < 0) {
-      throw new Error('Invalid stat allocation.');
+  if (!isRecord(stats)) {
+    return jsonResponse({ error: 'Invalid stat allocation.' }, 400);
+  }
+
+  const skillKey = typeof body.skill_key === 'string' && body.skill_key.length > 0
+    ? body.skill_key
+    : undefined;
+  const statEntries: Array<[string, number]> = [];
+  let statSpend = 0;
+
+  for (const [key, value] of Object.entries(stats)) {
+    if (typeof value !== 'number' || !validStats.has(key) || !Number.isInteger(value) || value < 0) {
+      return jsonResponse({ error: 'Stat allocation values must be non-negative integers.' }, 400);
     }
-    return sum + value;
-  }, 0);
+    statEntries.push([key, value]);
+    statSpend += value;
+  }
+
   const skillSpend = skillKey ? 1 : 0;
   const service = createServiceClient();
 
@@ -45,49 +63,86 @@ Deno.serve(async (req: Request) => {
 
   if (profileError) return jsonResponse({ error: profileError.message }, 400);
 
+  const availableStatPoints = Number(profile.unallocated_stat_points ?? 0);
+  const availableSkillPoints = Number(profile.unallocated_skill_points ?? 0);
+
+  if (statSpend > availableStatPoints || skillSpend > availableSkillPoints) {
+    return jsonResponse({ error: 'Allocation exceeds available points.' }, 400);
+  }
+
   for (const [statKey, amount] of statEntries) {
-    const { data: current } = await service
+    const { data: current, error: currentStatError } = await service
       .from('user_stats')
       .select('value')
       .eq('user_id', auth.user.id)
       .eq('stat_key', statKey)
-      .single();
+      .maybeSingle();
 
-    await service.from('user_stats').upsert({
+    if (currentStatError) return jsonResponse({ error: currentStatError.message }, 400);
+
+    const { error: statUpdateError } = await service.from('user_stats').upsert({
       user_id: auth.user.id,
       stat_key: statKey,
-      value: Math.max(0, Math.min(100, Number(current?.value ?? 0) + amount)),
+      value: clampStat(Number(current?.value ?? 0) + Number(amount)),
       updated_at: new Date().toISOString(),
     });
+
+    if (statUpdateError) return jsonResponse({ error: statUpdateError.message }, 400);
   }
 
   if (skillKey) {
-    const { data: currentSkill } = await service
+    const { data: catalogSkill, error: catalogSkillError } = await service
+      .from('skill_catalog')
+      .select('max_level')
+      .eq('skill_key', skillKey)
+      .single();
+
+    if (catalogSkillError) return jsonResponse({ error: catalogSkillError.message }, 400);
+
+    const { data: currentSkill, error: currentSkillError } = await service
       .from('user_skills')
       .select('level, unlocked')
       .eq('user_id', auth.user.id)
       .eq('skill_key', skillKey)
-      .single();
+      .maybeSingle();
 
-    await service.from('user_skills').upsert({
+    if (currentSkillError) return jsonResponse({ error: currentSkillError.message }, 400);
+
+    const maxLevel = Number(catalogSkill.max_level);
+    const currentLevel = Number(currentSkill?.level ?? 0);
+    const nextLevel = currentSkill?.unlocked ? currentLevel + 1 : 1;
+
+    if (currentSkill?.unlocked && currentLevel >= maxLevel) {
+      return jsonResponse({ error: `${skillKey} is already at max level.` }, 400);
+    }
+
+    if (nextLevel > maxLevel) {
+      return jsonResponse({ error: `${skillKey} cannot exceed max level.` }, 400);
+    }
+
+    const { error: skillUpdateError } = await service.from('user_skills').upsert({
       user_id: auth.user.id,
       skill_key: skillKey,
       unlocked: true,
-      level: currentSkill?.unlocked ? Number(currentSkill.level) + 1 : 1,
+      level: nextLevel,
       updated_at: new Date().toISOString(),
     });
+
+    if (skillUpdateError) return jsonResponse({ error: skillUpdateError.message }, 400);
   }
 
-  await service
+  const { error: profileUpdateError } = await service
     .from('profiles')
     .update({
-      unallocated_stat_points: Number(profile.unallocated_stat_points) - statSpend,
-      unallocated_skill_points: Number(profile.unallocated_skill_points) - skillSpend,
+      unallocated_stat_points: availableStatPoints - statSpend,
+      unallocated_skill_points: availableSkillPoints - skillSpend,
       updated_at: new Date().toISOString(),
     })
     .eq('user_id', auth.user.id);
 
-  await service
+  if (profileUpdateError) return jsonResponse({ error: profileUpdateError.message }, 400);
+
+  const { error: allocationUpdateError } = await service
     .from('level_allocations')
     .update({
       completed: true,
@@ -97,12 +152,16 @@ Deno.serve(async (req: Request) => {
     .eq('id', allocation.id)
     .eq('user_id', auth.user.id);
 
-  await service.from('system_logs').insert({
+  if (allocationUpdateError) return jsonResponse({ error: allocationUpdateError.message }, 400);
+
+  const { error: logInsertError } = await service.from('system_logs').insert({
     user_id: auth.user.id,
     log_type: 'SYS',
     text: `ALLOCATION COMPLETE. ${statSpend} stat point(s) and ${skillSpend} skill point(s) assigned.`,
     source: 'backend',
   });
+
+  if (logInsertError) return jsonResponse({ error: logInsertError.message }, 400);
 
   return jsonResponse({ accepted: true, stat_points_spent: statSpend, skill_points_spent: skillSpend });
 });

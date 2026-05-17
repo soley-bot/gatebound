@@ -1,7 +1,36 @@
 import { corsHeaders, createServiceClient, jsonResponse, requireUser } from '../_shared/http.ts';
 
+const xpRanges: Record<string, { min: number; max: number }> = {
+  easy: { min: 40, max: 70 },
+  normal: { min: 80, max: 140 },
+  hard: { min: 150, max: 240 },
+  boss: { min: 300, max: 600 },
+};
+
+const rankMilestones = [
+  { rank: 'S', level: 50, completedCycles: 180, bossStreak: 12 },
+  { rank: 'A', level: 35, completedCycles: 100, bossStreak: 8 },
+  { rank: 'B', level: 22, completedCycles: 55, bossStreak: 5 },
+  { rank: 'C', level: 12, completedCycles: 25, bossStreak: 3 },
+  { rank: 'D', level: 5, completedCycles: 7, bossStreak: 1 },
+  { rank: 'E', level: 1, completedCycles: 0, bossStreak: 0 },
+];
+
 function levelForXp(xp: number) {
   return Math.floor(xp / 200) + 1;
+}
+
+function rankForProgress(level: number, completedCycles: number, bossStreak: number) {
+  return rankMilestones.find((threshold) =>
+    level >= threshold.level &&
+    completedCycles >= threshold.completedCycles &&
+    bossStreak >= threshold.bossStreak
+  )?.rank ?? 'E';
+}
+
+function clampXp(difficulty: string, xp: number) {
+  const range = xpRanges[difficulty] ?? xpRanges.normal;
+  return Math.max(range.min, Math.min(range.max, xp));
 }
 
 function allocationReward(previousLevel: number, nextLevel: number) {
@@ -16,13 +45,13 @@ function allocationReward(previousLevel: number, nextLevel: number) {
   return { statPoints, skillPoints };
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
   const auth = await requireUser(req);
-  if ('error' in auth) return auth.error;
+  if ('error' in auth) return auth.error ?? jsonResponse({ error: 'Unauthorized' }, 401);
 
   const body = await req.json();
   const service = createServiceClient();
@@ -47,10 +76,24 @@ Deno.serve(async (req: Request) => {
 
   const activeEffects = profile.active_effects ?? {};
   const overdriveCharges = Number(activeEffects.overdriveCharges ?? 0);
-  const xpReward = Math.round(Number(quest.xp_reward) * (overdriveCharges > 0 ? 1.5 : 1));
+  // Local THE_PERSISTENT title grants +5% XP, but remote schema has no reliable unlocked-title state yet.
+  const xpReward = Math.round(clampXp(String(quest.difficulty), Number(quest.xp_reward)) * (overdriveCharges > 0 ? 1.5 : 1));
   const nextXp = Number(profile.xp) + xpReward;
   const nextLevel = levelForXp(nextXp);
   const reward = allocationReward(Number(profile.level), nextLevel);
+  const { count: pendingQuestCount, error: pendingQuestError } = await service
+    .from('quests')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', auth.user.id)
+    .eq('cycle_id', quest.cycle_id)
+    .eq('status', 'pending')
+    .neq('id', quest.id);
+
+  if (pendingQuestError) return jsonResponse({ error: pendingQuestError.message }, 400);
+
+  const dailyClear = (pendingQuestCount ?? 0) === 0;
+  const nextCompletedCycles = Number(profile.completed_cycles) + (dailyClear ? 1 : 0);
+  const nextBossStreak = Number(profile.boss_streak) + (quest.difficulty === 'boss' ? 1 : 0);
   const nextEffects = {
     ...activeEffects,
     overdriveCharges: Math.max(0, overdriveCharges - 1),
@@ -73,10 +116,15 @@ Deno.serve(async (req: Request) => {
     .update({
       xp: nextXp,
       level: nextLevel,
+      rank: rankForProgress(nextLevel, nextCompletedCycles, nextBossStreak),
+      hp: Math.min(1000, Number(profile.hp) + 3),
       mp: Math.max(0, Number(profile.mp) - 4),
       unallocated_stat_points: Number(profile.unallocated_stat_points) + reward.statPoints,
       unallocated_skill_points: Number(profile.unallocated_skill_points) + reward.skillPoints,
+      daily_streak: Number(profile.daily_streak) + (dailyClear ? 1 : 0),
       proof_streak: Number(profile.proof_streak) + 1,
+      boss_streak: nextBossStreak,
+      completed_cycles: nextCompletedCycles,
       active_effects: nextEffects,
       updated_at: new Date().toISOString(),
     })
@@ -85,12 +133,39 @@ Deno.serve(async (req: Request) => {
   if (updateProfileError) return jsonResponse({ error: updateProfileError.message }, 400);
 
   if (reward.statPoints > 0 || reward.skillPoints > 0) {
-    await service.from('level_allocations').insert({
-      user_id: auth.user.id,
-      level: nextLevel,
-      stat_points: reward.statPoints,
-      skill_points: reward.skillPoints,
-    });
+    const { data: pendingAllocation, error: allocationQueryError } = await service
+      .from('level_allocations')
+      .select('*')
+      .eq('user_id', auth.user.id)
+      .eq('completed', false)
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle();
+
+    if (allocationQueryError) return jsonResponse({ error: allocationQueryError.message }, 400);
+
+    if (pendingAllocation) {
+      const { error: allocationUpdateError } = await service
+        .from('level_allocations')
+        .update({
+          level: nextLevel,
+          stat_points: Number(pendingAllocation.stat_points) + reward.statPoints,
+          skill_points: Number(pendingAllocation.skill_points) + reward.skillPoints,
+        })
+        .eq('id', pendingAllocation.id)
+        .eq('user_id', auth.user.id);
+
+      if (allocationUpdateError) return jsonResponse({ error: allocationUpdateError.message }, 400);
+    } else {
+      const { error: allocationInsertError } = await service.from('level_allocations').insert({
+        user_id: auth.user.id,
+        level: nextLevel,
+        stat_points: reward.statPoints,
+        skill_points: reward.skillPoints,
+      });
+
+      if (allocationInsertError) return jsonResponse({ error: allocationInsertError.message }, 400);
+    }
   }
 
   await service.from('system_logs').insert([
@@ -108,5 +183,5 @@ Deno.serve(async (req: Request) => {
     },
   ]);
 
-  return jsonResponse({ quest_id: quest.id, xp_reward: xpReward, level: nextLevel, allocation: reward });
+  return jsonResponse({ quest_id: quest.id, xp_reward: xpReward, level: nextLevel, allocation: reward, daily_clear: dailyClear });
 });

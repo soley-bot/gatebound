@@ -1,12 +1,52 @@
 import { corsHeaders, createServiceClient, jsonResponse, requireUser } from '../_shared/http.ts';
 
-Deno.serve(async (req: Request) => {
+const difficultyPenaltyRatio: Record<string, number> = {
+  easy: 0.25,
+  normal: 0.4,
+  hard: 0.55,
+  boss: 0.7,
+};
+
+const rankMilestones = [
+  { rank: 'S', level: 50, completedCycles: 180, bossStreak: 12 },
+  { rank: 'A', level: 35, completedCycles: 100, bossStreak: 8 },
+  { rank: 'B', level: 22, completedCycles: 55, bossStreak: 5 },
+  { rank: 'C', level: 12, completedCycles: 25, bossStreak: 3 },
+  { rank: 'D', level: 5, completedCycles: 7, bossStreak: 1 },
+  { rank: 'E', level: 1, completedCycles: 0, bossStreak: 0 },
+];
+
+function levelForXp(xp: number) {
+  return Math.floor(xp / 200) + 1;
+}
+
+function rankForProgress(level: number, completedCycles: number, bossStreak: number) {
+  return rankMilestones.find((threshold) =>
+    level >= threshold.level &&
+    completedCycles >= threshold.completedCycles &&
+    bossStreak >= threshold.bossStreak
+  )?.rank ?? 'E';
+}
+
+function calculateQuestPenalty(quest: Record<string, unknown>, vitality: number) {
+  const ratio = difficultyPenaltyRatio[String(quest.difficulty)] ?? difficultyPenaltyRatio.normal;
+  const vitalityResistance = Math.max(0.75, 1 - vitality / 500);
+  return Math.ceil(Number(quest.xp_reward ?? 0) * ratio * vitalityResistance);
+}
+
+function calculateStatLoss(quest: Record<string, unknown>, vitality: number) {
+  const stake = Math.max(1, Number(quest.stake ?? 1));
+  const resistance = Math.max(0, Math.floor(vitality / 25));
+  return Math.max(1, stake - resistance);
+}
+
+Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
   const auth = await requireUser(req);
-  if ('error' in auth) return auth.error;
+  if ('error' in auth) return auth.error ?? jsonResponse({ error: 'Unauthorized' }, 401);
 
   const service = createServiceClient();
   const { data: profile, error: profileError } = await service
@@ -22,24 +62,42 @@ Deno.serve(async (req: Request) => {
     .select('*')
     .eq('user_id', auth.user.id)
     .eq('status', 'pending')
-    .lte('due_at', new Date().toISOString());
+    .lte('due_at', new Date().toISOString())
+    .order('due_at', { ascending: true })
+    .order('created_at', { ascending: true });
 
   if (questError) return jsonResponse({ error: questError.message }, 400);
   if (!quests?.length) return jsonResponse({ failed_count: 0, xp_lost: 0 });
 
-  const activeEffects = profile.active_effects ?? {};
-  let shieldCharges = Number(activeEffects.shieldCharges ?? 0);
-  let xpLoss = 0;
+  const { data: stats, error: statsError } = await service
+    .from('user_stats')
+    .select('stat_key, value')
+    .eq('user_id', auth.user.id);
 
-  for (const quest of quests) {
-    if (shieldCharges > 0) {
-      shieldCharges -= 1;
-      continue;
-    }
-    xpLoss += Math.ceil(Number(quest.xp_reward) * 0.4);
+  if (statsError) return jsonResponse({ error: statsError.message }, 400);
+
+  const statValues = new Map<string, number>(
+    (stats ?? []).map((stat) => [String(stat.stat_key), Number(stat.value ?? 0)]),
+  );
+  const vitality = statValues.get('VIT') ?? 0;
+  const activeEffects = profile.active_effects ?? {};
+  const currentShieldCharges = Math.max(0, Number(activeEffects.shieldCharges ?? 0));
+  const shieldedCount = Math.min(currentShieldCharges, quests.length);
+  const unshieldedQuests = quests.slice(shieldedCount);
+  const questIds = quests.map((quest) => quest.id);
+  const failedBossQuest = quests.some((quest) => quest.difficulty === 'boss');
+  const xpLoss = unshieldedQuests.reduce((sum, quest) => sum + calculateQuestPenalty(quest, vitality), 0);
+  const nextXp = Math.max(0, Number(profile.xp) - xpLoss);
+  const nextLevel = levelForXp(nextXp);
+  const nextBossStreak = failedBossQuest ? 0 : Number(profile.boss_streak ?? 0);
+  const statLosses = new Map<string, number>();
+
+  for (const quest of unshieldedQuests) {
+    const statKey = String(quest.stat_key);
+    statLosses.set(statKey, (statLosses.get(statKey) ?? 0) + calculateStatLoss(quest, vitality));
   }
 
-  await service
+  const { error: updateQuestError } = await service
     .from('quests')
     .update({
       status: 'failed',
@@ -47,19 +105,47 @@ Deno.serve(async (req: Request) => {
       failed_at: new Date().toISOString(),
     })
     .eq('user_id', auth.user.id)
-    .in('id', quests.map((quest) => quest.id));
+    .eq('status', 'pending')
+    .lte('due_at', new Date().toISOString())
+    .in('id', questIds);
 
-  await service
+  if (updateQuestError) return jsonResponse({ error: updateQuestError.message }, 400);
+
+  for (const [statKey, loss] of statLosses) {
+    const nextValue = Math.max(0, (statValues.get(statKey) ?? 0) - loss);
+    const { error: statUpdateError } = await service
+      .from('user_stats')
+      .upsert({
+        user_id: auth.user.id,
+        stat_key: statKey,
+        value: nextValue,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_id,stat_key' });
+
+    if (statUpdateError) return jsonResponse({ error: statUpdateError.message }, 400);
+  }
+
+  const { error: updateProfileError } = await service
     .from('profiles')
     .update({
-      xp: Math.max(0, Number(profile.xp) - xpLoss),
+      xp: nextXp,
+      level: nextLevel,
+      rank: rankForProgress(nextLevel, Number(profile.completed_cycles ?? 0), nextBossStreak),
+      hp: Math.max(1, Number(profile.hp) - quests.length * 8),
+      mp: Math.max(0, Number(profile.mp) - quests.length * 6),
       daily_streak: 0,
       proof_streak: 0,
-      failed_quest_count: Number(profile.failed_quest_count) + quests.length,
-      active_effects: { ...activeEffects, shieldCharges },
+      boss_streak: nextBossStreak,
+      failed_quest_count: Number(profile.failed_quest_count ?? 0) + quests.length,
+      active_effects: {
+        ...activeEffects,
+        shieldCharges: Math.max(0, currentShieldCharges - quests.length),
+      },
       updated_at: new Date().toISOString(),
     })
     .eq('user_id', auth.user.id);
+
+  if (updateProfileError) return jsonResponse({ error: updateProfileError.message }, 400);
 
   await service.from('system_logs').insert([
     {
