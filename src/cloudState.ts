@@ -1,6 +1,7 @@
 import type { GameState } from './system';
 
-export type CloudStateSyncAction = 'restore' | 'backup' | 'none';
+export type CloudStateSyncAction = 'restore' | 'backup' | 'prompt' | 'none';
+export type CloudBackupSafety = 'allow' | 'block_after_keep_local';
 
 export function shouldRestoreCloudState(localState: GameState, cloudState: GameState | null) {
   return getCloudStateSyncAction(localState, cloudState) === 'restore';
@@ -8,6 +9,10 @@ export function shouldRestoreCloudState(localState: GameState, cloudState: GameS
 
 export function canBackupCloudState(state: GameState) {
   return Boolean(state.scanComplete && state.profile);
+}
+
+export function canImplicitlyBackupCloudState(state: GameState, safety: CloudBackupSafety = 'allow') {
+  return canBackupCloudState(state) && safety === 'allow';
 }
 
 export function getCloudStateSyncAction(
@@ -22,15 +27,8 @@ export function getCloudStateSyncAction(
     return 'restore';
   }
 
-  const localScore = getProgressScore(localState);
-  const cloudScore = getProgressScore(cloudState);
-
-  if (cloudScore > localScore) {
-    return 'restore';
-  }
-
-  if (localScore > cloudScore) {
-    return 'backup';
+  if (getCloudStateFingerprint(localState) !== getCloudStateFingerprint(cloudState)) {
+    return 'prompt';
   }
 
   return 'none';
@@ -73,37 +71,4 @@ export function getCloudStateFingerprint(state: GameState) {
     lastPenalty: state.lastPenalty,
     lastDirective: state.lastDirective,
   });
-}
-
-function getProgressScore(state: GameState) {
-  const completedQuestCount = state.quests.filter((quest) => quest.status === 'complete').length;
-  const failedQuestCount = state.quests.filter((quest) => quest.status === 'failed').length;
-  const reviewedProofCount = state.quests.filter((quest) => quest.proofDecision !== 'not_submitted').length;
-  const unlockedSkillLevels = state.skills.reduce((sum, skill) => sum + (skill.unlocked ? Math.max(1, skill.level) : 0), 0);
-  const unlockedTitleCount = state.titles.filter((title) => title.unlocked).length;
-  const statTotal = state.stats.reduce((sum, stat) => sum + stat.value, 0);
-
-  return [
-    state.scanComplete ? 1_000_000 : 0,
-    state.profile ? 500_000 : 0,
-    state.questCycle * 50_000,
-    state.completedCycles * 25_000,
-    state.xp * 100,
-    completedQuestCount * 1_000,
-    failedQuestCount * 900,
-    reviewedProofCount * 750,
-    unlockedSkillLevels * 500,
-    unlockedTitleCount * 300,
-    state.unallocatedStatPoints * 200,
-    state.unallocatedSkillPoints * 200,
-    state.pendingAllocation ? 150 : 0,
-    state.dailyStreak * 100,
-    state.proofStreak * 100,
-    state.bossStreak * 100,
-    state.failedQuestCount * 80,
-    statTotal,
-    state.lastQuestGenAt ? Math.floor(state.lastQuestGenAt / 86_400_000) : 0,
-    state.lastResetAt ? Math.floor(state.lastResetAt / 86_400_000) : 0,
-    state.lastDailyClearAt ? Math.floor(state.lastDailyClearAt / 86_400_000) : 0,
-  ].reduce((sum, value) => sum + value, 0);
 }

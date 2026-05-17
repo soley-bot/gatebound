@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Keyboard, Pressable, Text, TextInput, View, StyleSheet } from 'react-native';
 import { syncReviewProof } from '../sync';
 import { uploadProofPhoto } from '../backend';
@@ -23,6 +23,8 @@ type Props = {
   verificationRequirements: string;
   quest?: ProofQuestPayload;
   payload?: unknown;
+  initialNote?: string;
+  initialTimerSeconds?: number;
   onSubmitted: (result: ProofFormResult) => void;
   onCancel: () => void;
 };
@@ -54,9 +56,19 @@ export type ProofFormResult = {
   review_source: 'ai' | 'local';
 };
 
-export default function ProofForm({ questId, questTitle, verificationRequirements, quest, payload, onSubmitted, onCancel }: Props) {
-  const [note, setNote] = useState('');
-  const [timerMinutes, setTimerMinutes] = useState('');
+export default function ProofForm({
+  questId,
+  questTitle,
+  verificationRequirements,
+  quest,
+  payload,
+  initialNote,
+  initialTimerSeconds,
+  onSubmitted,
+  onCancel,
+}: Props) {
+  const [note, setNote] = useState(initialNote ?? '');
+  const [timerMinutes, setTimerMinutes] = useState(formatInitialTimerMinutes(initialTimerSeconds));
   const [photo, setPhoto] = useState<ProofPhotoMetadata | null>(null);
   const [picker] = useState<Picker | null>(() => loadPicker());
   const [phase, setPhase] = useState<'idle' | 'uploading' | 'submitting' | 'done' | 'fallback'>('idle');
@@ -68,6 +80,12 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
   const acknowledgedRef = useRef(false);
   const proofRequirements = getProofRequirements(verificationRequirements, quest);
   const proofGuide = getProofGuide(proofRequirements);
+  const hasPrefilledRetry = Boolean(initialNote?.trim()) || Number.isFinite(initialTimerSeconds);
+
+  useEffect(() => {
+    setNote(initialNote ?? '');
+    setTimerMinutes(formatInitialTimerMinutes(initialTimerSeconds));
+  }, [questId, initialNote, initialTimerSeconds]);
 
   const canEdit = phase === 'idle' || phase === 'fallback';
   const canSubmit = note.trim().length >= 10 && canEdit && !submitInFlightRef.current;
@@ -210,9 +228,9 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
     const timerSeconds = Number.isFinite(minutes as number) ? Math.max(0, Math.round((minutes as number) * 60)) : undefined;
     const fallback = {
       decision: 'accepted' as Decision,
-      reasoning: 'Completed locally. Reward granted without AI review.',
+      reasoning: 'Completed locally. Reward granted without remote System review.',
       quality: 'accepted_weak' as ProofQuality,
-      suggested_next_proof: 'Use AI proof check later for stronger review feedback.',
+      suggested_next_proof: 'Use System proof check later for stronger review feedback.',
       note: note.trim(),
       timer_seconds: timerSeconds,
       has_local_photo: Boolean(photo),
@@ -311,7 +329,10 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
               placeholderTextColor="rgba(186, 230, 253, 0.36)"
               style={[styles.input, styles.inputMulti]}
             />
-            <Text style={styles.helper}>{note.trim().length}/10 MIN</Text>
+            <Text style={styles.helper}>
+              {hasPrefilledRetry ? 'Last proof note prefilled. Edit the weak part, then retry. ' : ''}
+              {note.trim().length}/10 MIN
+            </Text>
           </View>
 
           <View style={styles.field}>
@@ -373,16 +394,16 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
 
       {phase === 'fallback' && !result ? (
         <View style={styles.fallbackBlock}>
-          <Text style={styles.fallbackTitle}>AI check unavailable</Text>
+          <Text style={styles.fallbackTitle}>System check unavailable</Text>
           <Text style={styles.fallbackCopy}>{error ?? 'The proof was saved on this phone. Try again or complete locally.'}</Text>
-          <Text style={styles.fallbackCopy}>Complete locally grants the quest reward without AI review.</Text>
+          <Text style={styles.fallbackCopy}>Complete locally grants the quest reward without remote System review.</Text>
           <View style={styles.fallbackActions}>
             <Pressable
               onPress={handleRetryAiCheck}
               disabled={!canSubmit}
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
             >
-              <Text style={styles.secondaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>TRY AI AGAIN</Text>
+              <Text style={styles.secondaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>TRY SYSTEM AGAIN</Text>
             </Pressable>
             <Pressable
               onPress={handleLocalAccept}
@@ -437,13 +458,13 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
 }
 
 function formatProofError(error?: string) {
-  if (!error) return 'AI check failed. You can try again or complete locally.';
-  if (/sign in/i.test(error)) return 'Sign in in Settings to use AI check. You can still complete locally.';
+  if (!error) return 'System check failed. You can try again or complete locally.';
+  if (/sign in/i.test(error)) return 'Sign in in Settings to use System check. You can still complete locally.';
   if (/quota|credits?|prepaid|AI_PROVIDER/i.test(error)) {
-    return 'AI credits are exhausted. You can try again later or complete locally now for the quest reward.';
+    return 'System credits are exhausted. You can try again later or complete locally now for the quest reward.';
   }
-  if (/limit/i.test(error)) return 'Daily AI check limit reached. You can still complete locally.';
-  if (/network|fetch|timeout/i.test(error)) return 'Network issue. Try AI again or complete locally.';
+  if (/limit/i.test(error)) return 'Daily System check limit reached. You can still complete locally.';
+  if (/network|fetch|timeout/i.test(error)) return 'Network issue. Try System again or complete locally.';
   return error.length > 120 ? `${error.slice(0, 117).trim()}...` : error;
 }
 
@@ -528,6 +549,12 @@ function sanitizeMinutesInput(value: string) {
   const parts = cleaned.split('.');
   if (parts.length <= 1) return cleaned;
   return `${parts[0]}.${parts.slice(1).join('')}`;
+}
+
+function formatInitialTimerMinutes(timerSeconds?: number) {
+  if (!Number.isFinite(timerSeconds)) return '';
+  const minutes = Math.max(0, Math.round((timerSeconds as number) / 60));
+  return minutes > 0 ? String(minutes) : '';
 }
 
 const styles = StyleSheet.create({

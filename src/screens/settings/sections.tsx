@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Pressable, Text, TextInput, View, type TextInputProps } from 'react-native';
 
 import {
-  type BaselineKey,
   getSystemPersona,
   type ProofStyle,
   type PressureLevel,
@@ -17,6 +16,11 @@ import {
   type PhoneCapabilityModel,
 } from '../../phoneCapabilities';
 import type { ReminderPreference } from '../../storage';
+import {
+  startupAccessCopy,
+  type StartupAccessKey,
+  type StartupAccessStatus,
+} from '../../startupPermissions';
 import { Panel } from './Panel';
 import { styles } from './styles';
 
@@ -27,12 +31,6 @@ type Option<T extends string> = {
   label: string;
   detail: string;
 };
-
-const baselineOptions: Option<BaselineKey>[] = [
-  { value: 'beginner', label: 'Beginner', detail: 'Lower starting stats' },
-  { value: 'intermediate', label: 'Intermediate', detail: 'Balanced start' },
-  { value: 'advanced', label: 'Advanced', detail: 'Higher starting stats' },
-];
 
 const pressureOptions: Option<PressureLevel>[] = [
   { value: 'low', label: 'Low', detail: 'Gentler quest pressure' },
@@ -48,8 +46,8 @@ const proofStyleOptions: Option<ProofStyle>[] = [
 ];
 
 const allowlistRoleOptions: Option<AiAllowedUser['role']>[] = [
-  { value: 'tester', label: 'Tester', detail: 'AI access only' },
-  { value: 'developer', label: 'Developer', detail: 'AI and dev settings' },
+  { value: 'tester', label: 'Tester', detail: 'System access only' },
+  { value: 'developer', label: 'Developer', detail: 'System and dev settings' },
   { value: 'admin', label: 'Admin', detail: 'Can manage access' },
 ];
 
@@ -114,7 +112,7 @@ export function SettingsAccessPanel({
       <View style={styles.modeStatusGrid}>
         <StatusPill label="Account" value={email ? 'Signed in' : 'Local only'} />
         <StatusPill label="Cloud" value={isSupabaseConfigured ? 'Ready' : 'Off'} />
-        <StatusPill label="AI" value={access.isDeveloperMode ? 'Enabled' : 'Local fallback'} />
+        <StatusPill label="System" value={access.isDeveloperMode ? 'Remote ready' : 'Local only'} />
       </View>
     </Panel>
   );
@@ -184,7 +182,7 @@ export function AccountPanel({
           </View>
           {!isDeveloperMode ? (
             <Text style={styles.body}>
-              This account is in player mode. Dev backup, reset, and AI controls are hidden in this beta.
+              This account is in player mode. Dev backup, reset, and remote System controls are hidden in this beta.
             </Text>
           ) : null}
           <View style={styles.authActionRow}>
@@ -463,6 +461,93 @@ export function ProfileEditPanel({
   );
 }
 
+type PhoneAccessPanelProps = {
+  statuses: Record<StartupAccessKey, StartupAccessStatus>;
+  message: string | null;
+  error: string | null;
+  onRequest: (key: StartupAccessKey) => void;
+  onOpenSettings: () => void;
+};
+
+export function PhoneAccessPanel({
+  statuses,
+  message,
+  error,
+  onRequest,
+  onOpenSettings,
+}: PhoneAccessPanelProps) {
+  const hasBlockedPermission = (Object.values(statuses) as StartupAccessStatus[]).includes('blocked');
+
+  return (
+    <Panel title="PHONE / PERMISSIONS">
+      <Text style={styles.body}>
+        Allow camera, gallery, and alert permission here. The reminder time is controlled separately in Phone / Reminders.
+      </Text>
+      <View style={styles.phoneAccessGrid}>
+        {(['camera', 'photos', 'notifications'] as StartupAccessKey[]).map((key) => {
+          const copy = startupAccessCopy[key];
+          const status = statuses[key];
+          const busy = status === 'requesting';
+          const granted = status === 'granted';
+          const blocked = status === 'blocked';
+          const checking = status === 'checking';
+          const denied = status === 'denied' || status === 'error' || blocked;
+          const stateLabel = getPhoneAccessStateLabel(status);
+
+          return (
+            <Pressable
+              key={key}
+              onPress={() => (blocked ? onOpenSettings() : onRequest(key))}
+              disabled={busy || checking}
+              style={({ pressed }) => [
+                styles.phoneAccessTile,
+                granted && styles.phoneAccessTileGranted,
+                denied && styles.phoneAccessTileDenied,
+                (busy || checking) && styles.disabledButton,
+                pressed && styles.buttonPressed,
+              ]}
+            >
+              <View style={styles.phoneAccessHeader}>
+                <Text style={styles.phoneAccessTitle}>{copy.label}</Text>
+                <Text style={[
+                  styles.phoneAccessState,
+                  granted && styles.phoneAccessStateGranted,
+                  denied && styles.phoneAccessStateDenied,
+                ]}>
+                  {stateLabel}
+                </Text>
+              </View>
+              <Text style={styles.phoneAccessDetail}>{copy.detail}</Text>
+              {blocked ? (
+                <Text style={styles.phoneAccessRecovery}>Open phone settings to recover this access.</Text>
+              ) : null}
+            </Pressable>
+          );
+        })}
+      </View>
+      {hasBlockedPermission ? (
+        <Pressable
+          onPress={onOpenSettings}
+          style={({ pressed }) => [styles.phoneSettingsButton, pressed && styles.buttonPressed]}
+        >
+          <Text style={styles.secondaryButtonText}>OPEN PHONE SETTINGS</Text>
+        </Pressable>
+      ) : null}
+      {message ? <Text style={styles.successText}>{message}</Text> : null}
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+    </Panel>
+  );
+}
+
+function getPhoneAccessStateLabel(status: StartupAccessStatus) {
+  if (status === 'checking') return 'CHECK';
+  if (status === 'requesting') return 'ASKING';
+  if (status === 'granted') return 'READY';
+  if (status === 'blocked') return 'SETTINGS';
+  if (status === 'denied' || status === 'error') return 'RETRY';
+  return 'ALLOW';
+}
+
 type NotificationsPanelProps = {
   busy: boolean;
   message: string | null;
@@ -497,7 +582,7 @@ export function NotificationsPanel({
   return (
     <Panel title="PHONE / REMINDERS">
       <Text style={styles.body}>
-        Choose when the Gate calls you back. It only reminds you to open Gatebound and clear one quest.
+        Choose the daily reminder schedule. If alerts are blocked, recover permission in Phone / Permissions first.
       </Text>
       <View style={styles.reminderTimeRow}>
         <View style={styles.reminderTimeCopy}>
@@ -614,9 +699,9 @@ export function AiAllowlistPanel({
   onRemove,
 }: AiAllowlistPanelProps) {
   return (
-    <Panel title="DEV / AI ACCESS">
+    <Panel title="DEV / SYSTEM ACCESS">
       <Text style={styles.body}>
-        Manage the server-side AI allowlist. Only approved emails can spend remote AI calls.
+        Manage the server-side System allowlist. Only approved emails can spend remote System calls.
       </Text>
       <SettingsField
         label="APPROVED EMAIL"
@@ -681,7 +766,7 @@ export function AiAllowlistPanel({
             </Pressable>
           </View>
         )) : (
-          <Text style={styles.goalSummary}>No approved AI users loaded yet.</Text>
+          <Text style={styles.goalSummary}>No approved System users loaded yet.</Text>
         )}
       </View>
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
@@ -691,19 +776,15 @@ export function AiAllowlistPanel({
 }
 
 type AdvancedGamePanelProps = {
-  baseline: BaselineKey;
   pressureLevel: PressureLevel;
   proofStyle: ProofStyle;
-  onBaselineChange: (value: BaselineKey) => void;
   onPressureLevelChange: (value: PressureLevel) => void;
   onProofStyleChange: (value: ProofStyle) => void;
 };
 
 export function AdvancedGamePanel({
-  baseline,
   pressureLevel,
   proofStyle,
-  onBaselineChange,
   onPressureLevelChange,
   onProofStyleChange,
 }: AdvancedGamePanelProps) {
@@ -712,12 +793,6 @@ export function AdvancedGamePanel({
       <Text style={styles.body}>
         Developer-only profile knobs. These shape future quest generation and proof expectations.
       </Text>
-      <OptionGroup
-        label="STARTING BASELINE"
-        options={baselineOptions}
-        value={baseline}
-        onChange={onBaselineChange}
-      />
       <OptionGroup
         label="PRESSURE"
         options={pressureOptions}

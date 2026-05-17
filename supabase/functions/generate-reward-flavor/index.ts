@@ -1,6 +1,6 @@
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
-import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess } from '../_shared/http.ts';
-import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
+import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess, toSystemErrorMessage } from '../_shared/http.ts';
+import { buildCompactSystemPayload, normalizeClientSystemPayload } from '../_shared/system-payload.ts';
 
 type RewardKind = 'title' | 'skill';
 
@@ -45,7 +45,7 @@ Deno.serve(async (req) => {
     const auth = await requireAiAccess(req, {
       functionName: 'generate-reward-flavor',
       maxRequests: 20,
-      lockedMessage: 'System reward AI is not enabled for this account.',
+      lockedMessage: 'System reward flavor is not enabled for this account.',
       limitMessage: 'Daily reward flavor limit reached.',
       allowedEmailEnvVars: ['SYSTEM_REWARD_ALLOWED_EMAILS', 'SYSTEM_CHAT_ALLOWED_EMAILS', 'AI_CHAT_ALLOWED_EMAILS'],
     });
@@ -72,7 +72,7 @@ Deno.serve(async (req) => {
 
     const defaults = getProviderDefaults();
     aiModel = defaults.chatModel;
-    const clientPayload = normalizeClientPayload(body.payload);
+    const clientPayload = normalizeClientSystemPayload(body.payload, 'director_update');
     const payload = clientPayload ?? buildCompactSystemPayload('director_update', profile ?? createMinimalProfileContext(auth.user.id), {
       type: 'reward_drop',
       summary: `${kind} reward ${fallback.name} appeared after ${trigger}.`,
@@ -128,7 +128,7 @@ Deno.serve(async (req) => {
     console.error('generate-reward-flavor failed', error);
     await logAiError?.(aiModel, error);
     return jsonResponse({
-      error: error instanceof Error ? error.message : 'Unknown reward flavor failure.',
+      error: toSystemErrorMessage(error, 'System reward flavor failed'),
     }, 502);
   }
 });
@@ -177,13 +177,6 @@ function normalizeFlavor(input: unknown, kind: RewardKind, key: string, fallback
     desc: desc || fallback.desc,
     effect: kind === 'title' ? effect : 'Flavor only. No mechanic change.',
   };
-}
-
-function normalizeClientPayload(input: unknown) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
-  const text = JSON.stringify(input);
-  if (text.length > 6200) return null;
-  return input;
 }
 
 function createMinimalProfileContext(userId: string) {

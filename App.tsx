@@ -87,6 +87,14 @@ import {
 import { buildBossGatePayload } from './src/bossGate';
 import { buildDailyQuestPlanningPayload } from './src/questPlanning';
 import {
+  requestStartupAccess,
+  startupAccessCopy,
+  type StartupAccessKey,
+  type StartupAccessStatus,
+} from './src/startupPermissions';
+import {
+  canImplicitlyBackupCloudState,
+  type CloudBackupSafety,
   getCloudStateFingerprint,
   getCloudStateSyncAction,
 } from './src/cloudState';
@@ -100,11 +108,7 @@ import {
   Quest,
   QuestCompletionProof,
   SkillKey,
-  BaselineKey,
-  PressureLevel,
-  ProofStyle,
   ProofDecision,
-  SystemPersonaKey,
   SystemDirective,
   SystemEventType,
   SystemEvolutionFlavor,
@@ -124,13 +128,11 @@ import {
   getNewlyUnlockedTitles,
   getRecoveredMp,
   getSystemEvolutionCandidates,
-  getSystemPersona,
   normalizeSystemProtocol,
   normalizeSavedState,
   recordProofReview,
   regenerateQuests,
   runDailyReset,
-  systemPersonas,
   updateActiveTab,
   applySystemRewardFlavor,
   applyBossGateFlavor,
@@ -140,6 +142,7 @@ import {
 import { SkillConfirmModal, type SkillRuntime } from './src/screens/skills/SkillModals';
 
 type PendingCloudRestore = {
+  mode: 'restore' | 'conflict';
   state: GameState;
   uploadedAt: string | null;
   localSummary: string[];
@@ -167,6 +170,7 @@ export default function App() {
   const cloudReconcileInFlight = useRef(false);
   const cloudBackupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCloudBackupFingerprint = useRef<string | null>(null);
+  const cloudBackupSafety = useRef<CloudBackupSafety>('allow');
   const latestGameRef = useRef(game);
   const [fontsLoaded] = useFonts({
     ChakraPetch_400Regular,
@@ -246,7 +250,13 @@ export default function App() {
   }, [isHydrated, session?.user.id]);
 
   useEffect(() => {
-    if (!isHydrated || !session || !game.scanComplete || !game.profile || cloudReconcileInFlight.current || pendingCloudRestore) {
+    if (
+      !isHydrated ||
+      !session ||
+      !canImplicitlyBackupCloudState(game, cloudBackupSafety.current) ||
+      cloudReconcileInFlight.current ||
+      pendingCloudRestore
+    ) {
       return undefined;
     }
 
@@ -316,7 +326,12 @@ export default function App() {
   }
 
   async function handleSignOut() {
-    if (isSupabaseConfigured && session && game.scanComplete) {
+    if (
+      isSupabaseConfigured &&
+      session &&
+      !pendingCloudRestore &&
+      canImplicitlyBackupCloudState(game, cloudBackupSafety.current)
+    ) {
       const backupResult = await syncLocalStateBackup(game);
       if (backupResult.error) {
         setSystemNotice(`SIGN OUT BLOCKED / backup failed: ${backupResult.error}`);
@@ -339,7 +354,7 @@ export default function App() {
       ...state,
       profile,
       systemProtocol: normalizeSystemProtocol(state.systemProtocol, profile, state.stats),
-      logs: [createLog('USER', 'Profile saved on this device. Cloud backup is manual.'), ...state.logs],
+      logs: [createLog('USER', 'Profile saved on this device. Cloud backup will sync when account access allows it.'), ...state.logs],
     } : state);
     return { error: null };
   }
@@ -355,6 +370,7 @@ export default function App() {
 
     const result = await syncLocalStateBackup(game);
     if (!result.error) {
+      cloudBackupSafety.current = 'allow';
       lastCloudBackupFingerprint.current = getCloudStateFingerprint(game);
       setSystemNotice(`LOCAL STATE UPLOADED / ${new Date().toLocaleTimeString()}`);
       setGame((state) => ({
@@ -395,9 +411,12 @@ export default function App() {
       const restoredState = result.state ? normalizeSavedState(result.state) : null;
       const action = getCloudStateSyncAction(latestGameRef.current, restoredState);
 
-      if (action === 'restore' && restoredState) {
-        const message = 'CLOUD BACKUP FOUND / choose restore or keep this device.';
+      if ((action === 'restore' || action === 'prompt') && restoredState) {
+        const message = action === 'restore'
+          ? 'CLOUD BACKUP FOUND / choose restore or keep this device.'
+          : 'CLOUD CONFLICT FOUND / choose which progress to keep.';
         setPendingCloudRestore({
+          mode: action === 'restore' ? 'restore' : 'conflict',
           state: restoredState,
           uploadedAt: result.uploadedAt,
           localSummary: summarizeGameStateForPrompt(latestGameRef.current),
@@ -443,6 +462,7 @@ export default function App() {
   function clearCloudSyncSessionState() {
     reconciledSessionIds.current.clear();
     lastCloudBackupFingerprint.current = null;
+    cloudBackupSafety.current = 'allow';
     setPendingCloudRestore(null);
     if (cloudBackupTimer.current) {
       clearTimeout(cloudBackupTimer.current);
@@ -458,6 +478,7 @@ export default function App() {
     setGame(restoredState);
     await saveState(restoredState);
     lastCloudBackupFingerprint.current = getCloudStateFingerprint(restoredState);
+    cloudBackupSafety.current = 'allow';
 
     const uploadedAt = pendingCloudRestore.uploadedAt ? new Date(pendingCloudRestore.uploadedAt).toLocaleString() : 'latest backup';
     setPendingCloudRestore(null);
@@ -466,8 +487,9 @@ export default function App() {
 
   function handleKeepLocalBackup() {
     lastCloudBackupFingerprint.current = getCloudStateFingerprint(latestGameRef.current);
+    cloudBackupSafety.current = 'block_after_keep_local';
     setPendingCloudRestore(null);
-    setSystemNotice('THIS DEVICE KEPT / cloud backup unchanged until next progress.');
+    setSystemNotice('THIS DEVICE KEPT / cloud backup unchanged until you choose Back up this device.');
   }
 
   async function handleBackupLocalOverCloud() {
@@ -480,6 +502,7 @@ export default function App() {
     }
 
     lastCloudBackupFingerprint.current = getCloudStateFingerprint(localState);
+    cloudBackupSafety.current = 'allow';
     setPendingCloudRestore(null);
     setSystemNotice('THIS DEVICE BACKED UP TO CLOUD');
   }
@@ -557,7 +580,7 @@ export default function App() {
               lastQuestGenAt: Date.now(),
             };
           });
-          setSystemNotice(`New AI quests ready / ${result.ai_model ?? 'model'}.`);
+          setSystemNotice(`New System quests ready / ${result.ai_model ?? 'model'}.`);
           return;
         }
       }
@@ -630,6 +653,7 @@ export default function App() {
           )}
           {pendingCloudRestore ? (
             <CloudRestorePrompt
+              mode={pendingCloudRestore.mode}
               uploadedAt={pendingCloudRestore.uploadedAt ?? 'latest backup'}
               localSummary={pendingCloudRestore.localSummary}
               cloudSummary={pendingCloudRestore.cloudSummary}
@@ -667,40 +691,24 @@ function QuickScanScreen({
   notice: string | null;
   onComplete: (profile: Profile) => void;
 }) {
-  const [name, setName] = useState('');
-  const [focus, setFocus] = useState('');
   const [scanMaterial, setScanMaterial] = useState('');
-  const [showManualSetup, setShowManualSetup] = useState(false);
-  const [goalOne, setGoalOne] = useState('');
-  const [goalTwo, setGoalTwo] = useState('');
-  const [goalThree, setGoalThree] = useState('');
-  const [systemPersona, setSystemPersona] = useState<SystemPersonaKey>('TACTICIAN');
-  const [baseline, setBaseline] = useState<BaselineKey>('intermediate');
-  const [pressureLevel, setPressureLevel] = useState<PressureLevel>('standard');
-  const [proofStyle, setProofStyle] = useState<ProofStyle>('mixed');
-
-  const canSubmit = name.trim().length > 0 && focus.trim().length > 0;
-  const selectedPersona = getSystemPersona(systemPersona);
+  const [accessStatus, setAccessStatus] = useState<Record<StartupAccessKey, StartupAccessStatus>>({
+    camera: 'idle',
+    photos: 'idle',
+    notifications: 'idle',
+  });
+  const [accessMessage, setAccessMessage] = useState<string | null>(null);
 
   function beginStarterScan() {
     onComplete(createStarterProfile(scanMaterial));
   }
 
-  function submitProfile() {
-    if (!canSubmit) {
-      return;
-    }
-
-    onComplete({
-      name: name.trim(),
-      focus: focus.trim(),
-      goals: [goalOne.trim(), goalTwo.trim(), goalThree.trim()].filter(Boolean),
-      systemPersona,
-      baseline,
-      pressureLevel,
-      dailyMinutes: 1440,
-      proofStyle,
-    });
+  async function handleRequestAccess(key: StartupAccessKey) {
+    setAccessStatus((current) => ({ ...current, [key]: 'requesting' }));
+    setAccessMessage(null);
+    const result = await requestStartupAccess(key);
+    setAccessStatus((current) => ({ ...current, [key]: result.status }));
+    setAccessMessage(result.message);
   }
 
   return (
@@ -728,6 +736,45 @@ function QuickScanScreen({
             <Text style={styles.directiveLine}>&gt; UI / AWAKENS WITH PROOF</Text>
           </View>
 
+          <View style={styles.startupAccessPanel}>
+            <Text style={styles.startupAccessTitle}>OPTIONAL PHONE ACCESS</Text>
+            <Text style={styles.startupAccessCopy}>
+              Grant now or later. Proof and reminders still work locally when access is allowed.
+            </Text>
+            <View style={styles.startupAccessGrid}>
+              {(['camera', 'photos', 'notifications'] as StartupAccessKey[]).map((key) => {
+                const copy = startupAccessCopy[key];
+                const status = accessStatus[key];
+                const granted = status === 'granted';
+                const busy = status === 'requesting';
+
+                return (
+                  <Pressable
+                    key={key}
+                    disabled={busy || granted}
+                    onPress={() => void handleRequestAccess(key)}
+                    style={({ pressed }) => [
+                      styles.startupAccessTile,
+                      granted && styles.startupAccessTileGranted,
+                      (busy || granted) && styles.disabledButton,
+                      pressed && styles.buttonPressed,
+                    ]}
+                  >
+                    <View style={styles.startupAccessTileHeader}>
+                      <SystemIcon name={copy.icon} size={16} color={granted ? '#5BFFA0' : '#7DEBFF'} />
+                      <Text style={styles.startupAccessLabel}>{copy.label}</Text>
+                    </View>
+                    <Text style={styles.startupAccessDetail} numberOfLines={2}>{copy.detail}</Text>
+                    <Text style={styles.startupAccessState}>
+                      {busy ? 'ASKING...' : granted ? 'READY' : status === 'denied' ? 'DENIED' : 'ALLOW'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {accessMessage ? <Text style={styles.authMessage}>{accessMessage}</Text> : null}
+          </View>
+
           <Field
             label="Optional notes"
             value={scanMaterial}
@@ -742,79 +789,7 @@ function QuickScanScreen({
             onPress={beginStarterScan}
             disabled={isGenerating}
           />
-          <Pressable
-            style={styles.authSwitchButton}
-            onPress={() => setShowManualSetup((current) => !current)}
-          >
-            <Text style={styles.authSwitchText}>{showManualSetup ? 'Hide manual setup' : 'Set up manually'}</Text>
-          </Pressable>
         </Panel>
-
-        {showManualSetup ? (
-          <>
-            <Panel>
-              <Text style={styles.panelTitle}>MANUAL SETUP</Text>
-              <Text style={styles.bodyText}>
-                Optional. This names the candidate early, but the first trial still stays tiny.
-              </Text>
-
-              <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Dara" />
-              <Field label="Current mission" value={focus} onChangeText={setFocus} placeholder="e.g. build my mobile app" />
-              <Field label="Goal 1" value={goalOne} onChangeText={setGoalOne} placeholder="Most important 6 month outcome" />
-              <Field label="Goal 2" value={goalTwo} onChangeText={setGoalTwo} placeholder="Secondary outcome" />
-              <Field label="Goal 3" value={goalThree} onChangeText={setGoalThree} placeholder="Optional third outcome" />
-            </Panel>
-
-            <Panel>
-              <Text style={styles.panelTitle}>SYSTEM PERSONALITY</Text>
-              <Text style={styles.bodyText}>{selectedPersona.name.toUpperCase()} / {selectedPersona.archetype}. {selectedPersona.tone}.</Text>
-              <OptionGrid
-                options={systemPersonas.map((persona) => ({ value: persona.key, label: persona.name, detail: persona.archetype }))}
-                value={systemPersona}
-                onChange={(value) => setSystemPersona(value as SystemPersonaKey)}
-              />
-            </Panel>
-
-            <Panel>
-              <Text style={styles.panelTitle}>STARTING LEVEL</Text>
-              <Text style={styles.bodyText}>Choose your starting stats and how strict the quests should feel.</Text>
-              <OptionGrid
-                options={[
-                  { value: 'beginner', label: 'Beginner', detail: 'lower stats' },
-                  { value: 'intermediate', label: 'Intermediate', detail: 'balanced' },
-                  { value: 'advanced', label: 'Advanced', detail: 'higher start' },
-                ]}
-                value={baseline}
-                onChange={(value) => setBaseline(value as BaselineKey)}
-              />
-              <OptionGrid
-                options={[
-                  { value: 'low', label: 'Low pressure', detail: 'gentler' },
-                  { value: 'standard', label: 'Standard', detail: 'balanced' },
-                  { value: 'hard', label: 'Hard', detail: 'stricter' },
-                ]}
-                value={pressureLevel}
-                onChange={(value) => setPressureLevel(value as PressureLevel)}
-              />
-              <OptionGrid
-                options={[
-                  { value: 'note', label: 'Note', detail: 'written proof' },
-                  { value: 'photo', label: 'Photo', detail: 'visual proof' },
-                  { value: 'timer', label: 'Timer', detail: 'time proof' },
-                  { value: 'mixed', label: 'Mixed', detail: 'flexible' },
-                ]}
-                value={proofStyle}
-                onChange={(value) => setProofStyle(value as ProofStyle)}
-              />
-
-              <SystemButton
-                label={isGenerating ? 'Creating AI quests...' : 'Use manual setup'}
-                onPress={submitProfile}
-                disabled={!canSubmit || isGenerating}
-              />
-            </Panel>
-          </>
-        ) : null}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -1298,35 +1273,6 @@ function Field({
         numberOfLines={multiline ? 4 : 1}
         style={[styles.input, multiline && styles.scanInputMulti]}
       />
-    </View>
-  );
-}
-
-function OptionGrid({
-  options,
-  value,
-  onChange,
-}: {
-  options: Array<{ value: string; label: string; detail: string }>;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <View style={styles.optionGrid}>
-      {options.map((option) => {
-        const selected = option.value === value;
-
-        return (
-          <Pressable
-            key={option.value}
-            onPress={() => onChange(option.value)}
-            style={[styles.optionTile, selected && styles.optionTileSelected]}
-          >
-            <Text style={[styles.optionLabel, selected && styles.optionLabelSelected]}>{option.label}</Text>
-            <Text style={styles.optionDetail}>{option.detail}</Text>
-          </Pressable>
-        );
-      })}
     </View>
   );
 }

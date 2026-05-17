@@ -1,4 +1,4 @@
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient, type User } from 'npm:@supabase/supabase-js@2';
 
 export const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -43,7 +43,25 @@ export function createServiceClient() {
   return createClient(supabaseUrl, serviceRoleKey);
 }
 
-export async function requireUser(req: Request) {
+type UserClient = ReturnType<typeof createUserClient>;
+type ServiceClient = ReturnType<typeof createServiceClient>;
+
+type AuthErrorResult = {
+  error: Response;
+};
+
+type UserAuthResult = {
+  supabase: UserClient;
+  user: User;
+};
+
+type AiAccessResult = UserAuthResult & {
+  service: ServiceClient;
+  logAiSuccess: (model: string) => Promise<void>;
+  logAiError: (model: string, error: unknown) => Promise<void>;
+};
+
+export async function requireUser(req: Request): Promise<UserAuthResult | AuthErrorResult> {
   const supabase = createUserClient(req);
   const { data, error } = await supabase.auth.getUser();
 
@@ -64,7 +82,7 @@ type AiAccessOptions = {
 
 type AiRequestStatus = 'success' | 'error' | 'limited';
 
-export async function requireAiAccess(req: Request, options: AiAccessOptions) {
+export async function requireAiAccess(req: Request, options: AiAccessOptions): Promise<AiAccessResult | AuthErrorResult> {
   const auth = await requireUser(req);
   if ('error' in auth) return auth;
 
@@ -76,10 +94,13 @@ export async function requireAiAccess(req: Request, options: AiAccessOptions) {
       functionName: options.functionName,
       model: 'none',
       status: 'error',
-      error: 'AI access denied by allowlist.',
+      error: 'System service access denied by allowlist.',
     });
     return { error: jsonResponse({ error: options.lockedMessage }, 403) };
   }
+
+  const globalAllowed = await enforceGlobalDailyAiLimit(auth.user.id, options.functionName, getGlobalDailyAiLimit(), service);
+  if (!globalAllowed) return { error: jsonResponse({ error: 'Daily System service limit reached.' }, 429) };
 
   const allowed = await enforceDailyAiLimit(auth.user.id, options.functionName, options.maxRequests, service);
   if (!allowed) return { error: jsonResponse({ error: options.limitMessage }, 429) };
@@ -129,6 +150,60 @@ export async function enforceDailyAiLimit(
   }
 
   return true;
+}
+
+export async function enforceGlobalDailyAiLimit(
+  userId: string,
+  functionName: string,
+  maxRequests: number,
+  service = createServiceClient(),
+) {
+  const since = new Date();
+  since.setUTCHours(0, 0, 0, 0);
+
+  const { count, error } = await service
+    .from('ai_request_logs')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .neq('model', 'none')
+    .gte('created_at', since.toISOString());
+
+  if (error) {
+    throw error;
+  }
+
+  if ((count ?? 0) >= maxRequests) {
+    await logAiRequest(service, {
+      userId,
+      functionName,
+      model: 'none',
+      status: 'limited',
+      error: 'Global daily System service limit reached.',
+    });
+    return false;
+  }
+
+  return true;
+}
+
+export function toSystemErrorMessage(error: unknown, fallback = 'System request failed.') {
+  const rawMessage = error instanceof Error ? error.message : String(error ?? fallback);
+  const message = rawMessage.trim() || fallback;
+  const prefix = fallback.replace(/[.:]+$/, '');
+
+  if (/quota|credits|RESOURCE_EXHAUSTED/i.test(message)) {
+    return 'The System service is temporarily at its quota limit. Try again later.';
+  }
+
+  if (/not configured|api key/i.test(message)) {
+    return 'The System service is not configured on the server.';
+  }
+
+  if (/not found|not supported|invalid model/i.test(message)) {
+    return 'The System service model is not available on the server.';
+  }
+
+  return `${prefix}: ${clampErrorMessage(message)}`;
 }
 
 async function logAiRequest(
@@ -198,6 +273,28 @@ function getAllowedAiEmails(envVars: string[]) {
 function errorToLogMessage(error: unknown) {
   const message = error instanceof Error ? error.message : String(error ?? 'Unknown AI request error.');
   return message.length <= 500 ? message : `${message.slice(0, 497)}...`;
+}
+
+function getGlobalDailyAiLimit() {
+  const raw = Deno.env.get('SYSTEM_DAILY_AI_CAP')
+    ?? Deno.env.get('AI_DAILY_CAP')
+    ?? Deno.env.get('GLOBAL_AI_DAILY_CAP');
+  const value = Number(raw);
+
+  if (!Number.isFinite(value) || value <= 0) {
+    return 80;
+  }
+
+  return Math.max(1, Math.min(500, Math.floor(value)));
+}
+
+function clampErrorMessage(message: string) {
+  const systemMessage = message
+    .replace(/\bGoogle AI\b/g, 'System service')
+    .replace(/\bOpenAI\b/g, 'System service')
+    .replace(/\bAI\b/g, 'System service');
+
+  return systemMessage.length <= 180 ? systemMessage : `${systemMessage.slice(0, 177)}...`;
 }
 
 function normalizeEmail(email: string | undefined | null) {

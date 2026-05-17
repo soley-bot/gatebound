@@ -4,7 +4,7 @@ import type { GameState, SystemEvolutionCandidate, SystemEvolutionFlavor } from 
 export function buildSystemEvolutionPayload(projectedState: GameState, request: SystemEvolutionCandidate) {
   return buildCompactAiPayload(projectedState, 'director_update', {
     type: 'evolution_signal',
-    summary: `${request.kind} evolution ${request.fallback.name} became eligible after ${request.trigger}. AI may name and flavor only.`,
+    summary: `${request.kind} evolution ${request.fallback.name} became eligible after ${request.trigger}. The System may name and flavor only.`,
   });
 }
 

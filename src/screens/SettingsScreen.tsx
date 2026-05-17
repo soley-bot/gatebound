@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ScrollView } from 'react-native';
+import { AppState, ScrollView } from 'react-native';
 
 import {
-  type BaselineKey,
   type Profile,
   type ProofStyle,
   type PressureLevel,
@@ -15,6 +14,7 @@ import {
   AiAllowlistPanel,
   NotificationsPanel,
   PersonaPanel,
+  PhoneAccessPanel,
   ProfileEditPanel,
   SettingsAccessPanel,
 } from './settings/sections';
@@ -30,6 +30,13 @@ import {
   saveReminderPreference,
   type ReminderPreference,
 } from '../storage';
+import {
+  getStartupAccessStatuses,
+  openPhoneSettings,
+  requestStartupAccess,
+  type StartupAccessKey,
+  type StartupAccessStatus,
+} from '../startupPermissions';
 
 type Props = {
   profile: Profile | null;
@@ -63,7 +70,6 @@ function SettingsScreen({
   const [goal2, setGoal2] = useState(initialGoals[1] ?? '');
   const [goal3, setGoal3] = useState(initialGoals[2] ?? '');
   const [systemPersona, setSystemPersona] = useState<SystemPersonaKey>(profile?.systemPersona ?? 'TACTICIAN');
-  const [baseline, setBaseline] = useState<BaselineKey>(profile?.baseline ?? 'intermediate');
   const [pressureLevel, setPressureLevel] = useState<PressureLevel>(profile?.pressureLevel ?? 'standard');
   const [proofStyle, setProofStyle] = useState<ProofStyle>(profile?.proofStyle ?? 'mixed');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -83,6 +89,13 @@ function SettingsScreen({
   const [notificationMessage, setNotificationMessage] = useState<string | null>(null);
   const [notificationError, setNotificationError] = useState<string | null>(null);
   const [reminderPreference, setReminderPreference] = useState<ReminderPreference>(defaultReminderPreference);
+  const [phoneAccessStatus, setPhoneAccessStatus] = useState<Record<StartupAccessKey, StartupAccessStatus>>({
+    camera: 'idle',
+    photos: 'idle',
+    notifications: 'idle',
+  });
+  const [phoneAccessMessage, setPhoneAccessMessage] = useState<string | null>(null);
+  const [phoneAccessError, setPhoneAccessError] = useState<string | null>(null);
   const settingsAccess = getSettingsAccess(email);
   const [allowlistUsers, setAllowlistUsers] = useState<AiAllowedUser[]>([]);
   const [allowlistEmail, setAllowlistEmail] = useState('');
@@ -106,6 +119,49 @@ function SettingsScreen({
   }, []);
 
   useEffect(() => {
+    let mounted = true;
+
+    async function refreshPhoneAccess() {
+      setPhoneAccessStatus((current) => ({
+        camera: current.camera === 'requesting' ? 'requesting' : 'checking',
+        photos: current.photos === 'requesting' ? 'requesting' : 'checking',
+        notifications: current.notifications === 'requesting' ? 'requesting' : 'checking',
+      }));
+
+      try {
+        const statuses = await getStartupAccessStatuses();
+        if (mounted) {
+          setPhoneAccessStatus((current) => ({
+            camera: current.camera === 'requesting' ? 'requesting' : statuses.camera,
+            photos: current.photos === 'requesting' ? 'requesting' : statuses.photos,
+            notifications: current.notifications === 'requesting' ? 'requesting' : statuses.notifications,
+          }));
+        }
+      } catch {
+        if (mounted) {
+          setPhoneAccessStatus((current) => ({
+            camera: current.camera === 'requesting' ? 'requesting' : 'error',
+            photos: current.photos === 'requesting' ? 'requesting' : 'error',
+            notifications: current.notifications === 'requesting' ? 'requesting' : 'error',
+          }));
+        }
+      }
+    }
+
+    void refreshPhoneAccess();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void refreshPhoneAccess();
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, []);
+
+  useEffect(() => {
     if (settingsAccess.isDeveloperMode) {
       void handleAllowlistAction('list');
     }
@@ -118,7 +174,7 @@ function SettingsScreen({
     const goals = [goal1, goal2, goal3].map((g) => g.trim()).filter((g) => g.length > 0);
     const result = await onUpdateProfile({
       systemPersona,
-      baseline,
+      baseline: profile?.baseline ?? 'beginner',
       pressureLevel,
       dailyMinutes: profile?.dailyMinutes ?? 1440,
       proofStyle,
@@ -234,6 +290,27 @@ function SettingsScreen({
     }
   }
 
+  async function handlePhoneAccessRequest(key: StartupAccessKey) {
+    setPhoneAccessStatus((current) => ({ ...current, [key]: 'requesting' }));
+    setPhoneAccessMessage(null);
+    setPhoneAccessError(null);
+    const result = await requestStartupAccess(key);
+    setPhoneAccessStatus((current) => ({ ...current, [key]: result.status }));
+
+    if (result.status === 'granted') {
+      setPhoneAccessMessage(result.message);
+      setTimeout(() => setPhoneAccessMessage(null), 3000);
+    } else {
+      setPhoneAccessError(result.message);
+    }
+  }
+
+  async function handleOpenPhoneSettings() {
+    setPhoneAccessMessage(null);
+    setPhoneAccessError('After changing permission in phone settings, return to Gatebound and this panel will refresh.');
+    await openPhoneSettings();
+  }
+
   async function handleAllowlistAction(
     action: 'list' | 'add' | 'remove',
     targetEmail = allowlistEmail,
@@ -260,11 +337,11 @@ function SettingsScreen({
     setAllowlistUsers(result.users);
     if (action === 'add') {
       setAllowlistEmail('');
-      setAllowlistMessage('AI access added.');
+      setAllowlistMessage('System access added.');
     } else if (action === 'remove') {
-      setAllowlistMessage('AI access removed.');
+      setAllowlistMessage('System access removed.');
     } else {
-      setAllowlistMessage('AI access list loaded.');
+      setAllowlistMessage('System access list loaded.');
     }
     setTimeout(() => setAllowlistMessage(null), 3000);
   }
@@ -305,6 +382,14 @@ function SettingsScreen({
         onSystemPersonaChange={setSystemPersona}
       />
 
+      <PhoneAccessPanel
+        statuses={phoneAccessStatus}
+        message={phoneAccessMessage}
+        error={phoneAccessError}
+        onRequest={handlePhoneAccessRequest}
+        onOpenSettings={handleOpenPhoneSettings}
+      />
+
       <NotificationsPanel
         busy={notificationBusy}
         message={notificationMessage}
@@ -333,10 +418,8 @@ function SettingsScreen({
             onRemove={(targetEmail) => handleAllowlistAction('remove', targetEmail)}
           />
           <AdvancedGamePanel
-            baseline={baseline}
             pressureLevel={pressureLevel}
             proofStyle={proofStyle}
-            onBaselineChange={setBaseline}
             onPressureLevelChange={setPressureLevel}
             onProofStyleChange={setProofStyle}
           />

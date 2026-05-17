@@ -8,7 +8,6 @@ import { StatInfoModal } from '../components/modals/SystemModals';
 import { SystemIcon } from '../components/system';
 import {
   buildSystemContext,
-  getSystemMemorySummary,
   getSystemPersona,
   type GameState,
 } from '../system';
@@ -35,7 +34,6 @@ export function StatusOverviewScreen({
   const hiddenTrial = context.protocol.hiddenTrial || 'Complete one visible proof before the next daily reset.';
   const nextObjective = activeQuest?.title ?? (game.quests.length ? 'Wait for the next quest reset' : 'Start your first quests');
   const cycleLabel = activeQuest ? formatDueLabel(activeQuest.dueAt) : '24H';
-  const memory = getSystemMemorySummary(game);
   const classSignal = getClassEvolutionSignal(game);
   const awakeningPhase = getAwakeningPhase(game);
   const featureLabels = getFeatureUnlockLabels(game);
@@ -146,19 +144,6 @@ export function StatusOverviewScreen({
             ))}
           </View>
         </Panel>
-
-        <Panel compact>
-          <View style={styles.identityHeader}>
-            <BracketLabel>SYSTEM / MEMORY</BracketLabel>
-            <Text style={styles.idText}>LOCAL</Text>
-          </View>
-          <View style={styles.memoryGrid}>
-            <MemoryChip label="BEST TIME" value={memory.bestCompletionTime} />
-            <MemoryChip label="HABIT" value={memory.strongestHabit} />
-            <MemoryChip label="BLOCK" value={memory.repeatedBlocker} />
-            <MemoryChip label="PROOF" value={memory.preferredProof} />
-          </View>
-        </Panel>
       </ScrollView>
       {selectedStat ? <StatInfoModal stat={selectedStat} onClose={() => setSelectedStat(null)} /> : null}
     </>
@@ -174,7 +159,7 @@ function getAwakeningPhaseTitle(phase: ReturnType<typeof getAwakeningPhase>) {
 
 function getAwakeningPhaseCopy(phase: ReturnType<typeof getAwakeningPhase>) {
   if (phase === 'awakening') return 'Submit one proof. The rest of the interface unlocks after The System sees a real signal.';
-  if (phase === 'candidate') return 'The first gate is declared. Daily quests, memory, chat, and logs are starting to open.';
+  if (phase === 'candidate') return 'The first gate is declared. Daily quests, chat, and logs are starting to open.';
   if (phase === 'hunter') return 'Skills and deeper progression are active. Clear cycles to reveal boss gates and class paths.';
   return 'Begin the awakening contract to create the first gate.';
 }

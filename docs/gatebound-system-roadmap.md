@@ -21,6 +21,8 @@ That means the user should feel like The System is alive, smart, and personal. U
 - Let the user choose System personality: Monarch, Tactician, Mentor, or Rival.
 - Track rank, level, XP, HP, MP, stats, titles, skills, proof streaks, daily streaks, boss streaks, and completed cycles.
 - Generate daily quests locally and through remote AI.
+- Keep public/non-allowlisted local mode playable without remote AI.
+- Provide enough deterministic local quest, proof, reset, reward, boss, and evolution variation for roughly 7-14 days of early use.
 - Complete quests, gain XP, level up, allocate stat points, and unlock skill points.
 - Apply daily reset consequences for unfinished quests.
 - Stop the daily timer when all daily quests are complete.
@@ -61,6 +63,7 @@ That means the user should feel like The System is alive, smart, and personal. U
 
 - Optional photo proof through camera/media picker.
 - Optional local notification reminder.
+- Opening flow can request optional camera, photo, and reminder access without blocking the first quest.
 - Reminder time can be changed in Settings.
 - Haptics for local feedback.
 - Native share card preview and sharing support.
@@ -74,7 +77,8 @@ That means the user should feel like The System is alive, smart, and personal. U
 - Gate Sigil app icon, splash, adaptive icon, and favicon exist.
 - Opening flow uses Awakening Contract language.
 - Status, Quests, Skills, Chat, Log, and Settings screens exist.
-- Status page shows compact rank, resources, current mission, attributes, memory, and class path.
+- Status page shows compact rank, resources, awakening unlocks, current mission, attributes, and class path.
+- Player-facing copy uses The System language; implementation may still use AI internally for remote generation, review, and flavoring.
 - Skills page shows titles, skills, branches, and evolution signals.
 - Chat page is more compact and normal-chat friendly.
 - Settings includes account/back-up, System personality, phone reminders, and app/about panels.
@@ -183,7 +187,7 @@ Run a full APK pass on the real Android phone:
 - keyboard in chat
 - keyboard in proof modal
 - photo proof
-- AI proof check
+- System proof check
 - local fallback proof completion
 - level-up modal
 - share card modal
@@ -210,10 +214,22 @@ Because the app uses the owner's API budget, AI features need strong gating:
 - allowlist approved emails
 - block AI calls for non-approved accounts
 - show a clean message when AI is locked
-- keep local mode usable without AI
+- keep local mode playable and varied without AI for roughly 7-14 days
 - separate free/local features from paid/remote AI features
+- cap or deny remote System calls for public/non-allowlisted users before any API spend
+- make locked remote features feel like "The System is sealed" without implying local mechanics are broken
 
-### 4. Better Chat Actions
+### 4. Public Local Mode Depth
+
+Public/non-allowlisted users should get a real local Gatebound loop before remote System access:
+
+- rotate deterministic quest templates across stats, effort levels, proof types, and recovery days
+- vary local reward flavor, title hints, skill hints, and boss gate flavor without AI
+- keep proof validation local and rule-based when remote review is locked
+- show clear local progress, streaks, resets, and unlock hints for roughly 7-14 days
+- preserve the boundary that local variety changes presentation and selection, not protected mechanics
+
+### 5. Better Chat Actions
 
 Chat should move from "answering" to "doing safe local actions."
 
@@ -229,7 +245,7 @@ Next safe actions:
 
 The AI can suggest the action, but the app should require deterministic validation before changing state.
 
-### 5. Stronger Boss Gate Experience
+### 6. Stronger Boss Gate Experience
 
 Boss gates exist, but they need a bigger product moment:
 
@@ -241,7 +257,7 @@ Boss gates exist, but they need a bigger product moment:
 - boss history in Log
 - deterministic boss unlock ladder
 
-### 6. System Memory UI
+### 7. System Memory UI
 
 The app has internal memory, but the user should see a simple version:
 
@@ -253,7 +269,7 @@ The app has internal memory, but the user should see a simple version:
 
 This should be compact and easy to understand.
 
-### 7. Better Evolution Journey
+### 8. Better Evolution Journey
 
 Class/title/skill evolution exists, but it should become a clearer loop:
 
@@ -264,7 +280,7 @@ Class/title/skill evolution exists, but it should become a clearer loop:
 - keep deterministic trigger visible enough to feel fair
 - let AI flavor the reveal after the app confirms the unlock
 
-### 8. Daily And Weekly Judgment
+### 9. Daily And Weekly Judgment
 
 Daily clear recap exists. It should become more useful:
 
@@ -275,7 +291,7 @@ Daily clear recap exists. It should become more useful:
 - one recommended first quest
 - weekly summary after several cycles
 
-### 9. Copy Simplification
+### 10. Copy Simplification
 
 The style should stay cool, but some words need simpler English.
 
@@ -300,7 +316,7 @@ Avoid unless needed:
 - resonance
 - comprehensive
 
-### 10. Store Readiness
+### 11. Store Readiness
 
 Before public release:
 

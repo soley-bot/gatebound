@@ -21,6 +21,8 @@ export function QuestDetailModal({
   onVerify: (review?: ProofFormResult) => void;
 }) {
   const [showProof, setShowProof] = useState(false);
+  const proofNeedsWork = isProofNeedsWork(quest);
+  const proofIssueLabel = quest.proofDecision === 'rejected' ? 'PROOF REJECTED' : 'PROOF NEEDS MORE';
 
   return (
     <Overlay onClose={onClose}>
@@ -60,6 +62,8 @@ export function QuestDetailModal({
                     verification_requirements: [quest.verify],
                   }}
                   payload={proofPayload}
+                  initialNote={proofNeedsWork ? quest.proofNote : undefined}
+                  initialTimerSeconds={proofNeedsWork ? quest.timerSeconds : undefined}
                   onSubmitted={(result) => {
                     setShowProof(false);
                     if (result.decision === 'accepted') {
@@ -77,6 +81,20 @@ export function QuestDetailModal({
                 <Text style={styles.questGateStamp}>QUEST FOUND</Text>
                 <Text style={styles.modalTitle}>{quest.title}</Text>
                 <Text style={styles.modalDesc}>{quest.description}</Text>
+
+                {proofNeedsWork ? (
+                  <View style={styles.modalProofIssuePanel}>
+                    <Text style={styles.modalProofIssueLabel}>{proofIssueLabel}</Text>
+                    <Text style={styles.modalProofIssueText}>
+                      {quest.suggestedNextProof ?? 'Retry with a clearer note, timer, or photo proof.'}
+                    </Text>
+                    {quest.proofNote ? (
+                      <Text style={styles.modalProofIssueNote} numberOfLines={3}>
+                        LAST NOTE / {quest.proofNote}
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : null}
 
                 {quest.breakdown && quest.breakdown.length > 0 ? (
                   <View style={styles.verifyBlock}>
@@ -97,7 +115,7 @@ export function QuestDetailModal({
             )}
             {!showProof ? (
               <View style={styles.modalFooter}>
-                <SystemButton label="Submit proof" onPress={() => setShowProof(true)} />
+                <SystemButton label={proofNeedsWork ? 'Retry proof' : 'Submit proof'} onPress={() => setShowProof(true)} />
               </View>
             ) : null}
           </View>
@@ -105,6 +123,10 @@ export function QuestDetailModal({
       </KeyboardAvoidingView>
     </Overlay>
   );
+}
+
+function isProofNeedsWork(quest: Quest) {
+  return quest.proofDecision === 'needs_more_evidence' || quest.proofDecision === 'rejected';
 }
 
 function RewardCell({ label, value, color }: { label: string; value: string; color: string }) {

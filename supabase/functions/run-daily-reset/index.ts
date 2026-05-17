@@ -17,7 +17,19 @@ const rankMilestones = [
 ];
 
 function levelForXp(xp: number) {
-  return Math.floor(xp / 200) + 1;
+  const safeXp = Math.max(0, Math.floor(xp));
+  let level = 1;
+
+  while (safeXp >= levelXpThreshold(level + 1)) {
+    level += 1;
+  }
+
+  return level;
+}
+
+function levelXpThreshold(level: number) {
+  const stepsBeyondLevelOne = Math.max(0, level - 1);
+  return Math.floor((stepsBeyondLevelOne * (stepsBeyondLevelOne + 5)) / 2) * 100;
 }
 
 function rankForProgress(level: number, completedCycles: number, bossStreak: number) {

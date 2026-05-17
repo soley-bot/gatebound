@@ -58,7 +58,7 @@ export function QuestsScreen({
     ? 'Daily time is over, but no overdue pending quests are waiting for penalty. Create a fresh set and continue.'
     : 'No active quests found.';
   const controlLabel = isGenerating
-    ? 'Creating AI quests...'
+    ? 'Creating System quests...'
     : hasExpiredPendingQuests
     ? 'Reset overdue quests first'
     : 'Create new quests';
@@ -141,7 +141,15 @@ function QuestRow({
   const goal = 1;
   const isComplete = quest.status === 'complete';
   const isFailed = quest.status === 'failed';
-  const statusLabel = isComplete ? 'CLEAR' : isFailed ? 'FAILED' : 'OPEN';
+  const proofNeedsWork = quest.status === 'pending' && isProofNeedsWork(quest);
+  const statusLabel = isComplete
+    ? 'CLEAR'
+    : isFailed
+    ? 'FAILED'
+    : proofNeedsWork
+    ? 'NEEDS WORK'
+    : 'OPEN';
+  const proofIssueLabel = quest.proofDecision === 'rejected' ? 'PROOF REJECTED' : 'PROOF NEEDS MORE';
 
   return (
     <Pressable
@@ -150,19 +158,30 @@ function QuestRow({
         styles.questRow,
         isComplete && styles.questRowDone,
         isFailed && styles.questRowFailed,
+        proofNeedsWork && styles.questRowProofIssue,
         pressed && styles.buttonPressed,
       ]}
     >
       <View style={styles.questTopRow}>
-        <View style={[styles.questCheckBox, isComplete && styles.questCheckBoxDone, isFailed && styles.questCheckBoxFailed]}>
-          <Text style={styles.questCheckText}>{isComplete ? 'OK' : isFailed ? '!' : ''}</Text>
+        <View style={[
+          styles.questCheckBox,
+          isComplete && styles.questCheckBoxDone,
+          isFailed && styles.questCheckBoxFailed,
+          proofNeedsWork && styles.questCheckBoxProofIssue,
+        ]}>
+          <Text style={styles.questCheckText}>{isComplete ? 'OK' : isFailed || proofNeedsWork ? '!' : ''}</Text>
         </View>
         <View style={styles.questTitleBlock}>
           <Text style={styles.questTitle} numberOfLines={2}>{quest.title}</Text>
           <View style={styles.questMetaRow}>
             <Text style={styles.questTarget} numberOfLines={2}>{quest.statKey} / {quest.reasoning.split('.')[0].toUpperCase()}</Text>
             <Text style={styles.questProgressText}>[{progress}/{goal}]</Text>
-            <View style={[styles.questStatusPill, isComplete && styles.questStatusPillComplete, isFailed && styles.questStatusPillFailed]}>
+            <View style={[
+              styles.questStatusPill,
+              isComplete && styles.questStatusPillComplete,
+              isFailed && styles.questStatusPillFailed,
+              proofNeedsWork && styles.questStatusPillProofIssue,
+            ]}>
               <Text style={styles.questStatusPillText}>{statusLabel}</Text>
             </View>
           </View>
@@ -172,6 +191,14 @@ function QuestRow({
           <Text style={styles.rewardMiniValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>+{quest.xpReward} EXP</Text>
         </View>
       </View>
+      {proofNeedsWork ? (
+        <View style={styles.questProofIssuePanel}>
+          <Text style={styles.questProofIssueLabel}>{proofIssueLabel}</Text>
+          <Text style={styles.questProofIssueText} numberOfLines={3}>
+            {quest.suggestedNextProof ?? 'Retry with a clearer note, timer, or photo proof.'}
+          </Text>
+        </View>
+      ) : null}
       {isExpanded && quest.status !== 'pending' ? (
         <View style={styles.questReadOnlyPanel}>
           <Text style={styles.questReadOnlyLabel}>READ ONLY INSPECTION</Text>
@@ -184,4 +211,8 @@ function QuestRow({
       ) : null}
     </Pressable>
   );
+}
+
+function isProofNeedsWork(quest: Quest) {
+  return quest.proofDecision === 'needs_more_evidence' || quest.proofDecision === 'rejected';
 }

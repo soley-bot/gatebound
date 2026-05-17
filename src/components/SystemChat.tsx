@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 'react-native';
 import { syncSystemChat } from '../sync';
-import { GameState, Quest, SkillKey, buildSystemContext } from '../system';
+import { GameState, Quest, SkillKey, StatKey, buildSystemContext } from '../system';
 import { buildCompactAiPayload } from '../systemDirector';
 import { normalizeChatResponse, type ChatAction } from '../chatActions';
 import { MessageBubble, TypingBubble } from './chat/MessageBubble';
@@ -11,6 +11,63 @@ import type { ChatMessage } from './chat/types';
 
 function makeId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+const STAT_LABELS: Record<StatKey, string> = {
+  STR: 'strength',
+  AGI: 'agility',
+  VIT: 'vitality',
+  INT: 'focus',
+  SNS: 'awareness',
+  CHA: 'presence',
+};
+
+const SAFE_CHAT_ACTIONS = ['open_quest', 'split_quest', 'draft_proof', 'tomorrow_focus'] as const;
+
+function deterministicIndex(parts: Array<string | number | null | undefined>, length: number) {
+  if (length <= 1) return 0;
+  const source = parts.map((part) => String(part ?? '')).join('|');
+  let hash = 0;
+  for (let index = 0; index < source.length; index += 1) {
+    hash = (hash * 31 + source.charCodeAt(index)) >>> 0;
+  }
+  return hash % length;
+}
+
+function getStatLabel(statKey: StatKey) {
+  return STAT_LABELS[statKey] ?? statKey;
+}
+
+function getQuestUrgency(quest: Quest) {
+  const hoursLeft = Math.max(0, (quest.dueAt - Date.now()) / (60 * 60 * 1000));
+  if (hoursLeft <= 4) return 'reset is close';
+  if (hoursLeft <= 10) return 'today still has room';
+  return 'there is time, but not enough for vague work';
+}
+
+function pickLocalQuest(game: GameState, activeQuests: Quest[], intent: string, text: string) {
+  if (activeQuests.length === 0) return undefined;
+  const preferredStats = new Set(game.aiMemory.preferredQuestStats);
+  const avoidedStats = new Set(game.aiMemory.avoidedQuestStats);
+  const lowerText = text.toLowerCase();
+  const wantsProof = /proof|submit|done|finish|evidence|complete/.test(lowerText) || intent === 'coach';
+  const wantsBreakdown = /break|split|small|stuck|block|hard|overwhelm/.test(lowerText) || intent === 'quest' || intent === 'review';
+
+  return [...activeQuests].sort((a, b) => {
+    const score = (quest: Quest) => {
+      let value = quest.stake * 10;
+      value += quest.difficulty === 'boss' ? 16 : quest.difficulty === 'hard' ? 10 : quest.difficulty === 'normal' ? 4 : 0;
+      value += quest.statKey === game.aiMemory.weakestStat ? 8 : 0;
+      value += quest.statKey === game.aiMemory.strongestStat && wantsProof ? 5 : 0;
+      value += preferredStats.has(quest.statKey) ? 4 : 0;
+      value += avoidedStats.has(quest.statKey) && wantsBreakdown ? 6 : 0;
+      value += Math.max(0, 8 - Math.floor(Math.max(0, quest.dueAt - Date.now()) / (60 * 60 * 1000)));
+      return value;
+    };
+    const scoreDelta = score(b) - score(a);
+    if (scoreDelta !== 0) return scoreDelta;
+    return a.title.localeCompare(b.title);
+  })[0];
 }
 
 export default function SystemChat({
@@ -54,65 +111,102 @@ export default function SystemChat({
   };
 
   const localReply = (text: string, intent: string) => {
-    const quest = context.activeQuests[0];
+    const quest = pickLocalQuest(game, context.activeQuests, intent, text);
     const protocol = context.protocol;
     const normalized = text.trim().toLowerCase();
     const isGreeting = /^(hi|hello|hey|yo|sup|start)$/.test(normalized);
+    const activeQuestCount = context.activeQuests.length;
+    const memory = game.aiMemory;
+    const weakest = getStatLabel(memory.weakestStat);
+    const strongest = getStatLabel(memory.strongestStat);
+    const streakLine = game.proofStreak > 0 || game.dailyStreak > 0
+      ? `Proof streak ${game.proofStreak}. Daily streak ${game.dailyStreak}.`
+      : 'No streak pressure yet. The first clean proof matters most.';
+    const proofSignal = memory.proofQualityTrend === 'strong'
+      ? 'proof quality is a strength'
+      : memory.proofQualityTrend === 'steady'
+      ? 'proof quality is stabilizing'
+      : memory.proofQualityTrend === 'weak'
+      ? 'proof needs clearer detail'
+      : 'proof signal is still forming';
+    const blocker = memory.blockers[0] ?? memory.repeatedFailures[0] ?? memory.failureReasons[0] ?? `weakest signal is ${weakest}`;
+    const questSignal = quest
+      ? `${activeQuestCount} pending quest${activeQuestCount === 1 ? '' : 's'}; highest pressure is ${quest.title} (${getQuestUrgency(quest)}).`
+      : 'No pending quest is open right now.';
+    const variationSeed = [
+      text,
+      intent,
+      protocol.currentArc,
+      activeQuestCount,
+      game.dailyStreak,
+      game.proofStreak,
+      memory.weakestStat,
+      memory.strongestStat,
+      quest?.id,
+    ];
     const personaKey = context.persona.key;
     const tone = {
       MONARCH: {
-        opener: "I'm here. We'll keep this simple and decisive.",
-        quest: "Yes. Your current target is clear.",
-        review: "Good. Let's look at the block without making it bigger than it is.",
-        general: "I can work with that.",
+        opener: ["System is here. We keep this simple and decisive.", "System online. One target, one proof mark.", "System has the room. No drama; execute the next visible move."],
+        quest: ["Target selected. The move is smaller than the quest title.", "The quest is not the enemy. Vagueness is.", "System marks the highest-pressure quest first."],
+        review: ["Block review accepted. We reduce the shape until it can move.", "The block is information, not a verdict.", "System will not reward a spiral. Name the obstruction and cut it down."],
+        general: ["System can work with that.", "Signal received. Convert it into proof.", "Understood. Keep the next move physical enough to verify."],
       },
       TACTICIAN: {
-        opener: "I'm here. Tell me what's happening, or I can pick the next move from your quests.",
-        quest: "Yes. The current target is workable if we reduce it to one proof step.",
-        review: "Good. The block is probably not effort, it is an unclear next move.",
-        general: "I hear you. Let's turn that into something you can actually prove today.",
+        opener: ["System is here. Give the situation, or use the quest board.", "System has enough context to pick a next move.", "System ready. We solve the next ten minutes first."],
+        quest: ["Current target is workable if it becomes one proof step.", "We do not need the whole quest solved. We need the first verified unit.", "The best tactical move is the quest with pressure and a short proof path."],
+        review: ["The block is probably not effort. It is an unclear next move.", "Review mode: find the friction, then choose the smallest proof.", "The useful diagnosis is the one that changes the next action."],
+        general: ["System hears it. Turn it into something provable today.", "Good signal. Now make it operational.", "That can become action if it ends in proof."],
       },
       MENTOR: {
-        opener: "I'm here. We can talk normally, then choose one small next step.",
-        quest: "Yes. Let's make the quest smaller and easier to start.",
-        review: "Good. No spiral. We only need to find the next honest step.",
-        general: "That makes sense. Let's ground it in one doable action.",
+        opener: ["System is here. Talk normally; we only need one honest next step.", "System ready. Start small enough that you can begin now.", "System is listening. We will not make this heavier than it needs to be."],
+        quest: ["Let's make the quest smaller and easier to start.", "This quest can be approached gently, but it still needs proof.", "The useful version is the part you can finish without bargaining."],
+        review: ["No spiral. We only need the next honest step.", "Review accepted. Pressure down, clarity up.", "The block gets smaller when the proof step gets specific."],
+        general: ["That makes sense. Ground it in one doable action.", "System can hold that. Now choose one concrete proof.", "Start where resistance is lowest and honesty is highest."],
       },
       RIVAL: {
-        opener: "I'm here. Say what is going on, and I'll help you make the next move count.",
-        quest: "Yes. This quest is beatable if you stop trying to solve the whole thing at once.",
-        review: "Good. Name the block, cut it down, and take the point back.",
-        general: "Alright. Don't overthink it. Convert this into one clean move.",
+        opener: ["System is here. Say what is going on; make the next move count.", "System ready. Stop circling and take one clean point.", "System has the board. Pick the move you can prove."],
+        quest: ["This quest is beatable if you stop fighting the whole thing at once.", "The highest-stake quest gets respect, not avoidance.", "Split the target, take the first point, then show proof."],
+        review: ["Name the block, cut it down, and take the point back.", "The block does not get to become your whole day.", "Review mode: less argument, more verified motion."],
+        general: ["Do not overthink it. Convert this into one clean move.", "System accepts the signal. Now earn a proof mark.", "Good. Make the action smaller than the resistance."],
       },
     }[personaKey];
+    const pickTone = (key: keyof typeof tone) => tone[key][deterministicIndex([...variationSeed, key], tone[key].length)];
+    const arcLine = `Current arc: ${protocol.currentArc}.`;
+    const signalLine = `${questSignal} Strong signal: ${strongest}. Weak signal: ${weakest}. ${proofSignal}. ${streakLine}`;
 
     if (intent === 'quest' && quest) {
+      const shouldSplit = quest.stake >= 3 || quest.statKey === memory.weakestStat || activeQuestCount > 2;
+      const actionType: typeof SAFE_CHAT_ACTIONS[number] = shouldSplit ? 'split_quest' : 'open_quest';
       return {
-        message: `${tone.quest} Start with the part you can finish clearly, not the whole quest. Use a note, timer, or photo so the app has something real to check.`,
-        next_action: `Work on ${quest.title} for 15 minutes, then submit proof.`,
+        message: `${pickTone('quest')} ${arcLine} ${signalLine} Start with ${quest.title}, but define only the first proof mark.`,
+        next_action: shouldSplit
+          ? `Split ${quest.title}, then finish the first piece.`
+          : `Open ${quest.title} and complete the first proof step.`,
         action: {
-          type: 'split_quest',
-          label: 'Split quest',
+          type: actionType,
+          label: shouldSplit ? 'Split quest' : 'Open quest',
           quest_id: quest.id,
         },
       };
     }
 
     if (intent === 'review') {
+      const tomorrowTarget = quest ? `Start with ${quest.title}; keep ${weakest} small and let ${strongest} carry the proof.` : `Start with one small ${weakest} action, then protect proof.`;
       return {
-        message: `${tone.review} Pick one action small enough that you cannot argue with it. The goal is not a perfect comeback, it is one small restart with proof.`,
-        next_action: 'Choose one action under 20 minutes and add proof.',
+        message: `${pickTone('review')} ${arcLine} Main friction: ${blocker}. ${signalLine} The answer is one action small enough that you cannot argue with it.`,
+        next_action: quest ? `Open ${quest.title} or set tomorrow focus around it.` : 'Set tomorrow focus around one small proof action.',
         action: {
           type: 'tomorrow_focus',
-          label: 'Show focus',
-          content: `Tomorrow: clear one small ${game.aiMemory.weakestStat} quest early, then protect one proof note.`,
+          label: 'Tomorrow focus',
+          content: `Tomorrow: ${tomorrowTarget}`,
         },
       };
     }
 
     if (isGreeting) {
       return {
-        message: tone.opener,
+        message: `${pickTone('opener')} ${arcLine} ${questSignal}`,
         next_action: quest ? `Open ${quest.title} and submit proof.` : 'Create new quests.',
         action: quest ? {
           type: 'open_quest',
@@ -122,14 +216,26 @@ export default function SystemChat({
       };
     }
 
+    if (quest && /proof|submit|done|finish|evidence|complete/.test(normalized)) {
+      return {
+        message: `${pickTone('general')} ${signalLine} Draft the proof in plain language: what changed, what you touched, and what is visible now.`,
+        next_action: `Draft proof for ${quest.title}.`,
+        action: {
+          type: 'draft_proof',
+          label: 'Draft proof',
+          quest_id: quest.id,
+          content: `I worked on ${quest.title}. Visible proof: `,
+        },
+      };
+    }
+
     return {
-      message: `${tone.general} In your current path, ${protocol.currentArc}, the useful version is the one that leaves proof instead of staying in your head.`,
+      message: `${pickTone('general')} ${arcLine} ${signalLine} The useful version is the one that leaves proof instead of staying in your head.`,
       next_action: quest ? `Open ${quest.title} and complete the first clear step.` : 'Create new quests.',
       action: quest ? {
-        type: 'draft_proof',
-        label: 'Draft proof',
+        type: 'open_quest',
+        label: 'Open quest',
         quest_id: quest.id,
-        content: `I worked on ${quest.title} by completing: `,
       } : undefined,
     };
   };

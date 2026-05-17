@@ -1,6 +1,6 @@
-import { corsHeaders, jsonResponse, requireAiAccess } from '../_shared/http.ts';
+import { corsHeaders, jsonResponse, requireAiAccess, toSystemErrorMessage } from '../_shared/http.ts';
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
-import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
+import { buildCompactSystemPayload, normalizeClientSystemPayload } from '../_shared/system-payload.ts';
 
 const chatSchema = {
   type: 'object',
@@ -64,7 +64,7 @@ Deno.serve(async (req) => {
     logAiError = auth.logAiError;
 
     const body = await req.json();
-    const clientPayload = body.payload && JSON.stringify(body.payload).length <= 5200 ? body.payload : null;
+    const clientPayload = normalizeClientSystemPayload(body.payload, 'chat');
 
     const { data: context, error } = await auth.supabase
       .from('profiles')
@@ -114,9 +114,8 @@ Deno.serve(async (req) => {
     await auth.logAiSuccess(aiModel);
     return jsonResponse({ ...reply, ai_provider: defaults.provider, ai_model: defaults.chatModel });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'System chat failed.';
     console.error('system-chat failed', error);
     await logAiError?.(aiModel, error);
-    return jsonResponse({ error: message }, 500);
+    return jsonResponse({ error: toSystemErrorMessage(error, 'System chat failed') }, 500);
   }
 });

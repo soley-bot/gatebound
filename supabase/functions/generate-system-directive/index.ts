@@ -1,16 +1,9 @@
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
-import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess } from '../_shared/http.ts';
-import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
+import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess, toSystemErrorMessage } from '../_shared/http.ts';
+import { buildCompactSystemPayload, normalizeClientSystemPayload, TOKEN_BUDGET } from '../_shared/system-payload.ts';
 
 const ALLOWED_EVENTS = ['quest_completed', 'level_up', 'title_unlocked', 'daily_reset', 'proof_reviewed', 'daily_clear'] as const;
 type SystemEventType = typeof ALLOWED_EVENTS[number];
-
-const TOKEN_BUDGET = {
-  protocolMaxBytes: 2600,
-  snapshotMaxBytes: 1400,
-  eventMaxBytes: 700,
-  totalMaxBytes: 5200,
-};
 
 const directiveSchema = {
   type: 'object',
@@ -55,7 +48,7 @@ Deno.serve(async (req) => {
     const auth = await requireAiAccess(req, {
       functionName: 'generate-system-directive',
       maxRequests: 40,
-      lockedMessage: 'System directive AI is not enabled for this account.',
+      lockedMessage: 'System messages are not enabled for this account.',
       limitMessage: 'Daily System directive limit reached.',
       allowedEmailEnvVars: ['SYSTEM_DIRECTIVE_ALLOWED_EMAILS', 'SYSTEM_CHAT_ALLOWED_EMAILS', 'AI_CHAT_ALLOWED_EMAILS'],
     });
@@ -79,9 +72,7 @@ Deno.serve(async (req) => {
 
     const defaults = getProviderDefaults();
     aiModel = defaults.chatModel;
-    const clientPayload = body.payload && JSON.stringify(body.payload).length <= TOKEN_BUDGET.totalMaxBytes
-      ? body.payload
-      : null;
+    const clientPayload = normalizeClientSystemPayload(body.payload, 'director_update');
     const payload = clientPayload ?? buildCompactSystemPayload('director_update', profile, {
       type: eventType,
       summary: eventSummary(eventType),
@@ -150,7 +141,7 @@ Deno.serve(async (req) => {
     console.error('generate-system-directive failed', error);
     await logAiError?.(aiModel, error);
     return jsonResponse({
-      error: error instanceof Error ? error.message : 'Unknown System directive failure.',
+      error: toSystemErrorMessage(error, 'System directive failed'),
     }, 500);
   }
 });

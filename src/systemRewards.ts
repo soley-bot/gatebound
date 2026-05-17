@@ -253,7 +253,7 @@ export function applySystemRewardFlavor(state: GameState, flavorInput: SystemRew
     return {
       ...state,
       titles,
-      logs: [createRewardLog('RANK', `AI TITLE FLAVOR: ${flavor.name ?? target.name}.`), ...state.logs].slice(0, LOG_CAP),
+      logs: [createRewardLog('RANK', `SYSTEM TITLE FLAVOR: ${flavor.name ?? target.name}.`), ...state.logs].slice(0, LOG_CAP),
     };
   }
 
@@ -275,7 +275,7 @@ export function applySystemRewardFlavor(state: GameState, flavorInput: SystemRew
   return {
     ...state,
     skills,
-    logs: [createRewardLog('SYS', `AI SKILL FLAVOR: ${flavor.name ?? target.name}.`), ...state.logs].slice(0, LOG_CAP),
+    logs: [createRewardLog('SYS', `SYSTEM SKILL FLAVOR: ${flavor.name ?? target.name}.`), ...state.logs].slice(0, LOG_CAP),
   };
 }
 

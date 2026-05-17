@@ -49,7 +49,12 @@ import { getSettingsAccess } from '../src/settingsAccess';
 import { getStatImpact } from '../src/statImpact';
 import { shouldRunDailyReset } from '../src/hooks/useDailyResetCheck';
 import { buildPhoneCapabilityAiContext, getPhoneCapabilityModel } from '../src/phoneCapabilities';
-import { canBackupCloudState, getCloudStateSyncAction, shouldRestoreCloudState } from '../src/cloudState';
+import {
+  canBackupCloudState,
+  canImplicitlyBackupCloudState,
+  getCloudStateSyncAction,
+  shouldRestoreCloudState,
+} from '../src/cloudState';
 import { getAwakeningPhase, getUnlockedTabs } from '../src/awakeningProgression';
 
 const assert = {
@@ -146,7 +151,7 @@ test('cloud restore fills an empty local state without overwriting local progres
   assert.equal(shouldRestoreCloudState(remote, { ...remote, level: remote.level + 1 }), false);
 });
 
-test('cloud sync chooses the stronger account state for status quest and skill progress', () => {
+test('cloud sync prompts for non-empty differing account state instead of choosing by progress score', () => {
   const starter = activeState();
   const questComplete = completeQuest(starter, starter.quests[0].id);
   const skillAllocated = allocateLevelUp({
@@ -166,8 +171,8 @@ test('cloud sync chooses the stronger account state for status quest and skill p
     skillKeys: ['SHIELD'],
   });
 
-  assert.equal(getCloudStateSyncAction(starter, skillAllocated), 'restore');
-  assert.equal(getCloudStateSyncAction(skillAllocated, starter), 'backup');
+  assert.equal(getCloudStateSyncAction(starter, skillAllocated), 'prompt');
+  assert.equal(getCloudStateSyncAction(skillAllocated, starter), 'prompt');
   assert.equal(getCloudStateSyncAction(skillAllocated, skillAllocated), 'none');
   assert.equal(canBackupCloudState(createEmptyState()), false);
   assert.equal(canBackupCloudState(skillAllocated), true);
@@ -184,8 +189,16 @@ test('cloud sync handles awakening progress without overwriting stronger state s
   assert.equal(getCloudStateSyncAction(localFresh, null), 'backup');
   assert.equal(getCloudStateSyncAction(createEmptyState(), cloudFresh), 'restore');
   assert.equal(getCloudStateSyncAction(localFresh, cloudFresh), 'none');
-  assert.equal(getCloudStateSyncAction(localFresh, cloudAwakened), 'restore');
-  assert.equal(getCloudStateSyncAction(cloudAwakened, localFresh), 'backup');
+  assert.equal(getCloudStateSyncAction(localFresh, cloudAwakened), 'prompt');
+  assert.equal(getCloudStateSyncAction(cloudAwakened, localFresh), 'prompt');
+});
+
+test('keep this device blocks implicit cloud backup until the user explicitly backs up', () => {
+  const local = activeState();
+
+  assert.equal(canImplicitlyBackupCloudState(local, 'allow'), true);
+  assert.equal(canImplicitlyBackupCloudState(local, 'block_after_keep_local'), false);
+  assert.equal(canImplicitlyBackupCloudState(createEmptyState(), 'allow'), false);
 });
 
 test('normalizeSavedState repairs stale cloud quest skill and memory shapes', () => {
@@ -270,7 +283,7 @@ test('system memory summary learns from completed proof without private text', (
   const summary = getSystemMemorySummary(completed);
 
   assert.ok(summary.bestCompletionTime.length > 0);
-  assert.ok(summary.strongestHabit.includes('INT'));
+  assert.ok(summary.strongestHabit.includes(state.quests[0].statKey));
   assert.ok(summary.preferredProof.length > 0);
 });
 
@@ -293,7 +306,7 @@ test('memory learns compact quest preferences and failure patterns without proof
   const memoryJson = JSON.stringify(failed.aiMemory).toLowerCase();
 
   assert.deepEqual(failed.aiMemory.preferredProofTypes.slice(0, 2), ['photo', 'timer']);
-  assert.equal(failed.aiMemory.avoidedQuestStats[0], 'INT');
+  assert.equal(failed.aiMemory.avoidedQuestStats[0], state.quests[0].statKey);
   assert.ok(failed.aiMemory.failureReasons.includes('proof_rejected'));
   assert.equal(failed.aiMemory.motivatingTone, 'recovery');
   assert.equal(memoryJson.includes('private note'), false);
@@ -334,7 +347,7 @@ test('level 3 grants a skill point as well as stat points', () => {
   assert.equal(leveled.pendingAllocation?.skillPoints, 1);
 });
 
-test('valid AI reward contract can assign bounded level-up points', () => {
+test('AI reward profile remains flavor and cannot spend level-up points', () => {
   const state = activeState();
   const leveled = completeQuest(
     {
@@ -359,14 +372,16 @@ test('valid AI reward contract can assign bounded level-up points', () => {
   );
 
   assert.equal(leveled.level, 3);
-  assert.equal(leveled.pendingAllocation, null);
-  assert.equal(leveled.unallocatedStatPoints, 0);
-  assert.equal(leveled.unallocatedSkillPoints, 0);
-  assert.equal(leveled.stats.find((stat) => stat.key === 'SNS')?.value, 4);
-  assert.equal(leveled.stats.find((stat) => stat.key === 'STR')?.value, 4);
-  assert.equal(leveled.skills.find((skill) => skill.key === 'TIME_EXTEND')?.unlocked, true);
-  assert.ok(leveled.logs.some((log) => log.text.includes('AI LEVEL-UP ASSIGNMENT')));
-  assert.equal(leveled.logs.some((log) => log.text.includes('Choose points')), false);
+  assert.equal(leveled.pendingAllocation?.statPoints, 3);
+  assert.equal(leveled.pendingAllocation?.skillPoints, 1);
+  assert.equal(leveled.unallocatedStatPoints, 3);
+  assert.equal(leveled.unallocatedSkillPoints, 1);
+  assert.equal(leveled.stats.find((stat) => stat.key === 'SNS')?.value, state.stats.find((stat) => stat.key === 'SNS')?.value);
+  assert.equal(leveled.stats.find((stat) => stat.key === 'STR')?.value, state.stats.find((stat) => stat.key === 'STR')?.value);
+  assert.equal(leveled.skills.find((skill) => skill.key === 'TIME_EXTEND')?.unlocked, false);
+  assert.equal(leveled.quests[0].rewardProfile?.titleSignal, 'Proof Splitter');
+  assert.equal(leveled.logs.some((log) => log.text.includes('SYSTEM LEVEL-UP ASSIGNMENT')), false);
+  assert.equal(leveled.logs.some((log) => log.text.includes('Choose points')), true);
 });
 
 test('invalid AI reward contract falls back to manual allocation', () => {
@@ -773,9 +788,26 @@ test('completing the awakening trial declares the first gate and unlocks candida
   assert.equal(awakened.profile?.focus, 'build Gatebound daily');
   assert.equal(awakened.profile?.name, 'Awakened Candidate');
   assert.equal(awakened.profile?.goals[0], 'build Gatebound daily');
+  assert.ok(awakened.systemProtocol.currentArc.includes('Build Gatebound Daily'));
   assert.equal(awakened.quests[0].status, 'complete');
   assert.equal(getAwakeningPhase(awakened), 'candidate');
   assert.deepEqual(getUnlockedTabs(awakened), ['Status', 'Quests', 'Chat', 'Log', 'Settings']);
+});
+
+test('awakening proof creates the first gate without overwriting an existing profile focus', () => {
+  const state = createAwakeningState({
+    ...createStarterProfile('boundless improvement'),
+    name: 'Dara',
+    focus: 'boundless improvement',
+  });
+  const awakened = completeQuest(state, AWAKENING_QUEST_ID, {
+    note: 'I want to ship Gatebound every day',
+    decision: 'accepted',
+  });
+
+  assert.equal(awakened.profile?.focus, 'boundless improvement');
+  assert.equal(awakened.profile?.goals[0], 'ship Gatebound every day');
+  assert.ok(awakened.systemProtocol.currentArc.includes('Ship Gatebound Every Day'));
 });
 
 test('starter profile condenses pasted scan material into a short focus', () => {
@@ -969,6 +1001,42 @@ test('recordProofReview stores non-accepted proof without completing quest', () 
   assert.equal(reviewed.quests[0].proofQuality, 'needs_more_detail');
   assert.equal(reviewed.quests[0].suggestedNextProof, 'Add a screenshot or clearer finish state.');
   assert.equal(reviewed.quests[0].proofSource, 'ai');
+});
+
+test('completeQuest routes needs-more-evidence proof through review without completion', () => {
+  const state = activeState();
+  const reviewed = completeQuest(state, state.quests[0].id, {
+    decision: 'needs_more_evidence',
+    note: 'Started, but the proof is not clear enough.',
+    timerSeconds: 600,
+    quality: 'needs_more_detail',
+    suggestedNextProof: 'Add a visible finish state.',
+    reviewSource: 'ai',
+  });
+
+  assert.equal(reviewed.quests[0].status, 'pending');
+  assert.equal(reviewed.quests[0].proofDecision, 'needs_more_evidence');
+  assert.equal(reviewed.quests[0].proofNote, 'Started, but the proof is not clear enough.');
+  assert.equal(reviewed.xp, state.xp);
+  assert.equal(reviewed.level, state.level);
+  assert.equal(reviewed.proofStreak, state.proofStreak);
+});
+
+test('completeQuest routes rejected proof through review without completion', () => {
+  const state = activeState();
+  const reviewed = completeQuest(state, state.quests[0].id, {
+    decision: 'rejected',
+    note: 'Different task than the quest asked for.',
+    quality: 'rejected',
+    suggestedNextProof: 'Complete the requested task and resubmit.',
+    reviewSource: 'ai',
+  });
+
+  assert.equal(reviewed.quests[0].status, 'pending');
+  assert.equal(reviewed.quests[0].proofDecision, 'rejected');
+  assert.equal(reviewed.quests[0].proofQuality, 'rejected');
+  assert.equal(reviewed.xp, state.xp);
+  assert.equal(reviewed.logs.some((log) => log.text.includes('complete. +')), false);
 });
 
 test('completeQuest stores accepted proof metadata for local memory', () => {
@@ -1503,7 +1571,7 @@ test('initializeProfileWithQuests accepts AI quest text while local code owns th
     assert.equal(state.quests[0].statKey, 'INT');
     assert.equal(state.quests[0].xpReward, 120);
     assert.equal(state.quests[0].dueAt, startedAt + 24 * 60 * 60 * 1000);
-    assert.equal(state.logs[0].text.includes('AI quests created'), true);
+    assert.equal(state.logs[0].text.includes('System quests created'), true);
   } finally {
     Date.now = originalNow;
   }
@@ -1535,6 +1603,53 @@ test('regenerateQuests gives new local quests a full 24 hour window', () => {
     const next = regenerateQuests(activeState());
 
     assert.equal(next.quests.every((quest) => quest.dueAt - startedAt === 24 * 60 * 60 * 1000), true);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test('local quest library varies early cycles while staying deterministic', () => {
+  const originalNow = Date.now;
+  const startedAt = new Date('2026-05-17T20:00:00+07:00').getTime();
+  Date.now = () => startedAt;
+
+  try {
+    const base = activeState();
+    const signature = (quests: typeof base.quests) =>
+      quests.map(({ title, description, statKey, difficulty, verify, xpReward, stake, breakdown }) => ({
+        title,
+        description,
+        statKey,
+        difficulty,
+        verify,
+        xpReward,
+        stake,
+        breakdown,
+      }));
+    const generateCycle = (cycle: number) => regenerateQuests({
+      ...base,
+      questCycle: cycle - 1,
+      quests: base.quests.map((quest) => ({ ...quest, status: 'complete' as const })),
+    }).quests;
+
+    const earlyCycles = [2, 3, 4, 5, 6].map(generateCycle);
+    const cycleSignatures = earlyCycles.map(signature);
+    const repeatedCycleFour = signature(generateCycle(4));
+    const allEarlyQuests = earlyCycles.flat();
+    const uniqueStats = new Set(allEarlyQuests.map((quest) => quest.statKey));
+    const proofText = allEarlyQuests.map((quest) => quest.verify.toLowerCase()).join(' ');
+    const bossCycle = generateCycle(7);
+
+    assert.ok(new Set(cycleSignatures.map((item) => JSON.stringify(item))).size > 1);
+    assert.deepEqual(repeatedCycleFour, cycleSignatures[2]);
+    assert.ok(uniqueStats.size >= 5);
+    assert.ok(proofText.includes('note'));
+    assert.ok(proofText.includes('timer'));
+    assert.ok(proofText.includes('photo'));
+    assert.ok(proofText.includes('screenshot'));
+    assert.equal(allEarlyQuests.every((quest) => quest.dueAt - startedAt === 24 * 60 * 60 * 1000), true);
+    assert.equal(allEarlyQuests.some((quest) => quest.difficulty === 'boss'), false);
+    assert.equal(bossCycle.filter((quest) => quest.difficulty === 'boss').length, 1);
   } finally {
     Date.now = originalNow;
   }
@@ -1679,7 +1794,7 @@ test('BREAKDOWN cannot change an overdue quest without penalty', () => {
   const brokenDown = useSkill(state, 'BREAKDOWN', 'overdue-breakdown', now);
 
   assert.equal(brokenDown.quests[0].status, 'failed');
-  assert.equal(brokenDown.quests[0].breakdown, undefined);
+  assert.deepEqual(brokenDown.quests[0].breakdown, state.quests[0].breakdown);
   assert.equal(brokenDown.lastPenalty?.reason, 'daily_reset');
 });
 

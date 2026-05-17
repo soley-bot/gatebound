@@ -1,5 +1,5 @@
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
-import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess } from '../_shared/http.ts';
+import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess, toSystemErrorMessage } from '../_shared/http.ts';
 import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
 
 const TOKEN_BUDGET = {
@@ -64,8 +64,8 @@ Deno.serve(async (req) => {
     const auth = await requireAiAccess(req, {
       functionName: 'generate-system-protocol',
       maxRequests: 3,
-      lockedMessage: 'System protocol AI is not enabled for this account.',
-      limitMessage: 'Daily System protocol generation limit reached.',
+      lockedMessage: 'System setup generation is not enabled for this account.',
+      limitMessage: 'Daily System setup generation limit reached.',
       allowedEmailEnvVars: ['SYSTEM_PROTOCOL_ALLOWED_EMAILS', 'SYSTEM_CHAT_ALLOWED_EMAILS', 'AI_CHAT_ALLOWED_EMAILS'],
     });
     if ('error' in auth) return auth.error;
@@ -125,7 +125,7 @@ Deno.serve(async (req) => {
     console.error('generate-system-protocol failed', error);
     await logAiError?.(aiModel, error);
     return jsonResponse({
-      error: error instanceof Error ? error.message : 'Unknown System protocol generation failure.',
+      error: toSystemErrorMessage(error, 'System setup generation failed'),
     }, 500);
   }
 });

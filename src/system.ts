@@ -35,6 +35,10 @@ import {
   getTitleProgress,
   unlockTitles,
 } from './systemRewards';
+import {
+  buildLocalQuestDrafts,
+  type LocalQuestDraft,
+} from './localQuestLibrary';
 
 export {
   defaultStats,
@@ -583,7 +587,7 @@ export function initializeProfileWithQuests(
     questCycle: 1,
     lastQuestGenAt: Date.now(),
     logs: [
-      createLog('AI', `AI quests created. ${quests.length} quest(s) received from The System.`),
+      createLog('AI', `System quests created. ${quests.length} quest(s) received from The System.`),
       createLog('SYS', 'PROFILE SCAN COMPLETE. Remote parameters recorded.'),
     ],
   });
@@ -622,7 +626,7 @@ export function regenerateQuests(state: GameState): GameState {
   const closedState = closeOverduePendingQuests(state, timestamp);
   const nextCycle = closedState.questCycle + 1;
   const profile = closedState.profile ?? state.profile;
-  const quests = generateQuests(profile, nextCycle, closedState.stats, closedState.questCycle === 0);
+  const quests = generateQuests(profile, nextCycle, closedState.stats, closedState.questCycle === 0, closedState.aiMemory);
 
   return recalculateDerivedState({
     ...closedState,
@@ -644,6 +648,10 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
     return state;
   }
 
+  if (proof?.decision === 'rejected' || proof?.decision === 'needs_more_evidence') {
+    return recordProofReview(state, questId, proof);
+  }
+
   const completedAt = Date.now();
   const titleMultiplier = hasTitle(state, 'THE_PERSISTENT') ? 1.05 : 1;
   const overdriveMultiplier = state.activeEffects.overdriveCharges > 0 ? 1.5 : 1;
@@ -657,11 +665,6 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
   );
   const dailyClearAdvances = allQuestsComplete && canAdvanceDailyClear(state, completedAt);
   const pendingAllocation = mergePendingAllocation(state.pendingAllocation, nextLevel, allocation);
-  const usesAiRewardContract = canApplyAiRewardContractAllocation(
-    { ...state, level: nextLevel },
-    quest,
-    allocation,
-  );
   const declaredGate = quest.id === AWAKENING_QUEST_ID
     ? getDeclaredGateFromProof(proof?.note, state.profile?.focus)
     : null;
@@ -669,7 +672,7 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
     ? {
         ...state.profile,
         name: state.profile.name === 'Unawakened Candidate' ? 'Awakened Candidate' : state.profile.name,
-        focus: declaredGate,
+        focus: shouldAdoptDeclaredGateAsFocus(state.profile.focus) ? declaredGate : state.profile.focus,
         goals: [declaredGate, ...state.profile.goals.filter((goal) => goal !== declaredGate)].slice(0, 3),
       }
     : state.profile;
@@ -677,7 +680,7 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
     createLog('ACK', `${quest.title} complete. +${xpReward} XP. ${quest.statKey} discipline recorded.`),
     ...(declaredGate ? [createLog('SYS', `GATE DECLARED: ${declaredGate}. Daily quests are now available.`)] : []),
     createLog('AI', `RESULT ACCEPTED. ${quest.statKey} growth path reinforced. Continue until resistance becomes baseline.`),
-    ...(allocation.statPoints > 0 && !usesAiRewardContract ? [createLog('RANK', `LEVEL UP READY. Choose points for level ${nextLevel}.`)] : []),
+    ...(allocation.statPoints > 0 ? [createLog('RANK', `LEVEL UP READY. Choose points for level ${nextLevel}.`)] : []),
     ...(rankedUp ? [createLog('RANK', 'Rank up ready.')] : []),
     ...state.logs,
   ];
@@ -687,7 +690,7 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
     ...state,
     profile: nextProfile,
     systemProtocol: nextProfile && declaredGate
-      ? createSystemProtocol(nextProfile, state.stats)
+      ? createSystemProtocol({ ...nextProfile, focus: declaredGate }, state.stats)
       : state.systemProtocol,
     activeTab: declaredGate ? 'Status' : state.activeTab,
     quests: state.quests.map((item) =>
@@ -717,9 +720,7 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
     },
     logs,
   };
-  const aiAllocatedState = applyAiRewardContractAllocation(completedState, quest, allocation);
-
-  return recalculateDerivedState(aiAllocatedState ?? completedState);
+  return recalculateDerivedState(completedState);
 }
 
 function getDeclaredGateFromProof(note: string | undefined, fallback: string | undefined) {
@@ -734,136 +735,9 @@ function getDeclaredGateFromProof(note: string | undefined, fallback: string | u
   return words || 'first gate declared';
 }
 
-function applyAiRewardContractAllocation(
-  state: GameState,
-  completedQuest: Quest,
-  allocation: { statPoints: number; skillPoints: number },
-): GameState | null {
-  const profile = completedQuest.rewardProfile;
-
-  if (!profile || (allocation.statPoints === 0 && allocation.skillPoints === 0)) {
-    return null;
-  }
-
-  const statPlan = getBoundedStatAllocation(profile, allocation.statPoints);
-  const skillKeys = getBoundedSkillAllocation(state, profile, allocation.skillPoints);
-
-  if (!statPlan || !skillKeys) {
-    return null;
-  }
-
-  try {
-    const nextStats = (Object.entries(statPlan) as Array<[StatKey, number]>).reduce(
-      (stats, [statKey, amount]) => adjustStat(stats, statKey, amount),
-      state.stats,
-    );
-    const nextSkills = skillKeys.reduce(
-      (skills, skillKey) => unlockOrUpgradeSkill(skills, skillKey),
-      state.skills,
-    );
-    const titleSignal = profile.titleSignal ? ` Title signal: ${profile.titleSignal}.` : '';
-    const skillText = skillKeys.length > 0 ? ` Skill: ${skillKeys.join(', ')}.` : '';
-    const statText = formatStatAllocation(statPlan);
-    const reason = profile.reason ?? `Quest reward profile matched ${completedQuest.statKey}.`;
-
-    return {
-      ...state,
-      stats: nextStats,
-      skills: nextSkills,
-      unallocatedStatPoints: state.unallocatedStatPoints - allocation.statPoints,
-      unallocatedSkillPoints: state.unallocatedSkillPoints - allocation.skillPoints,
-      pendingAllocation: null,
-      logs: [
-        createLog('SYS', `AI LEVEL-UP ASSIGNMENT ACCEPTED. Stats: ${statText}.${skillText}${titleSignal}`),
-        createLog('AI', `Reward contract reason: ${reason}`),
-        ...state.logs,
-      ],
-    };
-  } catch {
-    return null;
-  }
-}
-
-function canApplyAiRewardContractAllocation(
-  state: GameState,
-  completedQuest: Quest,
-  allocation: { statPoints: number; skillPoints: number },
-) {
-  const profile = completedQuest.rewardProfile;
-  return Boolean(
-    profile &&
-    (allocation.statPoints > 0 || allocation.skillPoints > 0) &&
-    getBoundedStatAllocation(profile, allocation.statPoints) &&
-    getBoundedSkillAllocation(state, profile, allocation.skillPoints),
-  );
-}
-
-function getBoundedStatAllocation(
-  profile: AiRewardProfile,
-  requiredStatPoints: number,
-): Partial<Record<StatKey, number>> | null {
-  if (requiredStatPoints === 0) {
-    return {};
-  }
-
-  const allocation = profile.statAllocation;
-  if (!allocation) {
-    return null;
-  }
-
-  const validStatKeys: StatKey[] = ['STR', 'AGI', 'VIT', 'INT', 'SNS', 'CHA'];
-  const unknownKey = Object.keys(allocation).find((key) => !validStatKeys.includes(key as StatKey));
-  if (unknownKey) {
-    return null;
-  }
-
-  let total = 0;
-  const normalized: Partial<Record<StatKey, number>> = {};
-
-  for (const key of validStatKeys) {
-    const amount = allocation[key] ?? 0;
-    if (!Number.isInteger(amount) || amount < 0 || amount > 2) {
-      return null;
-    }
-    if (amount > 0) {
-      normalized[key] = amount;
-      total += amount;
-    }
-  }
-
-  return total === requiredStatPoints ? normalized : null;
-}
-
-function getBoundedSkillAllocation(
-  state: GameState,
-  profile: AiRewardProfile,
-  requiredSkillPoints: number,
-): SkillKey[] | null {
-  if (requiredSkillPoints === 0) {
-    return [];
-  }
-
-  if (requiredSkillPoints !== 1 || !profile.skillFocus) {
-    return null;
-  }
-
-  const skill = state.skills.find((item) => item.key === profile.skillFocus);
-  if (!skill || skill.type !== 'active') {
-    return null;
-  }
-
-  if (skill.unlocked && skill.level >= skill.maxLevel) {
-    return null;
-  }
-
-  return [profile.skillFocus];
-}
-
-function formatStatAllocation(allocation: Partial<Record<StatKey, number>>) {
-  return (Object.entries(allocation) as Array<[StatKey, number]>)
-    .filter(([, amount]) => amount > 0)
-    .map(([key, amount]) => `${key} +${amount}`)
-    .join(', ') || 'none';
+function shouldAdoptDeclaredGateAsFocus(focus: string | undefined) {
+  const normalized = focus?.trim().toLowerCase();
+  return !normalized || normalized === 'first gate undeclared' || normalized === 'no gate declared';
 }
 
 export function recordProofReview(
@@ -1520,108 +1394,63 @@ function adjustStat(stats: Stat[], statKey: StatKey, delta: number) {
   );
 }
 
-function generateQuests(profile: Profile, cycle: number, stats: Stat[], introCycle = false): Quest[] {
-  const goals = profile.goals.filter(Boolean);
-  const firstGoal = goals[0] ?? profile.focus;
-  const secondGoal = goals[1] ?? 'daily discipline';
-  const thirdGoal = goals[2] ?? 'visible progress';
-  const strongest = getStrongestStat(stats);
-  const weakest = getWeakestStat(stats);
+function generateQuests(
+  profile: Profile,
+  cycle: number,
+  stats: Stat[],
+  introCycle = false,
+  memory?: AiMemory,
+): Quest[] {
   const dueAt = calculateCycleDeadline();
 
-  const questBank: Array<Omit<Quest, 'id' | 'status' | 'dueAt' | 'proofDecision'>> = [
-    {
-      title: 'Silent Execution',
-      description: `Spend 45 minutes advancing ${firstGoal}. No switching tasks.`,
-      statKey: 'INT',
-      xpReward: 120,
-      stake: 3,
-      verify: 'Submit proof note and optional timer record.',
-      penalty: 'XP decay and focus stat reduction.',
-      reasoning: `Main goal found: ${firstGoal}. Start with a smaller step.`,
-      difficulty: strongest === 'INT' ? 'hard' : 'normal',
+  return buildLocalQuestDrafts({
+    profile,
+    cycle,
+    stats,
+    introCycle,
+    questCount: introCycle ? 2 : 4,
+    bossInterval: 7,
+    memory: memory ? {
+      strongestStat: memory.strongestStat,
+      weakestStat: memory.weakestStat,
+      preferredQuestStats: memory.preferredQuestStats,
+      avoidedQuestStats: memory.avoidedQuestStats,
+      preferredProofTypes: memory.preferredProofTypes,
+      proofQualityTrend: memory.proofQualityTrend,
+      motivatingTone: memory.motivatingTone,
+      failureReasons: memory.failureReasons,
+      blockers: memory.blockers,
+    } : {
+      strongestStat: getStrongestStat(stats),
+      weakestStat: getWeakestStat(stats),
     },
-    {
-      title: 'Body Tune-Up',
-      description: 'Complete a 20 minute walk, workout, or mobility block.',
-      statKey: 'VIT',
-      xpReward: 100,
-      stake: 2,
-      verify: 'Submit note, optional photo, or timer record.',
-      penalty: 'HP reduction and vitality decay.',
-      reasoning: 'Body energy supports every long-term goal.',
-      difficulty: weakest === 'VIT' ? 'normal' : 'easy',
-    },
-    {
-      title: 'Proof Check',
-      description: `Create one visible proof for ${secondGoal}. Screenshot, photo, or note it.`,
-      statKey: 'SNS',
-      xpReward: 110,
-      stake: 3,
-      verify: 'Submit a note and optional photo proof.',
-      penalty: 'Sense stat reduction for missing proof.',
-      reasoning: `The System prioritizes proof over mood for ${secondGoal}.`,
-      difficulty: 'normal',
-    },
-    {
-      title: 'Social Signal',
-      description: `Send one update, ask, or commitment related to ${thirdGoal}.`,
-      statKey: 'CHA',
-      xpReward: 90,
-      stake: 2,
-      verify: 'Submit proof note. Screenshot optional.',
-      penalty: 'Charisma growth reduced for today.',
-      reasoning: 'Private effort compounds slower without external signal.',
-      difficulty: 'normal',
-    },
-    {
-      title: 'Boss Quest',
-      description: `Move ${profile.focus} forward with one 90 minute focused work block and proof.`,
-      statKey: strongest,
-      xpReward: 360,
-      stake: 5,
-      verify: 'Submit note, timer record, and strongest available proof.',
-      penalty: 'Heavy XP loss and trained stat reduction.',
-      reasoning: 'Weekly boss quests connect daily work to the long-term target.',
-      difficulty: 'boss',
-    },
-  ];
+  }).map((quest, index) => createQuestFromLocalDraft(quest, cycle, index, dueAt));
+}
 
-  const dailyQuests = introCycle
-    ? [
-        {
-          ...questBank[0],
-          title: 'First Step',
-          description: `Spend 10 minutes moving ${firstGoal} forward. Stop when you have proof.`,
-          xpReward: 70,
-          stake: 1,
-          verify: 'Submit one short note, timer, or photo.',
-          reasoning: `Assigned because ${firstGoal} needs a small first action, not a full daily load.`,
-          difficulty: 'easy' as const,
-        },
-        {
-          ...questBank[2],
-          title: 'Proof Mark',
-          description: `Create one visible proof mark for ${firstGoal}. A note is enough.`,
-          xpReward: 60,
-          stake: 1,
-          verify: 'Submit one proof note. Photo or screenshot optional.',
-          reasoning: 'Assigned because The System learns from proof, not intention.',
-          difficulty: 'easy' as const,
-        },
-      ]
-    : questBank.slice(0, 4);
-  const includeBossPreview = cycle > 1 && cycle % 7 === 0;
-  const selected = includeBossPreview ? [...dailyQuests, questBank[4]] : dailyQuests;
-
-  return selected.map((quest, index) => ({
-    ...quest,
+function createQuestFromLocalDraft(quest: LocalQuestDraft, cycle: number, index: number, dueAt: number): Quest {
+  return {
+    title: quest.title,
+    description: quest.description,
+    statKey: quest.statKey,
     xpReward: clampXp(quest.difficulty, quest.xpReward),
+    stake: quest.stake,
+    verify: quest.verify,
+    penalty: quest.penalty,
+    reasoning: quest.reasoning,
+    difficulty: quest.difficulty,
+    ...(quest.breakdown?.length ? { breakdown: quest.breakdown } : {}),
+    ...(quest.rewardProfile ? { rewardProfile: {
+      statAllocation: quest.rewardProfile.statAllocation,
+      skillFocus: quest.rewardProfile.skillFocus,
+      titleSignal: quest.rewardProfile.titleSignal,
+      rewardStyle: quest.rewardProfile.rewardStyle,
+      reason: quest.rewardProfile.reason,
+    } } : {}),
     id: `cycle-${cycle}-quest-${index + 1}`,
     status: 'pending',
     dueAt,
     proofDecision: 'not_submitted',
-  }));
+  };
 }
 
 function createRerollQuest(previous: Quest, cycle: number): Quest {

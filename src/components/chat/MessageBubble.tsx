@@ -33,7 +33,7 @@ export function MessageBubble({
             message.error && styles.labelError,
           ]}
         >
-          {isUser ? 'YOU' : message.source === 'local' ? 'SYS / LOCAL' : 'SYS / AI'}
+          {isUser ? 'YOU' : message.source === 'local' ? 'SYS / LOCAL' : 'SYS / REMOTE'}
         </Text>
         <Text style={[styles.bubbleText, message.error && styles.textError]}>{message.text}</Text>
         {message.nextAction ? (

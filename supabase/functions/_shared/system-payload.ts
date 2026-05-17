@@ -1,11 +1,11 @@
-const TOKEN_BUDGET = {
+export const TOKEN_BUDGET = {
   protocolMaxBytes: 2600,
   snapshotMaxBytes: 1400,
   eventMaxBytes: 700,
   totalMaxBytes: 5200,
 };
 
-type PayloadTask = 'generate_quests' | 'chat' | 'review_proof' | 'director_update';
+export type PayloadTask = 'generate_quests' | 'chat' | 'review_proof' | 'director_update';
 
 type PayloadEvent = {
   type: string;
@@ -79,6 +79,247 @@ export function buildCompactSystemPayload(task: PayloadTask, context: Record<str
   };
 
   return trimPayload(payload);
+}
+
+export function normalizeClientSystemPayload(input: unknown, expectedTask?: PayloadTask) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+
+  const raw = input as Record<string, unknown>;
+  const task = normalizeTask(raw.task);
+  if (!task || expectedTask && task !== expectedTask) return null;
+
+  const snapshot = normalizeSnapshot(raw.snapshot);
+  if (!snapshot) return null;
+
+  const persona = normalizePersona(raw.persona);
+  const payload = trimPayload({
+    protocol_version: 1,
+    task,
+    persona,
+    system_protocol: normalizeProtocol({
+      system_protocol: raw.system_protocol,
+      system_persona: persona.key,
+      focus: snapshot.profile.focus,
+      proof_style: snapshot.profile.proof,
+    }),
+    snapshot,
+    event: normalizeEvent(raw.event),
+    limits: TOKEN_BUDGET,
+  });
+
+  return JSON.stringify(payload).length <= TOKEN_BUDGET.totalMaxBytes ? payload : null;
+}
+
+function normalizeTask(value: unknown): PayloadTask | null {
+  return value === 'generate_quests' || value === 'chat' || value === 'review_proof' || value === 'director_update'
+    ? value
+    : null;
+}
+
+function normalizePersona(input: unknown) {
+  const persona = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+
+  return {
+    key: clampText(persona.key, 'TACTICIAN', 32),
+    systemVoice: simplifyText(clampText(persona.systemVoice ?? persona.chatDirective ?? persona.archetype, 'Direct, safe, and specific.', 180)),
+  };
+}
+
+function normalizeSnapshot(input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const snapshot = input as Record<string, unknown>;
+  const profile = normalizeSnapshotProfile(snapshot.profile);
+
+  return {
+    rank: clampText(snapshot.rank, 'E', 8),
+    level: clampNumber(snapshot.level, 1, 1, 999),
+    title: clampText(snapshot.title, '', 48),
+    hp: normalizeMeter(snapshot.hp, 100),
+    mp: normalizeMeter(snapshot.mp, 100),
+    xp: clampNumber(snapshot.xp, 0, 0, 1_000_000),
+    streaks: normalizeStreaks(snapshot.streaks),
+    profile,
+    stats: clampArray(snapshot.stats, 6)
+      .map(normalizeStat)
+      .filter((stat): stat is { key: string; value: number; band?: string } => Boolean(stat)),
+    active_quests: clampArray(snapshot.active_quests, 5)
+      .map(normalizeActiveQuest)
+      .filter((quest): quest is {
+        id: string;
+        title: string;
+        stat: string;
+        difficulty: string;
+        dueInMinutes?: number;
+        proof: string[];
+      } => Boolean(quest)),
+    memory: normalizeMemory(snapshot.memory),
+    phone_capabilities: normalizePhoneCapabilities(snapshot.phone_capabilities),
+    risk: clampText(snapshot.risk, '', 140),
+  };
+}
+
+function normalizeSnapshotProfile(input: unknown) {
+  const profile = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+
+  return {
+    focus: clampText(profile.focus, 'build discipline', 90),
+    goals: clampList(profile.goals, [], 3, 90),
+    pressure: clampText(profile.pressure, 'standard', 32),
+    proof: clampText(profile.proof, 'mixed', 32),
+    dailyCycleHours: clampNumber(profile.dailyCycleHours, 24, 1, 24),
+  };
+}
+
+function normalizeStreaks(input: unknown) {
+  const streaks = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+
+  return {
+    daily: clampNumber(streaks.daily, 0, 0, 3650),
+    proof: clampNumber(streaks.proof, 0, 0, 3650),
+    boss: clampNumber(streaks.boss, 0, 0, 3650),
+  };
+}
+
+function normalizeStat(input: unknown) {
+  const stat = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+  const key = normalizeStatKey(stat.key);
+  if (!key) return null;
+
+  return {
+    key,
+    value: clampNumber(stat.value, 0, 0, 999),
+    ...(typeof stat.band === 'string' ? { band: clampText(stat.band, '', 32) } : {}),
+  };
+}
+
+function normalizeActiveQuest(input: unknown) {
+  const quest = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+  const id = clampText(quest.id, '', 90);
+  const title = clampText(quest.title, '', 80);
+  if (!id || !title) return null;
+
+  return {
+    id,
+    title,
+    stat: normalizeStatKey(quest.stat) ?? 'INT',
+    difficulty: normalizeDifficulty(quest.difficulty),
+    ...(quest.dueInMinutes === undefined ? {} : { dueInMinutes: clampNumber(quest.dueInMinutes, 0, 0, 1440) }),
+    proof: normalizeQuestProof(quest.proof),
+  };
+}
+
+function normalizeMemory(input: unknown) {
+  const memory = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+
+  return {
+    ...(memory.bestCompletionHour === null || memory.bestCompletionHour === undefined
+      ? {}
+      : { bestCompletionHour: clampNumber(memory.bestCompletionHour, 0, 0, 23) }),
+    repeatedFailures: clampList(memory.repeatedFailures, [], 3, 60),
+    preferredQuestStats: clampList(memory.preferredQuestStats, [], 3, 20),
+    avoidedQuestStats: clampList(memory.avoidedQuestStats, [], 3, 20),
+    preferredProofTypes: clampList(memory.preferredProofTypes, [], 3, 40),
+    motivatingTone: clampText(memory.motivatingTone, '', 60),
+    failureReasons: clampList(memory.failureReasons, [], 3, 80),
+    proofQualityTrend: clampText(memory.proofQualityTrend, 'unknown', 32),
+    blockers: clampList(memory.blockers, [], 3, 80),
+    weakestStat: normalizeStatKey(memory.weakestStat) ?? '',
+  };
+}
+
+function normalizePhoneCapabilities(input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
+  const capabilities = input as Record<string, unknown>;
+
+  return {
+    version: 1,
+    local_first: capabilities.local_first === true,
+    current: clampArray(capabilities.current, 4).map((item) => {
+      const capability = item && typeof item === 'object' && !Array.isArray(item)
+        ? item as Record<string, unknown>
+        : {};
+
+      return {
+        key: clampText(capability.key, '', 40),
+        status: clampText(capability.status, '', 28),
+        ai_use: clampText(capability.ai_use, '', 120),
+        permission: capability.permission === null ? null : clampText(capability.permission, '', 40),
+      };
+    }).filter((item) => item.key && item.status),
+    locked_later: clampList(capabilities.locked_later, [], 4, 40),
+    privacy: normalizePhonePrivacy(capabilities.privacy),
+  };
+}
+
+function normalizePhonePrivacy(input: unknown) {
+  const privacy = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+
+  return {
+    aiPayload: clampText(privacy.aiPayload, 'Compact context only.', 90),
+    proofPhotos: clampText(privacy.proofPhotos, 'User-attached proof only.', 90),
+    reminders: clampText(privacy.reminders, 'Local notification schedule only.', 90),
+  };
+}
+
+function normalizeEvent(input: unknown): PayloadEvent | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const event = input as Record<string, unknown>;
+  const type = clampText(event.type, '', 48);
+  const summary = clampText(event.summary, '', 220);
+  if (!type || !summary) return null;
+
+  return {
+    type,
+    summary,
+    ...(typeof event.questId === 'string' ? { questId: clampText(event.questId, '', 90) } : {}),
+    ...(typeof event.proofDecision === 'string' ? { proofDecision: clampText(event.proofDecision, '', 40) } : {}),
+    ...(event.xpDelta === undefined ? {} : { xpDelta: clampNumber(event.xpDelta, 0, -10000, 10000) }),
+  };
+}
+
+function normalizeMeter(value: unknown, fallback: number) {
+  if (typeof value === 'string') return clampText(value, String(fallback), 24);
+  return clampNumber(value, fallback, 0, 9999);
+}
+
+function normalizeStatKey(value: unknown) {
+  const key = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  return ['STR', 'AGI', 'VIT', 'INT', 'SNS', 'CHA'].includes(key) ? key : null;
+}
+
+function normalizeDifficulty(value: unknown) {
+  return ['easy', 'normal', 'hard', 'boss'].includes(String(value))
+    ? String(value)
+    : 'normal';
+}
+
+function normalizeQuestProof(value: unknown) {
+  if (typeof value === 'string') return [clampText(value, 'Submit proof.', 80)];
+  return clampList(value, ['Submit proof.'], 3, 80);
+}
+
+function clampNumber(value: unknown, fallback: number, min: number, max: number) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(number)));
+}
+
+function clampArray(value: unknown, maxItems: number) {
+  return Array.isArray(value) ? value.slice(0, maxItems) : [];
 }
 
 function normalizeProtocol(context: Record<string, unknown>) {

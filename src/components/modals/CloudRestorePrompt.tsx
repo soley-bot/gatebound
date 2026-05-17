@@ -4,8 +4,10 @@ import { Overlay, Panel, SystemButton } from '../app-shell/ShellPrimitives';
 import { PanelIn, SystemIcon } from '../system';
 
 type SummaryValue = string | readonly string[];
+type CloudRestorePromptMode = 'restore' | 'conflict';
 
 export type CloudRestorePromptProps = {
+  mode?: CloudRestorePromptMode;
   uploadedAt: Date | string | number;
   localSummary: SummaryValue;
   cloudSummary: SummaryValue;
@@ -16,6 +18,7 @@ export type CloudRestorePromptProps = {
 };
 
 export function CloudRestorePrompt({
+  mode = 'restore',
   uploadedAt,
   localSummary,
   cloudSummary,
@@ -24,6 +27,8 @@ export function CloudRestorePrompt({
   onBackupLocal,
   onClose,
 }: CloudRestorePromptProps) {
+  const isConflict = mode === 'conflict';
+
   return (
     <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.9)">
       <PanelIn style={styles.modal}>
@@ -32,9 +37,9 @@ export function CloudRestorePrompt({
             <SystemIcon name="cloud-sync" size={22} color="#C8F2FF" />
           </View>
           <View style={styles.headerCopy}>
-            <Text style={styles.kicker}>CLOUD BACKUP FOUND</Text>
+            <Text style={styles.kicker}>{isConflict ? 'CLOUD CONFLICT FOUND' : 'CLOUD BACKUP FOUND'}</Text>
             <Text style={styles.title} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.72}>
-              Restore saved progress?
+              {isConflict ? 'Choose progress source' : 'Restore saved progress?'}
             </Text>
           </View>
           <Pressable onPress={onClose} style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}>

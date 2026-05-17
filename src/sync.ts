@@ -104,18 +104,18 @@ export async function syncReviewProof(input: {
   try {
     const { data: sessionData } = await supabase.auth.getSession();
     if (!sessionData.session) {
-      return normalizeProofReview({ error: 'Sign in in Settings to use AI proof check.' });
+      return normalizeProofReview({ error: 'Sign in in Settings to use System proof check.' });
     }
 
     const { data, error } = await reviewProof(input);
     if (error || !data) {
       console.warn('[sync] syncReviewProof failed:', error);
-      return normalizeProofReview({ error: error ?? 'AI proof check failed.' });
+      return normalizeProofReview({ error: error ?? 'System proof check failed.' });
     }
     return normalizeProofReview(data as Partial<ProofReview>);
   } catch (err) {
     console.warn('[sync] syncReviewProof failed:', err);
-    return normalizeProofReview({ error: err instanceof Error ? err.message : 'AI proof check failed.' });
+    return normalizeProofReview({ error: err instanceof Error ? err.message : 'System proof check failed.' });
   }
 }
 

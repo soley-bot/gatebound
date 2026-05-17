@@ -1,6 +1,6 @@
-import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess } from '../_shared/http.ts';
+import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess, toSystemErrorMessage } from '../_shared/http.ts';
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
-import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
+import { buildCompactSystemPayload, normalizeClientSystemPayload } from '../_shared/system-payload.ts';
 
 const proofSchema = {
   type: 'object',
@@ -36,7 +36,7 @@ Deno.serve(async (req) => {
     return await handleReviewProof(req);
   } catch (error) {
     console.error('[review-proof] unhandled failure', error);
-    return jsonResponse({ error: toUserFacingAiError(error) }, 502);
+    return jsonResponse({ error: toSystemProofError(error) }, 502);
   }
 });
 
@@ -44,7 +44,7 @@ async function handleReviewProof(req: Request) {
   const auth = await requireAiAccess(req, {
     functionName: 'review-proof',
     maxRequests: 20,
-    lockedMessage: 'AI proof review is not enabled for this account.',
+    lockedMessage: 'System proof review is not enabled for this account.',
     limitMessage: 'Daily proof review limit reached.',
     allowedEmailEnvVars: ['SYSTEM_PROOF_ALLOWED_EMAILS', 'AI_PROOF_ALLOWED_EMAILS', 'SYSTEM_CHAT_ALLOWED_EMAILS', 'AI_CHAT_ALLOWED_EMAILS'],
   });
@@ -82,10 +82,15 @@ async function handleReviewProof(req: Request) {
 
   const attachments: Array<{ mimeType: string; base64: string }> = [];
 
-  if (typeof body.photo_path === 'string' && body.photo_path.length > 0) {
+  const photoPath = normalizeProofPhotoPath(body.photo_path, auth.user.id);
+  if (photoPath === false) {
+    return jsonResponse({ error: 'Proof photo path is not allowed for this account.' }, 400);
+  }
+
+  if (photoPath) {
     const { data: photo, error: photoError } = await service.storage
       .from('quest-proof')
-      .download(body.photo_path);
+      .download(photoPath);
 
     if (photoError || !photo) {
       return jsonResponse({ error: photoError?.message ?? 'Proof photo could not be loaded.' }, 400);
@@ -98,7 +103,7 @@ async function handleReviewProof(req: Request) {
   }
 
   const defaults = getProviderDefaults();
-  const payload = normalizeClientPayload(body.payload)
+  const payload = normalizeClientSystemPayload(body.payload, 'review_proof')
     ?? buildCompactSystemPayload('review_proof', profile ?? createMinimalProfileContext(auth.user.id, quest), {
     type: 'proof_submitted',
     summary: `Proof submitted for ${quest.title}.`,
@@ -159,7 +164,7 @@ async function handleReviewProof(req: Request) {
     await auth.logAiError(aiModel, error);
 
     if (defaults.chatModel === defaults.proofModel) {
-      return jsonResponse({ error: toUserFacingAiError(error) }, 502);
+      return jsonResponse({ error: toSystemProofError(error) }, 502);
     }
 
     aiModel = defaults.chatModel;
@@ -181,7 +186,7 @@ async function handleReviewProof(req: Request) {
     } catch (fallbackError) {
       console.error('[review-proof] fallback model failed', fallbackError);
       await auth.logAiError(aiModel, fallbackError);
-      return jsonResponse({ error: toUserFacingAiError(fallbackError) }, 502);
+      return jsonResponse({ error: toSystemProofError(fallbackError) }, 502);
     }
   }
 
@@ -190,7 +195,7 @@ async function handleReviewProof(req: Request) {
       user_id: auth.user.id,
       quest_id: body.quest_id,
       note: body.note ?? '',
-      photo_path: body.photo_path ?? null,
+      photo_path: photoPath ?? null,
       timer_seconds: body.timer_seconds ?? null,
       ai_decision: review.decision,
       ai_reasoning: review.reasoning,
@@ -231,13 +236,6 @@ function normalizeLocalQuest(input: unknown) {
   };
 }
 
-function normalizeClientPayload(input: unknown) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
-  const text = JSON.stringify(input);
-  if (text.length > 6200) return null;
-  return input;
-}
-
 function createMinimalProfileContext(userId: string, quest: ReturnType<typeof normalizeLocalQuest>) {
   return {
     user_id: userId,
@@ -271,20 +269,29 @@ function clampText(value: unknown, fallback: string, maxLength: number) {
   return text.length <= maxLength ? text : `${text.slice(0, Math.max(0, maxLength - 3)).trim()}...`;
 }
 
-function toUserFacingAiError(error: unknown) {
-  const message = error instanceof Error ? error.message : 'AI proof check failed.';
+function normalizeProofPhotoPath(value: unknown, userId: string) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string') return false;
 
-  if (/quota|credits|RESOURCE_EXHAUSTED/i.test(message)) {
-    return 'AI proof check is out of quota or credits. Try again later or switch to a configured model.';
-  }
+  const path = value.trim();
+  if (
+    path.length === 0 ||
+    path.length > 300 ||
+    path.startsWith('/') ||
+    /^https?:\/\//i.test(path) ||
+    path.includes('\\') ||
+    path.includes('//') ||
+    /[\u0000-\u001f\u007f]/.test(path)
+  ) return false;
 
-  if (/not configured|api key/i.test(message)) {
-    return 'AI proof check is not configured on the server.';
-  }
+  const segments = path.split('/');
+  if (segments.length < 2 || segments[0] !== userId) return false;
+  if (segments.some((segment) => !segment || segment === '.' || segment === '..')) return false;
+  if (!segments.every((segment) => /^[A-Za-z0-9._-]+$/.test(segment))) return false;
 
-  if (/not found|not supported|invalid model/i.test(message)) {
-    return 'AI proof model is not available. The server needs a different proof model.';
-  }
+  return path;
+}
 
-  return `AI proof check failed: ${clampText(message, 'Unknown server error.', 180)}`;
+function toSystemProofError(error: unknown) {
+  return toSystemErrorMessage(error, 'System proof check failed');
 }

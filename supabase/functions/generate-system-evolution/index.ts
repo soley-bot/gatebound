@@ -1,6 +1,6 @@
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
-import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess } from '../_shared/http.ts';
-import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
+import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess, toSystemErrorMessage } from '../_shared/http.ts';
+import { buildCompactSystemPayload, normalizeClientSystemPayload } from '../_shared/system-payload.ts';
 
 type EvolutionKind = 'class' | 'skill';
 
@@ -47,7 +47,7 @@ Deno.serve(async (req) => {
     const auth = await requireAiAccess(req, {
       functionName: 'generate-system-evolution',
       maxRequests: 12,
-      lockedMessage: 'System evolution AI is not enabled for this account.',
+      lockedMessage: 'System evolution is not enabled for this account.',
       limitMessage: 'Daily System evolution limit reached.',
       allowedEmailEnvVars: ['SYSTEM_EVOLUTION_ALLOWED_EMAILS', 'SYSTEM_REWARD_ALLOWED_EMAILS', 'SYSTEM_CHAT_ALLOWED_EMAILS', 'AI_CHAT_ALLOWED_EMAILS'],
     });
@@ -74,7 +74,7 @@ Deno.serve(async (req) => {
 
     const defaults = getProviderDefaults();
     aiModel = defaults.chatModel;
-    const clientPayload = normalizeClientPayload(body.payload);
+    const clientPayload = normalizeClientSystemPayload(body.payload, 'director_update');
     const payload = clientPayload ?? buildCompactSystemPayload('director_update', profile ?? createMinimalProfileContext(auth.user.id), {
       type: 'evolution_signal',
       summary: `${kind} evolution ${fallback.name} became eligible after ${trigger}.`,
@@ -124,7 +124,7 @@ Deno.serve(async (req) => {
     console.error('generate-system-evolution failed', error);
     await logAiError?.(aiModel, error);
     return jsonResponse({
-      error: error instanceof Error ? error.message : 'Unknown System evolution failure.',
+      error: toSystemErrorMessage(error, 'System evolution failed'),
     }, 502);
   }
 });
@@ -165,13 +165,6 @@ function normalizeEvolution(input: unknown, kind: EvolutionKind, key: string, fa
     effect: simplifyText(clampText(raw.effect, fallback.effect, 100)) || fallback.effect,
     branch: simplifyText(clampText(raw.branch, fallback.branch, 72)) || fallback.branch,
   };
-}
-
-function normalizeClientPayload(input: unknown) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
-  const text = JSON.stringify(input);
-  if (text.length > 6200) return null;
-  return input;
 }
 
 function createMinimalProfileContext(userId: string) {

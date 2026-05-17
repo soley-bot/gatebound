@@ -12,10 +12,10 @@ export function getClassEvolutionSignal(game: GameState) {
 
   if (classTitle?.origin === 'ai') {
     return {
-      badge: 'AI EVOLVED',
+      badge: 'SYSTEM EVOLVED',
       name: className,
       arc,
-      summary: classTitle.effect || 'AI shaped this class from your proof.',
+      summary: classTitle.effect || 'The System shaped this class from your proof.',
       next: game.systemProtocol.skillTreeFocus.find((item) => !item.toLowerCase().startsWith('class path:'))
         ?? 'Keep clearing quests to sharpen the next branch.',
     };
@@ -47,8 +47,8 @@ export function getClassEvolutionSignal(game: GameState) {
 
 export function getTitleEvolutionBadge(title: TitleItem) {
   if (!title.unlocked) return 'HIDDEN';
-  if (title.key.startsWith('SYS_CLASS_')) return title.origin === 'ai' ? 'AI CLASS' : 'CLASS';
-  if (title.origin === 'ai') return 'AI TITLE';
+  if (title.key.startsWith('SYS_CLASS_')) return title.origin === 'ai' ? 'SYSTEM CLASS' : 'CLASS';
+  if (title.origin === 'ai') return 'SYSTEM TITLE';
   if (title.origin === 'system') return 'SYSTEM';
   return 'OWNED';
 }
@@ -56,7 +56,7 @@ export function getTitleEvolutionBadge(title: TitleItem) {
 export function getTitleEvolutionLine(title: TitleItem) {
   if (!title.unlocked) return null;
   if (title.key.startsWith('SYS_CLASS_')) return 'Class path unlocked from repeated proof.';
-  if (title.origin === 'ai') return 'AI shaped this title from your pattern.';
+  if (title.origin === 'ai') return 'The System shaped this title from your pattern.';
   if (title.origin === 'system') return 'Reward shaped by your recent actions.';
   return title.effect;
 }
@@ -84,9 +84,9 @@ export function getSkillBranchFlavor(skill: SkillItem) {
 
   if (skill.origin === 'ai') {
     return {
-      badge: 'AI BRANCH',
+      badge: 'SYSTEM BRANCH',
       name: core?.name ?? cleanBranchName(skill.name),
-      note: 'AI shaped the flavor from your proof.',
+      note: 'The System shaped the flavor from your proof.',
     };
   }
 

@@ -38,7 +38,7 @@ export function getSettingsAccess(email: string | null | undefined): SettingsAcc
     mode: 'local',
     isDeveloperMode: false,
     label: 'Local mode',
-    description: 'Progress stays on this phone. Dev cloud and AI controls are hidden.',
+    description: 'Progress stays on this phone. Dev cloud and remote System controls are hidden.',
   };
 }
 

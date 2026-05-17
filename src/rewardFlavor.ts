@@ -48,7 +48,7 @@ export function getNewSystemRewardFlavorRequests(previous: GameState, next: Game
 export function buildRewardFlavorPayload(projectedState: GameState, request: RewardFlavorRequest) {
   return buildCompactAiPayload(projectedState, 'director_update', {
     type: 'reward_drop',
-    summary: `${request.kind} reward ${request.fallback.name} appeared after ${request.trigger}. AI may rename flavor only.`,
+    summary: `${request.kind} reward ${request.fallback.name} appeared after ${request.trigger}. The System may rename flavor only.`,
   });
 }
 

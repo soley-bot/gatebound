@@ -1,6 +1,6 @@
-import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess } from '../_shared/http.ts';
+import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess, toSystemErrorMessage } from '../_shared/http.ts';
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
-import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
+import { buildCompactSystemPayload, normalizeClientSystemPayload } from '../_shared/system-payload.ts';
 
 const statKeys = ['STR', 'AGI', 'VIT', 'INT', 'SNS', 'CHA'] as const;
 const skillFocusKeys = ['REROLL', 'SHIELD', 'OVERDRIVE', 'TIME_EXTEND', 'BREAKDOWN'] as const;
@@ -58,7 +58,7 @@ const questSchema = {
           title: { type: 'string' },
           description: { type: 'string' },
           stat_key: { type: 'string', enum: statKeys },
-          difficulty: { type: 'string', enum: ['easy', 'normal', 'hard', 'boss'] },
+          difficulty: { type: 'string', enum: ['easy', 'normal', 'hard'] },
           xp_reward: { type: 'integer' },
           stake: { type: 'integer' },
           verification_requirements: { type: 'array', items: { type: 'string' } },
@@ -74,15 +74,7 @@ const xpRanges = {
   easy: { min: 40, max: 70 },
   normal: { min: 80, max: 140 },
   hard: { min: 150, max: 240 },
-  boss: { min: 300, max: 600 },
 } as const;
-
-function normalizeClientPayload(input: unknown) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
-  const text = JSON.stringify(input);
-  if (text.length > 6200) return null;
-  return input;
-}
 
 function asRecord(input: unknown): Record<string, unknown> {
   return input && typeof input === 'object' && !Array.isArray(input)
@@ -165,7 +157,7 @@ function buildQuestPlanInstructions(useAwakeningPlan: boolean) {
     return [
       'This is an awakening/low-history quest cycle. Keep schema shape the same, but make the work tiny.',
       'Return exactly 4 quests: 2 easy micro-action quests, 1 easy setup or reflection quest, and 1 clearly optional easy stretch quest.',
-      'Do not generate hard or boss quests in awakening mode. Use normal only if the payload contains a concrete goal that can be done in 15 minutes or less.',
+      'Do not generate hard quests in awakening mode. Use normal only if the payload contains a concrete goal that can be done in 15 minutes or less.',
       'Each awakening quest should take 5 to 15 minutes, have one clear action, and require only one proof item.',
       'Do not assign four full chores, long cleaning sessions, full workouts, study marathons, or multi-step life admin.',
       'The optional stretch quest should feel safe to skip and should say optional in the title or description.',
@@ -237,8 +229,16 @@ function normalizeRewardProfile(input: unknown, quest: Record<string, unknown>):
   };
 }
 
-function clampQuest(quest: Record<string, unknown>) {
-  const difficulty = String(quest.difficulty) as keyof typeof xpRanges;
+function clampQuest(quest: Record<string, unknown>): Record<string, unknown> & {
+  difficulty: keyof typeof xpRanges;
+  xp_reward: number;
+  stake: number;
+  reward_profile: RewardProfile;
+} {
+  const rawDifficulty = String(quest.difficulty);
+  const difficulty = rawDifficulty === 'easy' || rawDifficulty === 'normal' || rawDifficulty === 'hard'
+    ? rawDifficulty
+    : 'normal';
   const range = xpRanges[difficulty] ?? xpRanges.normal;
 
   return {
@@ -270,7 +270,7 @@ Deno.serve(async (req) => {
     const auth = await requireAiAccess(req, {
       functionName: 'generate-daily-quests',
       maxRequests: 3,
-      lockedMessage: 'Daily quest AI is not enabled for this account.',
+      lockedMessage: 'Daily quest System generation is not enabled for this account.',
       limitMessage: 'Daily quest generation limit reached.',
       allowedEmailEnvVars: ['SYSTEM_QUEST_ALLOWED_EMAILS', 'AI_QUEST_ALLOWED_EMAILS', 'SYSTEM_CHAT_ALLOWED_EMAILS', 'AI_CHAT_ALLOWED_EMAILS'],
     });
@@ -288,7 +288,7 @@ Deno.serve(async (req) => {
 
     const defaults = getProviderDefaults();
     aiModel = defaults.questModel;
-    const clientPayload = normalizeClientPayload(body.payload);
+    const clientPayload = normalizeClientSystemPayload(body.payload, 'generate_quests');
     const payload = clientPayload ?? buildCompactSystemPayload('generate_quests', profile, {
       type: 'quest_cycle_requested',
       summary: 'Generate the next compact daily quest set from the active System setup.',
@@ -306,9 +306,9 @@ Deno.serve(async (req) => {
         'Use simple English for quest titles, descriptions, proof instructions, reasons, and logs. Avoid hard words like calibration, protocol, artifact, directive, transmission, operator, and objective.',
         'Use note, optional photo, and optional timer proof only.',
         'No shame, medical diagnosis, dangerous fitness advice, money penalties, device locks, or extreme punishments.',
-        'Respect XP ranges: easy 40-70, normal 80-140, hard 150-240, boss 300-600.',
-        'For every quest, return reward_profile. The System may choose reward_profile fields only inside this strict contract: stat_allocation has STR, AGI, VIT, INT, SNS, CHA integers from 0 to 2 and must total exactly 3 as a level-up allocation profile; skill_focus is one of REROLL, SHIELD, OVERDRIVE, TIME_EXTEND, BREAKDOWN; title_signal is a short phone-readable phrase; reward_style is one of balanced, power, guard, rush, focus, social; reason is one short phone-readable reason.',
-        'Return xp_reward and reward_profile only as AI suggestions within the schema; deterministic app code clamps XP and owns deadlines, rewards, rank, penalties, cooldowns, skill costs, skill unlock requirements, title unlock requirements, stat totals, quest completion, and proof acceptance.',
+        'Respect XP ranges: easy 40-70, normal 80-140, hard 150-240. Boss quests are generated only by deterministic app code; never return boss difficulty from this function.',
+        'For every quest, return reward_profile. The System may choose reward_profile fields only inside this strict flavor contract: stat_allocation has STR, AGI, VIT, INT, SNS, CHA integers from 0 to 2 and should total 3 as a recommended growth profile; skill_focus is one of REROLL, SHIELD, OVERDRIVE, TIME_EXTEND, BREAKDOWN; title_signal is a short phone-readable phrase; reward_style is one of balanced, power, guard, rush, focus, social; reason is one short phone-readable reason.',
+        'Return xp_reward and reward_profile only as System suggestions within the schema; deterministic app code clamps XP and owns deadlines, rewards, rank, penalties, cooldowns, skill costs, skill unlock requirements, title unlock requirements, stat totals, quest completion, and proof acceptance.',
       ].join(' '),
       input: payload,
       schema: questSchema,
@@ -387,7 +387,7 @@ Deno.serve(async (req) => {
     console.error('generate-daily-quests failed', error);
     await logAiError?.(aiModel, error);
     return jsonResponse({
-      error: error instanceof Error ? error.message : 'Unknown daily quest generation failure.',
+      error: toSystemErrorMessage(error, 'Daily quest generation failed'),
     }, 500);
   }
 });

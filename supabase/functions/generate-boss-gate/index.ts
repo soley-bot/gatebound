@@ -1,6 +1,6 @@
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
-import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess } from '../_shared/http.ts';
-import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
+import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess, toSystemErrorMessage } from '../_shared/http.ts';
+import { buildCompactSystemPayload, normalizeClientSystemPayload } from '../_shared/system-payload.ts';
 
 type BossGateFallback = {
   title: string;
@@ -42,8 +42,8 @@ Deno.serve(async (req) => {
     const auth = await requireAiAccess(req, {
       functionName: 'generate-boss-gate',
       maxRequests: 8,
-      lockedMessage: 'Boss Gate AI is not enabled for this account.',
-      limitMessage: 'Daily Boss Gate AI limit reached.',
+      lockedMessage: 'Boss Gate System generation is not enabled for this account.',
+      limitMessage: 'Daily Boss Gate System limit reached.',
       allowedEmailEnvVars: ['SYSTEM_BOSS_GATE_ALLOWED_EMAILS', 'SYSTEM_EVOLUTION_ALLOWED_EMAILS', 'SYSTEM_REWARD_ALLOWED_EMAILS', 'SYSTEM_CHAT_ALLOWED_EMAILS', 'AI_CHAT_ALLOWED_EMAILS'],
     });
     if ('error' in auth) return auth.error;
@@ -68,7 +68,7 @@ Deno.serve(async (req) => {
 
     const defaults = getProviderDefaults();
     aiModel = defaults.chatModel;
-    const clientPayload = normalizeClientPayload(body.payload);
+    const clientPayload = normalizeClientSystemPayload(body.payload, 'director_update');
     const payload = clientPayload ?? buildCompactSystemPayload('director_update', profile ?? createMinimalProfileContext(auth.user.id), {
       type: 'boss_gate_opened',
       summary: `Boss gate ${fallback.title} opened after ${trigger}.`,
@@ -117,7 +117,7 @@ Deno.serve(async (req) => {
     console.error('generate-boss-gate failed', error);
     await logAiError?.(aiModel, error);
     return jsonResponse({
-      error: error instanceof Error ? error.message : 'Unknown Boss Gate failure.',
+      error: toSystemErrorMessage(error, 'Boss Gate generation failed'),
     }, 502);
   }
 });
@@ -152,13 +152,6 @@ function normalizeBossGate(input: unknown, key: string, fallback: BossGateFallba
     verify: simplifyText(clampText(raw.verify, fallback.verify, 100)) || fallback.verify,
     reasoning: simplifyText(clampText(raw.reasoning, fallback.reasoning, 140)) || fallback.reasoning,
   };
-}
-
-function normalizeClientPayload(input: unknown) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
-  const text = JSON.stringify(input);
-  if (text.length > 6200) return null;
-  return input;
 }
 
 function createMinimalProfileContext(userId: string) {
