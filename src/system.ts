@@ -547,8 +547,8 @@ export function completeQuest(state: GameState, questId: string): GameState {
   const nextLevel = calculateLevel(nextXp);
   const rankedUp = calculateRank({ ...state, level: nextLevel }) !== state.rank;
   const allocation = calculateAllocationReward(state.level, nextLevel);
-  const allOtherQuestsComplete = state.quests.every((item) =>
-    item.id === questId ? true : item.status !== 'pending',
+  const allQuestsComplete = state.quests.every((item) =>
+    item.id === questId ? true : item.status === 'complete',
   );
   const pendingAllocation = mergePendingAllocation(state.pendingAllocation, nextLevel, allocation);
   const logs = [
@@ -576,10 +576,10 @@ export function completeQuest(state: GameState, questId: string): GameState {
     unallocatedStatPoints: state.unallocatedStatPoints + allocation.statPoints,
     unallocatedSkillPoints: state.unallocatedSkillPoints + allocation.skillPoints,
     pendingAllocation,
-    dailyStreak: allOtherQuestsComplete ? state.dailyStreak + 1 : state.dailyStreak,
+    dailyStreak: allQuestsComplete ? state.dailyStreak + 1 : state.dailyStreak,
     proofStreak: state.proofStreak + 1,
     bossStreak: quest.difficulty === 'boss' ? state.bossStreak + 1 : state.bossStreak,
-    completedCycles: allOtherQuestsComplete ? state.completedCycles + 1 : state.completedCycles,
+    completedCycles: allQuestsComplete ? state.completedCycles + 1 : state.completedCycles,
     aiMemory: {
       ...state.aiMemory,
       completedHours: [...state.aiMemory.completedHours, completionHour].slice(-30),
@@ -607,6 +607,7 @@ export function failQuest(state: GameState, questId: string): GameState {
       },
       dailyStreak: 0,
       proofStreak: 0,
+      bossStreak: quest.difficulty === 'boss' ? 0 : state.bossStreak,
       failedQuestCount: state.failedQuestCount + 1,
       logs: [
         createLog('ERR', `${quest.title} failed. SHIELD consumed. Penalty blocked.`),
@@ -620,6 +621,7 @@ export function failQuest(state: GameState, questId: string): GameState {
   const statLoss = calculateStatLoss(state, quest);
   const nextXp = Math.max(0, state.xp - xpLoss);
   const nextLevel = calculateLevel(nextXp);
+  const nextAllocation = clearAllocationAfterLevelDrop(state, nextLevel);
 
   return recalculateDerivedState({
     ...state,
@@ -629,6 +631,9 @@ export function failQuest(state: GameState, questId: string): GameState {
     stats: adjustStat(state.stats, quest.statKey, -statLoss),
     xp: nextXp,
     level: nextLevel,
+    unallocatedStatPoints: nextAllocation.unallocatedStatPoints,
+    unallocatedSkillPoints: nextAllocation.unallocatedSkillPoints,
+    pendingAllocation: nextAllocation.pendingAllocation,
     hp: Math.max(1, state.hp - quest.stake * 7),
     mp: Math.max(0, state.mp - quest.stake * 5),
     dailyStreak: 0,
@@ -651,7 +656,7 @@ export function failQuest(state: GameState, questId: string): GameState {
 }
 
 export function runDailyReset(state: GameState, timestamp = Date.now()): GameState {
-  const pendingQuests = state.quests.filter((quest) => quest.status === 'pending');
+  const pendingQuests = state.quests.filter((quest) => quest.status === 'pending' && quest.dueAt <= timestamp);
 
   if (pendingQuests.length === 0) {
     return {
@@ -666,6 +671,9 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
   const unshieldedQuests = pendingQuests.slice(shieldedCount);
   const failedBossQuest = pendingQuests.some((quest) => quest.difficulty === 'boss');
   const appliedPenaltyXp = unshieldedQuests.reduce((sum, quest) => sum + calculateQuestPenalty(state, quest), 0);
+  const nextXp = Math.max(0, state.xp - appliedPenaltyXp);
+  const nextLevel = calculateLevel(nextXp);
+  const nextAllocation = clearAllocationAfterLevelDrop(state, nextLevel);
   const penalizedStats = pendingQuests.reduce((stats, quest, index) => {
     const shielded = index < shieldedCount;
     return shielded ? stats : adjustStat(stats, quest.statKey, -calculateStatLoss(state, quest));
@@ -688,11 +696,16 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
   return recalculateDerivedState({
     ...state,
     quests: state.quests.map((quest) =>
-      quest.status === 'pending' ? { ...quest, status: 'failed', proofDecision: 'rejected' } : quest,
+      quest.status === 'pending' && quest.dueAt <= timestamp
+        ? { ...quest, status: 'failed', proofDecision: 'rejected' }
+        : quest,
     ),
     stats: penalizedStats,
-    xp: Math.max(0, state.xp - appliedPenaltyXp),
-    level: calculateLevel(Math.max(0, state.xp - appliedPenaltyXp)),
+    xp: nextXp,
+    level: nextLevel,
+    unallocatedStatPoints: nextAllocation.unallocatedStatPoints,
+    unallocatedSkillPoints: nextAllocation.unallocatedSkillPoints,
+    pendingAllocation: nextAllocation.pendingAllocation,
     hp: Math.max(1, state.hp - pendingQuests.length * 8),
     mp: Math.max(0, state.mp - pendingQuests.length * 6),
     activeEffects: {
@@ -726,6 +739,12 @@ export function allocateLevelUp(state: GameState, input: AllocationInput): GameS
 
   if (new Set(skillKeys).size !== skillKeys.length) {
     throw new Error('Allocation cannot include duplicate skill keys.');
+  }
+
+  const unknownSkillKey = skillKeys.find((skillKey) => !state.skills.some((skill) => skill.key === skillKey));
+
+  if (unknownSkillKey) {
+    throw new Error(`Unknown skill key: ${unknownSkillKey}.`);
   }
 
   if (skillSpend !== expectedSkillSpend) {
@@ -764,6 +783,22 @@ function getAllocationSkillKeys(input: AllocationInput): SkillKey[] {
     ...(input.skillKeys ?? []),
     ...(input.skillKey ? [input.skillKey] : []),
   ];
+}
+
+function clearAllocationAfterLevelDrop(state: GameState, nextLevel: number) {
+  if (!state.pendingAllocation || nextLevel >= state.pendingAllocation.level) {
+    return {
+      unallocatedStatPoints: state.unallocatedStatPoints,
+      unallocatedSkillPoints: state.unallocatedSkillPoints,
+      pendingAllocation: state.pendingAllocation,
+    };
+  }
+
+  return {
+    unallocatedStatPoints: 0,
+    unallocatedSkillPoints: 0,
+    pendingAllocation: null,
+  };
 }
 
 export function useSkill(state: GameState, skillKey: SkillKey, questId?: string, timestamp = Date.now()): GameState {

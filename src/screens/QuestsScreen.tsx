@@ -18,16 +18,30 @@ export function QuestsScreen({
   onRegenerateQuests: () => void;
 }) {
   const pendingCount = game.quests.filter((quest) => quest.status === 'pending').length;
+  const failedCount = game.quests.filter((quest) => quest.status === 'failed').length;
   const totalCount = Math.max(game.quests.length, 1);
-  const allComplete = pendingCount === 0 && game.quests.length > 0;
+  const allComplete = pendingCount === 0 && game.quests.length > 0 && failedCount === 0;
+  const allClosedWithFailures = pendingCount === 0 && failedCount > 0;
   const earliestDue = game.quests
     .filter((quest) => quest.status === 'pending')
     .reduce<number | null>((min, quest) => (min === null ? quest.dueAt : Math.min(min, quest.dueAt)), null);
   const deadline = earliestDue ?? calculateCycleDeadline(Date.now(), game.profile?.dailyMinutes);
-  const countdown = useCountdown(deadline, !allComplete);
-  const timerTitle = allComplete ? 'DAILY CLEAR' : countdown.expired ? 'DAILY RESET PASSED' : 'DAILY RESET IN';
-  const timerValue = allComplete ? 'DONE' : countdown.formatted;
-  const timerHint = allComplete ? 'QUESTS CLEAR' : countdown.expired ? 'PENALTY PENDING' : 'TIME LEFT';
+  const countdown = useCountdown(deadline, !allComplete && !allClosedWithFailures);
+  const timerTitle = allComplete
+    ? 'DAILY CLEAR'
+    : allClosedWithFailures
+    ? 'DAILY CLOSED'
+    : countdown.expired
+    ? 'DAILY RESET PASSED'
+    : 'DAILY RESET IN';
+  const timerValue = allComplete || allClosedWithFailures ? 'DONE' : countdown.formatted;
+  const timerHint = allComplete
+    ? 'QUESTS CLEAR'
+    : allClosedWithFailures
+    ? 'FAILED QUESTS RECORDED'
+    : countdown.expired
+    ? 'PENALTY PENDING'
+    : 'TIME LEFT';
 
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
@@ -71,12 +85,14 @@ export function QuestsScreen({
         </View>
       </Panel>
 
-      {allComplete || game.quests.length === 0 || countdown.expired ? (
+      {allComplete || allClosedWithFailures || game.quests.length === 0 || countdown.expired ? (
         <Panel>
           <BracketLabel>DAILY / CONTROL</BracketLabel>
           <Text style={styles.bodyText}>
             {allComplete
               ? 'All quests are done. Create a new daily set to keep going.'
+              : allClosedWithFailures
+              ? 'Failed quests are recorded. Create new quests when you are ready to continue.'
               : countdown.expired
               ? 'Daily time is over. Create a fresh set and continue.'
               : 'No active quests found.'}

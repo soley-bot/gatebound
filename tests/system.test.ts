@@ -290,6 +290,28 @@ test('allocateLevelUp rejects duplicate skill keys in one allocation', () => {
   );
 });
 
+test('allocateLevelUp rejects unknown selected skill keys before spending points', () => {
+  const state = {
+    ...activeState(),
+    unallocatedStatPoints: 0,
+    unallocatedSkillPoints: 1,
+    pendingAllocation: {
+      id: 'alloc-unknown-skill',
+      level: 3,
+      statPoints: 0,
+      skillPoints: 1,
+      completed: false,
+    },
+  };
+
+  assert.throws(() =>
+    allocateLevelUp(state, {
+      stats: {},
+      skillKeys: ['UNKNOWN_SKILL'],
+    }),
+  );
+});
+
 test('useSkill applies gameplay effects and cooldowns', () => {
   const state = {
     ...activeState(),
@@ -308,14 +330,17 @@ test('useSkill applies gameplay effects and cooldowns', () => {
 });
 
 test('runDailyReset fails unfinished quests and applies in-app consequences', () => {
+  const timestamp = new Date('2026-05-15T21:00:00.000Z').getTime();
+  const base = activeState();
   const state = {
-    ...activeState(),
+    ...base,
     xp: 500,
     level: 3,
     dailyStreak: 4,
     proofStreak: 2,
+    quests: base.quests.map((quest) => ({ ...quest, dueAt: timestamp - 1 })),
   };
-  const reset = runDailyReset(state, new Date('2026-05-15T21:00:00.000Z').getTime());
+  const reset = runDailyReset(state, timestamp);
 
   assert.equal(reset.quests.every((quest) => quest.status === 'failed'), true);
   assert.equal(reset.dailyStreak, 0);
@@ -324,16 +349,37 @@ test('runDailyReset fails unfinished quests and applies in-app consequences', ()
   assert.ok(reset.logs.some((log) => log.text.includes('DAILY RESET')));
 });
 
-test('runDailyReset uses shield charges on only the first failed quests', () => {
+test('runDailyReset leaves pending future quests active', () => {
+  const timestamp = new Date('2026-05-15T21:00:00.000Z').getTime();
+  const base = activeState();
   const state = {
-    ...activeState(),
+    ...base,
+    quests: [
+      { ...base.quests[0], id: 'past-due', dueAt: timestamp - 1 },
+      { ...base.quests[1], id: 'future-due', dueAt: timestamp + 60 * 60 * 1000 },
+    ],
+  };
+
+  const reset = runDailyReset(state, timestamp);
+
+  assert.equal(reset.quests.find((quest) => quest.id === 'past-due')?.status, 'failed');
+  assert.equal(reset.quests.find((quest) => quest.id === 'future-due')?.status, 'pending');
+  assert.equal(reset.lastPenalty?.questCount, 1);
+});
+
+test('runDailyReset uses shield charges on only the first failed quests', () => {
+  const timestamp = new Date('2026-05-15T21:00:00.000Z').getTime();
+  const base = activeState();
+  const state = {
+    ...base,
     xp: 500,
     activeEffects: {
-      ...activeState().activeEffects,
+      ...base.activeEffects,
       shieldCharges: 1,
     },
+    quests: base.quests.map((quest) => ({ ...quest, dueAt: timestamp - 1 })),
   };
-  const reset = runDailyReset(state, new Date('2026-05-15T21:00:00.000Z').getTime());
+  const reset = runDailyReset(state, timestamp);
 
   assert.equal(reset.activeEffects.shieldCharges, 0);
   assert.ok(reset.lastPenalty?.xpLost);
@@ -341,6 +387,7 @@ test('runDailyReset uses shield charges on only the first failed quests', () => 
 });
 
 test('runDailyReset resets boss streak when an unfinished boss quest fails', () => {
+  const timestamp = new Date('2026-05-15T21:00:00.000Z').getTime();
   const base = activeState();
   const state = {
     ...base,
@@ -351,12 +398,31 @@ test('runDailyReset resets boss streak when an unfinished boss quest fails', () 
         difficulty: 'boss' as const,
         xpReward: 360,
         stake: 5,
+        dueAt: timestamp - 1,
       },
     ],
   };
-  const reset = runDailyReset(state, new Date('2026-05-15T21:00:00.000Z').getTime());
+  const reset = runDailyReset(state, timestamp);
 
   assert.equal(reset.bossStreak, 0);
+});
+
+test('completeQuest does not grant daily clear when another quest already failed', () => {
+  const base = activeState();
+  const state = {
+    ...base,
+    dailyStreak: 2,
+    completedCycles: 3,
+    quests: [
+      { ...base.quests[0], id: 'failed-quest', status: 'failed' as const },
+      { ...base.quests[1], id: 'last-pending', status: 'pending' as const },
+    ],
+  };
+
+  const completed = completeQuest(state, 'last-pending');
+
+  assert.equal(completed.dailyStreak, 2);
+  assert.equal(completed.completedCycles, 3);
 });
 
 test('failQuest consumes shield before applying penalty', () => {
@@ -374,6 +440,65 @@ test('failQuest consumes shield before applying penalty', () => {
   assert.equal(failed.activeEffects.shieldCharges, 0);
   assert.equal(failed.xp, 400);
   assert.equal(failed.quests[0].status, 'failed');
+});
+
+test('shielded failQuest resets boss streak for failed boss quests', () => {
+  const base = activeState();
+  const state = {
+    ...base,
+    bossStreak: 2,
+    activeEffects: {
+      ...base.activeEffects,
+      shieldCharges: 1,
+    },
+    quests: [
+      {
+        ...base.quests[0],
+        id: 'shielded-boss',
+        difficulty: 'boss' as const,
+        xpReward: 360,
+        stake: 5,
+      },
+    ],
+  };
+
+  const failed = failQuest(state, 'shielded-boss');
+
+  assert.equal(failed.bossStreak, 0);
+});
+
+test('quest XP penalties clear pending allocation when level drops below it', () => {
+  const base = activeState();
+  const state = {
+    ...base,
+    xp: 205,
+    level: 2,
+    unallocatedStatPoints: 3,
+    unallocatedSkillPoints: 1,
+    pendingAllocation: {
+      id: 'alloc-level-2',
+      level: 2,
+      statPoints: 3,
+      skillPoints: 1,
+      completed: false,
+    },
+    quests: [
+      {
+        ...base.quests[0],
+        id: 'level-drop-boss',
+        difficulty: 'boss' as const,
+        xpReward: 360,
+        stake: 5,
+      },
+    ],
+  };
+
+  const failed = failQuest(state, 'level-drop-boss');
+
+  assert.equal(failed.level, 1);
+  assert.equal(failed.pendingAllocation, null);
+  assert.equal(failed.unallocatedStatPoints, 0);
+  assert.equal(failed.unallocatedSkillPoints, 0);
 });
 
 test('SkillKey exports concrete gameplay keys', () => {

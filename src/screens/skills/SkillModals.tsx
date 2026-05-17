@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   getSkillEffectSummary,
@@ -126,11 +126,13 @@ export function ArtifactDetailModal({
 export function SkillTargetModal({
   skillKey,
   pendingQuests,
+  runtime,
   onClose,
   onSelect,
 }: {
   skillKey: SkillKey;
   pendingQuests: Quest[];
+  runtime: SkillRuntime;
   onClose: () => void;
   onSelect: (questId: string) => void;
 }) {
@@ -139,17 +141,60 @@ export function SkillTargetModal({
       <View style={styles.modalCard}>
         <Panel>
           <BracketLabel>SELECT / QUEST</BracketLabel>
-          <Text style={styles.bodyText}>Apply {skillKey} to which active quest?</Text>
-          {pendingQuests.map((quest) => (
-            <Pressable
-              key={quest.id}
-              style={styles.skillSelectRow}
-              onPress={() => onSelect(quest.id)}
-            >
-              <Text style={styles.skillName}>{quest.title}</Text>
-              <Text style={styles.skillDesc}>{quest.statKey} / {quest.difficulty.toUpperCase()}</Text>
-            </Pressable>
-          ))}
+          <Text style={styles.bodyText}>
+            Select the active quest for {skillKey}. You will confirm before spending {runtime.effectiveCost} MP.
+          </Text>
+          <ScrollView style={styles.targetQuestList} contentContainerStyle={styles.targetQuestListContent}>
+            {pendingQuests.map((quest) => (
+              <Pressable
+                key={quest.id}
+                style={styles.skillSelectRow}
+                onPress={() => onSelect(quest.id)}
+              >
+                <Text style={styles.skillName}>{quest.title}</Text>
+                <Text style={styles.skillDesc}>{quest.statKey} / {quest.difficulty.toUpperCase()}</Text>
+                <Text style={styles.skillApplyText}>Review and apply {skillKey}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </Panel>
+      </View>
+    </Overlay>
+  );
+}
+
+export function SkillConfirmModal({
+  skill,
+  runtime,
+  targetQuest,
+  onClose,
+  onConfirm,
+}: {
+  skill: GameState['skills'][number];
+  runtime: SkillRuntime;
+  targetQuest?: Quest;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const actionLabel = targetQuest ? `Activate ${skill.name} on quest` : `Activate ${skill.name}`;
+
+  return (
+    <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.92)">
+      <View style={styles.modalCard}>
+        <Panel>
+          <BracketLabel>CONFIRM / SKILL</BracketLabel>
+          <Text style={styles.directiveModalTitle}>{skill.name}</Text>
+          <Text style={styles.bodyText}>
+            This will spend {runtime.effectiveCost} MP and start a {runtime.effectiveCooldown}h cooldown.
+          </Text>
+          {targetQuest ? (
+            <DirectiveModalRow label="TARGET" detail={targetQuest.title} />
+          ) : null}
+          <DirectiveModalRow label="ACTION" detail={targetQuest ? `Apply to selected quest.` : 'Activate this skill now.'} />
+          <View style={styles.confirmActions}>
+            <SecondaryButton label="Cancel" onPress={onClose} />
+            <SystemButton label={actionLabel} onPress={onConfirm} />
+          </View>
         </Panel>
       </View>
     </Overlay>
@@ -227,6 +272,22 @@ function SystemButton({
       ]}
     >
       <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function SecondaryButton({
+  label,
+  onPress,
+}: {
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]}>
+      <Text style={styles.secondaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>
         {label}
       </Text>
     </Pressable>
@@ -329,6 +390,12 @@ const styles = StyleSheet.create({
     width: '100%',
     maxHeight: '92%',
   },
+  targetQuestList: {
+    maxHeight: 320,
+  },
+  targetQuestListContent: {
+    paddingBottom: 4,
+  },
   artifactModal: {
     gap: 14,
     maxHeight: '92%',
@@ -420,6 +487,22 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     textAlign: 'center',
   },
+  secondaryButton: {
+    minHeight: 54,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(186, 230, 253, 0.34)',
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    paddingHorizontal: 12,
+  },
+  secondaryButtonText: {
+    color: '#BAE6FD',
+    fontFamily: fonts.monoBold,
+    letterSpacing: 3,
+    textTransform: 'uppercase',
+    textAlign: 'center',
+  },
   disabledButton: {
     opacity: 0.46,
     backgroundColor: 'rgba(56, 189, 248, 0.22)',
@@ -433,6 +516,18 @@ const styles = StyleSheet.create({
     padding: 12,
     marginTop: 8,
     backgroundColor: 'rgba(4, 18, 36, 0.82)',
+  },
+  skillApplyText: {
+    marginTop: 10,
+    color: '#7DEBFF',
+    fontFamily: fonts.monoBold,
+    fontSize: 11,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+  },
+  confirmActions: {
+    gap: 8,
+    marginTop: 14,
   },
   stripeDivider: {
     flexDirection: 'row',

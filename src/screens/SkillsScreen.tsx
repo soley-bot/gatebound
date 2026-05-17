@@ -17,6 +17,7 @@ import {
 } from '../components/system';
 import {
   ArtifactDetailModal,
+  SkillConfirmModal,
   SkillTargetModal,
   type SkillRuntime,
 } from './skills/SkillModals';
@@ -31,6 +32,11 @@ import {
 type SkillArtifactSelection =
   | { kind: 'title'; key: string }
   | { kind: 'skill'; key: SkillKey };
+
+type PendingSkillActivation = {
+  skillKey: SkillKey;
+  questId?: string;
+};
 
 const fonts = {
   displayBold: 'ChakraPetch_700Bold',
@@ -50,6 +56,7 @@ export default function SkillsScreen({
   const equippedTitle = game.titles.find((title) => title.unlocked);
   const pendingQuests = game.quests.filter((quest) => quest.status === 'pending');
   const [targetingSkill, setTargetingSkill] = useState<SkillKey | null>(null);
+  const [pendingActivation, setPendingActivation] = useState<PendingSkillActivation | null>(null);
   const [selectedArtifact, setSelectedArtifact] = useState<SkillArtifactSelection | null>(null);
   const now = Date.now();
   const systemContext = buildSystemContext(game);
@@ -64,6 +71,15 @@ export default function SkillsScreen({
   const selectedSkill = selectedArtifact?.kind === 'skill'
     ? game.skills.find((skill) => skill.key === selectedArtifact.key) ?? null
     : null;
+  const confirmingSkill = pendingActivation
+    ? game.skills.find((skill) => skill.key === pendingActivation.skillKey) ?? null
+    : null;
+  const targetingSkillItem = targetingSkill
+    ? game.skills.find((skill) => skill.key === targetingSkill) ?? null
+    : null;
+  const confirmingQuest = pendingActivation?.questId
+    ? pendingQuests.find((quest) => quest.id === pendingActivation.questId)
+    : undefined;
 
   function getSkillRuntime(skill: GameState['skills'][number]): SkillRuntime {
     const effect = skillEffects.find((item) => item.key === skill.key);
@@ -95,7 +111,7 @@ export default function SkillsScreen({
     if (skillKey === 'REROLL' || skillKey === 'BREAKDOWN') {
       if (pendingQuests.length === 0) return;
       if (pendingQuests.length === 1) {
-        onUseSkill(skillKey, pendingQuests[0].id);
+        setPendingActivation({ skillKey, questId: pendingQuests[0].id });
         setSelectedArtifact(null);
         return;
       }
@@ -103,8 +119,14 @@ export default function SkillsScreen({
       setTargetingSkill(skillKey);
       return;
     }
-    onUseSkill(skillKey);
+    setPendingActivation({ skillKey });
     setSelectedArtifact(null);
+  }
+
+  function confirmSkillActivation() {
+    if (!pendingActivation) return;
+    onUseSkill(pendingActivation.skillKey, pendingActivation.questId);
+    setPendingActivation(null);
   }
 
   return (
@@ -263,15 +285,26 @@ export default function SkillsScreen({
         />
       ) : null}
 
-      {targetingSkill ? (
+      {targetingSkill && targetingSkillItem ? (
         <SkillTargetModal
           skillKey={targetingSkill}
           pendingQuests={pendingQuests}
+          runtime={getSkillRuntime(targetingSkillItem)}
           onClose={() => setTargetingSkill(null)}
           onSelect={(questId) => {
-            onUseSkill(targetingSkill, questId);
             setTargetingSkill(null);
+            setPendingActivation({ skillKey: targetingSkill, questId });
           }}
+        />
+      ) : null}
+
+      {confirmingSkill ? (
+        <SkillConfirmModal
+          skill={confirmingSkill}
+          runtime={getSkillRuntime(confirmingSkill)}
+          targetQuest={confirmingQuest}
+          onClose={() => setPendingActivation(null)}
+          onConfirm={confirmSkillActivation}
         />
       ) : null}
     </ScrollView>

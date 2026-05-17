@@ -36,12 +36,14 @@ type ProofFormResult = {
 
 export default function ProofForm({ questId, questTitle, verificationRequirements, quest, payload, onSubmitted, onCancel }: Props) {
   const [note, setNote] = useState('');
-  const [timerSeconds, setTimerSeconds] = useState('');
+  const [timerMinutes, setTimerMinutes] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [picker] = useState<Picker | null>(() => loadPicker());
   const [phase, setPhase] = useState<'idle' | 'uploading' | 'submitting' | 'done' | 'fallback'>('idle');
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ProofFormResult | null>(null);
+  const proofRequirements = getProofRequirements(verificationRequirements, quest);
+  const proofGuide = getProofGuide(proofRequirements);
 
   const canEdit = phase === 'idle' || phase === 'fallback';
   const canSubmit = note.trim().length >= 10 && canEdit;
@@ -124,7 +126,8 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
       }
     }
     setPhase('submitting');
-    const seconds = timerSeconds.trim().length > 0 ? Number(timerSeconds) : undefined;
+    const minutes = timerMinutes.trim().length > 0 ? Number(timerMinutes) : undefined;
+    const timerSeconds = Number.isFinite(minutes as number) ? Math.max(0, Math.round((minutes as number) * 60)) : undefined;
     let response: {
       decision: string;
       reasoning: string;
@@ -138,7 +141,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
         quest_id: questId,
         note: note.trim(),
         photo_path: photoPath,
-        timer_seconds: Number.isFinite(seconds as number) ? (seconds as number) : undefined,
+        timer_seconds: timerSeconds,
         quest,
         payload,
       });
@@ -164,7 +167,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
   function handleLocalAccept() {
     Keyboard.dismiss();
     tapHaptic();
-    const fallback = { decision: 'accepted' as Decision, reasoning: 'Local fallback.' };
+    const fallback = { decision: 'accepted' as Decision, reasoning: 'Completed locally. Reward granted without AI review.' };
     setResult(fallback);
     setPhase('done');
   }
@@ -216,10 +219,26 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
     <View style={styles.panel}>
       <Text style={styles.bracketLabel}>[ SUBMIT / PROOF ]</Text>
       <Text style={styles.panelTitle}>{questTitle}</Text>
-      <Text style={styles.requirements} numberOfLines={2}>{verificationRequirements}</Text>
+      <View style={styles.requirementsBox}>
+        <Text style={styles.requirementsTitle}>PROOF NEEDED BEFORE SUBMIT</Text>
+        {proofRequirements.map((requirement, index) => (
+          <Text key={`${requirement}-${index}`} style={styles.requirements}>
+            {requirement}
+          </Text>
+        ))}
+      </View>
 
       {!result ? (
         <>
+          <View style={styles.templateBox}>
+            <Text style={styles.templateTitle}>{proofGuide.title}</Text>
+            {proofGuide.lines.map((line) => (
+              <Text key={line} style={styles.templateLine}>
+                {line}
+              </Text>
+            ))}
+          </View>
+
           <View style={styles.field}>
             <Text style={styles.fieldLabel}>[ NOTE ]</Text>
             <TextInput
@@ -236,16 +255,17 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
           </View>
 
           <View style={styles.field}>
-            <Text style={styles.fieldLabel}>[ TIMER / SECONDS ]</Text>
+            <Text style={styles.fieldLabel}>Time spent (minutes, optional)</Text>
             <TextInput
-              value={timerSeconds}
-              onChangeText={(v) => setTimerSeconds(v.replace(/[^0-9]/g, ''))}
+              value={timerMinutes}
+              onChangeText={(v) => setTimerMinutes(sanitizeMinutesInput(v))}
               editable={canEdit}
-              keyboardType="numeric"
-              placeholder="optional"
+              keyboardType="decimal-pad"
+              placeholder="Example: 25"
               placeholderTextColor="rgba(186, 230, 253, 0.36)"
               style={styles.input}
             />
+            <Text style={styles.helper}>Optional. Minutes are converted to seconds for review.</Text>
           </View>
 
           <View style={styles.field}>
@@ -291,6 +311,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
         <View style={styles.fallbackBlock}>
           <Text style={styles.fallbackTitle}>AI check unavailable</Text>
           <Text style={styles.fallbackCopy}>{error ?? 'The proof was saved on this phone. Try again or complete locally.'}</Text>
+          <Text style={styles.fallbackCopy}>Complete locally grants the quest reward without AI review.</Text>
           <View style={styles.fallbackActions}>
             <Pressable
               onPress={handleRetryAiCheck}
@@ -303,7 +324,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
               onPress={handleLocalAccept}
               style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
             >
-              <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>LOCAL OK</Text>
+              <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>COMPLETE LOCALLY</Text>
             </Pressable>
           </View>
         </View>
@@ -352,9 +373,47 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
 function formatProofError(error?: string) {
   if (!error) return 'AI check failed. You can try again or complete locally.';
   if (/sign in/i.test(error)) return 'Sign in in Settings to use AI check. You can still complete locally.';
+  if (/quota|credits?|prepaid|AI_PROVIDER/i.test(error)) {
+    return 'AI credits are exhausted. You can try again later or complete locally now for the quest reward.';
+  }
   if (/limit/i.test(error)) return 'Daily AI check limit reached. You can still complete locally.';
   if (/network|fetch|timeout/i.test(error)) return 'Network issue. Try AI again or complete locally.';
   return error.length > 120 ? `${error.slice(0, 117).trim()}...` : error;
+}
+
+function getProofRequirements(verificationRequirements: string, quest?: ProofQuestPayload) {
+  const rawRequirements = quest?.verification_requirements?.length
+    ? quest.verification_requirements
+    : verificationRequirements.split(/\n|;|\u2022/);
+  const cleaned = rawRequirements.map((requirement) => requirement.trim()).filter(Boolean);
+  return cleaned.length > 0 ? cleaned : ['Add a short note, optional photo, and optional time spent before submitting.'];
+}
+
+function getProofGuide(requirements: string[]) {
+  const joined = requirements.join(' ').toLowerCase();
+  if (/\b(timer|focus|work blocks?)\b/.test(joined)) {
+    return {
+      title: 'FOCUS PROOF TEMPLATE',
+      lines: ['Start / end: when the block happened', 'Task: what you focused on', 'Distraction control: what you turned off or avoided'],
+    };
+  }
+  if (/\b(tasks?|times?|time blocks?)\b/.test(joined)) {
+    return {
+      title: 'HELPER TEMPLATE',
+      lines: ['Task: what you did', 'Time: when or how long it took', 'Why realistic: what proves this fits the quest'],
+    };
+  }
+  return {
+    title: 'PROOF HELP',
+    lines: ['Note: explain what you completed', 'Photo: attach one if it makes the proof clearer', 'Time: add minutes if duration matters'],
+  };
+}
+
+function sanitizeMinutesInput(value: string) {
+  const cleaned = value.replace(/[^0-9.]/g, '');
+  const parts = cleaned.split('.');
+  if (parts.length <= 1) return cleaned;
+  return `${parts[0]}.${parts.slice(1).join('')}`;
 }
 
 const styles = StyleSheet.create({
@@ -380,6 +439,40 @@ const styles = StyleSheet.create({
   },
   requirements: {
     color: 'rgba(219, 243, 255, 0.62)',
+    fontFamily: 'JetBrainsMono_400Regular',
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  requirementsBox: {
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.24)',
+    backgroundColor: 'rgba(14, 165, 233, 0.08)',
+    padding: 10,
+    gap: 4,
+  },
+  requirementsTitle: {
+    color: '#BAE6FD',
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+  templateBox: {
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.26)',
+    backgroundColor: 'rgba(251, 191, 36, 0.08)',
+    padding: 10,
+    gap: 4,
+  },
+  templateTitle: {
+    color: '#FDE68A',
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+  templateLine: {
+    color: 'rgba(253, 230, 138, 0.84)',
     fontFamily: 'JetBrainsMono_400Regular',
     fontSize: 11,
     lineHeight: 16,
