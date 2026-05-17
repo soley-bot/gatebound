@@ -221,6 +221,75 @@ test('allocateLevelUp spends points and prevents overspending', () => {
   );
 });
 
+test('allocateLevelUp can spend 2 pending skill points on two different skills in one confirm', () => {
+  const state = {
+    ...activeState(),
+    unallocatedStatPoints: 0,
+    unallocatedSkillPoints: 2,
+    pendingAllocation: {
+      id: 'alloc-2-skills',
+      level: 4,
+      statPoints: 0,
+      skillPoints: 2,
+      completed: false,
+    },
+  };
+
+  const allocated = allocateLevelUp(state, {
+    stats: {},
+    skillKeys: ['REROLL', 'SHIELD'],
+  });
+
+  assert.equal(allocated.unallocatedSkillPoints, 0);
+  assert.equal(allocated.pendingAllocation, null);
+  assert.equal(allocated.skills.find((skill) => skill.key === 'REROLL')?.unlocked, true);
+  assert.equal(allocated.skills.find((skill) => skill.key === 'SHIELD')?.unlocked, true);
+});
+
+test('allocateLevelUp rejects too few selected skills when pending requires 2', () => {
+  const state = {
+    ...activeState(),
+    unallocatedStatPoints: 0,
+    unallocatedSkillPoints: 2,
+    pendingAllocation: {
+      id: 'alloc-too-few-skills',
+      level: 4,
+      statPoints: 0,
+      skillPoints: 2,
+      completed: false,
+    },
+  };
+
+  assert.throws(() =>
+    allocateLevelUp(state, {
+      stats: {},
+      skillKeys: ['REROLL'],
+    }),
+  );
+});
+
+test('allocateLevelUp rejects duplicate skill keys in one allocation', () => {
+  const state = {
+    ...activeState(),
+    unallocatedStatPoints: 0,
+    unallocatedSkillPoints: 2,
+    pendingAllocation: {
+      id: 'alloc-duplicate-skills',
+      level: 4,
+      statPoints: 0,
+      skillPoints: 2,
+      completed: false,
+    },
+  };
+
+  assert.throws(() =>
+    allocateLevelUp(state, {
+      stats: {},
+      skillKeys: ['REROLL', 'REROLL'],
+    }),
+  );
+});
+
 test('useSkill applies gameplay effects and cooldowns', () => {
   const state = {
     ...activeState(),

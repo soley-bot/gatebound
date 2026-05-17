@@ -309,6 +309,7 @@ export type LevelAllocation = {
 export type AllocationInput = {
   stats: Partial<Record<StatKey, number>>;
   skillKey?: SkillKey;
+  skillKeys?: SkillKey[];
 };
 
 export type PenaltyDetails = {
@@ -714,12 +715,17 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
 
 export function allocateLevelUp(state: GameState, input: AllocationInput): GameState {
   const statSpend = sumStatSpend(input.stats);
-  const skillSpend = input.skillKey ? 1 : 0;
+  const skillKeys = getAllocationSkillKeys(input);
+  const skillSpend = skillKeys.length;
   const expectedStatSpend = state.pendingAllocation?.statPoints ?? state.unallocatedStatPoints;
   const expectedSkillSpend = state.pendingAllocation?.skillPoints ?? 0;
 
   if (statSpend !== expectedStatSpend) {
     throw new Error(`Allocation requires exactly ${expectedStatSpend} stat point(s).`);
+  }
+
+  if (new Set(skillKeys).size !== skillKeys.length) {
+    throw new Error('Allocation cannot include duplicate skill keys.');
   }
 
   if (skillSpend !== expectedSkillSpend) {
@@ -734,7 +740,10 @@ export function allocateLevelUp(state: GameState, input: AllocationInput): GameS
     (stats, [statKey, amount]) => adjustStat(stats, statKey, amount),
     state.stats,
   );
-  const nextSkills = input.skillKey ? unlockOrUpgradeSkill(state.skills, input.skillKey) : state.skills;
+  const nextSkills = skillKeys.reduce(
+    (skills, skillKey) => unlockOrUpgradeSkill(skills, skillKey),
+    state.skills,
+  );
 
   return recalculateDerivedState({
     ...state,
@@ -748,6 +757,13 @@ export function allocateLevelUp(state: GameState, input: AllocationInput): GameS
       ...state.logs,
     ],
   });
+}
+
+function getAllocationSkillKeys(input: AllocationInput): SkillKey[] {
+  return [
+    ...(input.skillKeys ?? []),
+    ...(input.skillKey ? [input.skillKey] : []),
+  ];
 }
 
 export function useSkill(state: GameState, skillKey: SkillKey, questId?: string, timestamp = Date.now()): GameState {

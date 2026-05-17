@@ -10,6 +10,36 @@ function clampStat(value: number) {
   return Math.max(0, Math.min(100, value));
 }
 
+function getRequestedSkillKeys(body: Record<string, unknown>) {
+  if ('skill_keys' in body) {
+    if (!Array.isArray(body.skill_keys)) {
+      return { skillKeys: [], error: 'skill_keys must be an array.' };
+    }
+
+    const skillKeys: string[] = [];
+
+    for (const value of body.skill_keys) {
+      if (typeof value !== 'string' || value.length === 0) {
+        return { skillKeys: [], error: 'Skill keys must be non-empty strings.' };
+      }
+
+      skillKeys.push(value);
+    }
+
+    if (new Set(skillKeys).size !== skillKeys.length) {
+      return { skillKeys: [], error: 'Duplicate skill keys are not allowed.' };
+    }
+
+    return { skillKeys, error: null };
+  }
+
+  if (typeof body.skill_key === 'string' && body.skill_key.length > 0) {
+    return { skillKeys: [body.skill_key], error: null };
+  }
+
+  return { skillKeys: [], error: null };
+}
+
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -19,14 +49,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if ('error' in auth) return auth.error ?? jsonResponse({ error: 'Unauthorized' }, 401);
 
   const body = await req.json();
+  if (!isRecord(body)) {
+    return jsonResponse({ error: 'Invalid allocation request.' }, 400);
+  }
+
   const stats = body.stats ?? {};
   if (!isRecord(stats)) {
     return jsonResponse({ error: 'Invalid stat allocation.' }, 400);
   }
 
-  const skillKey = typeof body.skill_key === 'string' && body.skill_key.length > 0
-    ? body.skill_key
-    : undefined;
+  const { skillKeys, error: skillKeysError } = getRequestedSkillKeys(body);
+  if (skillKeysError) {
+    return jsonResponse({ error: skillKeysError }, 400);
+  }
+
   const statEntries: Array<[string, number]> = [];
   let statSpend = 0;
 
@@ -38,7 +74,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     statSpend += value;
   }
 
-  const skillSpend = skillKey ? 1 : 0;
+  const skillSpend = skillKeys.length;
   const service = createServiceClient();
 
   const { data: allocation, error: allocationError } = await service
@@ -51,7 +87,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     .single();
 
   if (allocationError) return jsonResponse({ error: allocationError.message }, 400);
-  if (statSpend !== allocation.stat_points || skillSpend !== allocation.skill_points) {
+  const pendingStatPoints = Number(allocation.stat_points ?? 0);
+  const pendingSkillPoints = Number(allocation.skill_points ?? 0);
+
+  if (statSpend !== pendingStatPoints || skillSpend !== pendingSkillPoints) {
     return jsonResponse({ error: 'Allocation must spend the exact pending point totals.' }, 400);
   }
 
@@ -70,64 +109,102 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return jsonResponse({ error: 'Allocation exceeds available points.' }, 400);
   }
 
-  for (const [statKey, amount] of statEntries) {
-    const { data: current, error: currentStatError } = await service
+  const now = new Date().toISOString();
+  const statUpdates: Array<{
+    user_id: string;
+    stat_key: string;
+    value: number;
+    updated_at: string;
+  }> = [];
+
+  if (statEntries.length > 0) {
+    const { data: currentStats, error: currentStatsError } = await service
       .from('user_stats')
-      .select('value')
+      .select('stat_key, value')
       .eq('user_id', auth.user.id)
-      .eq('stat_key', statKey)
-      .maybeSingle();
+      .in('stat_key', statEntries.map(([statKey]) => statKey));
 
-    if (currentStatError) return jsonResponse({ error: currentStatError.message }, 400);
+    if (currentStatsError) return jsonResponse({ error: currentStatsError.message }, 400);
 
-    const { error: statUpdateError } = await service.from('user_stats').upsert({
-      user_id: auth.user.id,
-      stat_key: statKey,
-      value: clampStat(Number(current?.value ?? 0) + Number(amount)),
-      updated_at: new Date().toISOString(),
-    });
+    const currentStatByKey = new Map(
+      (currentStats ?? []).map((stat) => [stat.stat_key, Number(stat.value ?? 0)]),
+    );
 
+    for (const [statKey, amount] of statEntries) {
+      statUpdates.push({
+        user_id: auth.user.id,
+        stat_key: statKey,
+        value: clampStat(Number(currentStatByKey.get(statKey) ?? 0) + Number(amount)),
+        updated_at: now,
+      });
+    }
+  }
+
+  const skillUpdates: Array<{
+    user_id: string;
+    skill_key: string;
+    unlocked: boolean;
+    level: number;
+    updated_at: string;
+  }> = [];
+
+  if (skillKeys.length > 0) {
+    const { data: catalogSkills, error: catalogSkillsError } = await service
+      .from('skill_catalog')
+      .select('skill_key, max_level');
+
+    if (catalogSkillsError) return jsonResponse({ error: catalogSkillsError.message }, 400);
+
+    const catalogSkillByKey = new Map(
+      (catalogSkills ?? []).map((skill) => [skill.skill_key, Number(skill.max_level)]),
+    );
+    const invalidSkillKey = skillKeys.find((skillKey) => !catalogSkillByKey.has(skillKey));
+
+    if (invalidSkillKey) {
+      return jsonResponse({ error: `${invalidSkillKey} is not a valid skill.` }, 400);
+    }
+
+    const { data: currentSkills, error: currentSkillsError } = await service
+      .from('user_skills')
+      .select('skill_key, level, unlocked')
+      .eq('user_id', auth.user.id)
+      .in('skill_key', skillKeys);
+
+    if (currentSkillsError) return jsonResponse({ error: currentSkillsError.message }, 400);
+
+    const currentSkillByKey = new Map((currentSkills ?? []).map((skill) => [skill.skill_key, skill]));
+
+    for (const skillKey of skillKeys) {
+      const maxLevel = Number(catalogSkillByKey.get(skillKey));
+      const currentSkill = currentSkillByKey.get(skillKey);
+      const currentLevel = Number(currentSkill?.level ?? 0);
+      const nextLevel = currentSkill?.unlocked ? currentLevel + 1 : 1;
+
+      if (currentSkill?.unlocked && currentLevel >= maxLevel) {
+        return jsonResponse({ error: `${skillKey} is already at max level.` }, 400);
+      }
+
+      if (nextLevel > maxLevel) {
+        return jsonResponse({ error: `${skillKey} cannot exceed max level.` }, 400);
+      }
+
+      skillUpdates.push({
+        user_id: auth.user.id,
+        skill_key: skillKey,
+        unlocked: true,
+        level: nextLevel,
+        updated_at: now,
+      });
+    }
+  }
+
+  if (statUpdates.length > 0) {
+    const { error: statUpdateError } = await service.from('user_stats').upsert(statUpdates);
     if (statUpdateError) return jsonResponse({ error: statUpdateError.message }, 400);
   }
 
-  if (skillKey) {
-    const { data: catalogSkill, error: catalogSkillError } = await service
-      .from('skill_catalog')
-      .select('max_level')
-      .eq('skill_key', skillKey)
-      .single();
-
-    if (catalogSkillError) return jsonResponse({ error: catalogSkillError.message }, 400);
-
-    const { data: currentSkill, error: currentSkillError } = await service
-      .from('user_skills')
-      .select('level, unlocked')
-      .eq('user_id', auth.user.id)
-      .eq('skill_key', skillKey)
-      .maybeSingle();
-
-    if (currentSkillError) return jsonResponse({ error: currentSkillError.message }, 400);
-
-    const maxLevel = Number(catalogSkill.max_level);
-    const currentLevel = Number(currentSkill?.level ?? 0);
-    const nextLevel = currentSkill?.unlocked ? currentLevel + 1 : 1;
-
-    if (currentSkill?.unlocked && currentLevel >= maxLevel) {
-      return jsonResponse({ error: `${skillKey} is already at max level.` }, 400);
-    }
-
-    if (nextLevel > maxLevel) {
-      return jsonResponse({ error: `${skillKey} cannot exceed max level.` }, 400);
-    }
-
-    const { error: skillUpdateError } = await service.from('user_skills').upsert({
-      user_id: auth.user.id,
-      skill_key: skillKey,
-      unlocked: true,
-      level: nextLevel,
-      updated_at: new Date().toISOString(),
-    });
-
+  if (skillUpdates.length > 0) {
+    const { error: skillUpdateError } = await service.from('user_skills').upsert(skillUpdates);
     if (skillUpdateError) return jsonResponse({ error: skillUpdateError.message }, 400);
   }
 
@@ -136,7 +213,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     .update({
       unallocated_stat_points: availableStatPoints - statSpend,
       unallocated_skill_points: availableSkillPoints - skillSpend,
-      updated_at: new Date().toISOString(),
+      updated_at: now,
     })
     .eq('user_id', auth.user.id);
 
@@ -146,8 +223,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     .from('level_allocations')
     .update({
       completed: true,
-      allocation: body,
-      completed_at: new Date().toISOString(),
+      allocation: {
+        ...body,
+        skill_keys: skillKeys,
+      },
+      completed_at: now,
     })
     .eq('id', allocation.id)
     .eq('user_id', auth.user.id);

@@ -17,9 +17,9 @@ export function LevelUpModal({
   const requiredStatPoints = pending?.statPoints ?? game.unallocatedStatPoints;
   const requiredSkillPoints = pending?.skillPoints ?? 0;
   const [statPlan, setStatPlan] = useState<Partial<Record<StatKey, number>>>({});
-  const [skillKey, setSkillKey] = useState<SkillKey | undefined>(undefined);
+  const [skillKeys, setSkillKeys] = useState<SkillKey[]>([]);
   const spentStats = Object.values(statPlan).reduce((sum, value) => sum + (value ?? 0), 0);
-  const canConfirm = spentStats === requiredStatPoints && (requiredSkillPoints === 0 || Boolean(skillKey));
+  const canConfirm = spentStats === requiredStatPoints && skillKeys.length === requiredSkillPoints;
 
   function adjustPlan(statKey: StatKey, delta: number) {
     setStatPlan((current) => {
@@ -32,6 +32,20 @@ export function LevelUpModal({
       }
 
       return next;
+    });
+  }
+
+  function toggleSkill(skillKey: SkillKey) {
+    setSkillKeys((current) => {
+      if (current.includes(skillKey)) {
+        return current.filter((key) => key !== skillKey);
+      }
+
+      if (current.length >= requiredSkillPoints) {
+        return current;
+      }
+
+      return [...current, skillKey];
     });
   }
 
@@ -74,22 +88,26 @@ export function LevelUpModal({
 
           {requiredSkillPoints > 0 ? (
             <Panel>
-              <Text style={styles.verifyHeading}>CHOOSE ONE SKILL</Text>
-              {game.skills.map((skill) => (
-                <Pressable
-                  key={skill.key}
-                  onPress={() => setSkillKey(skill.key)}
-                  style={[styles.skillSelectRow, skillKey === skill.key && styles.skillSelectRowActive]}
-                >
-                  <View style={styles.activeSkillIcon}>
-                    <SystemIcon name={getSkillIconName(skill)} size={20} color="#C8F2FF" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.skillName}>{skill.name} / LV.{skill.level}</Text>
-                    <Text style={styles.skillDesc}>{skill.unlocked ? 'UPGRADE SKILL' : skill.unlockRequirement}</Text>
-                  </View>
-                </Pressable>
-              ))}
+              <Text style={styles.verifyHeading}>CHOOSE SKILL UPGRADES</Text>
+              {game.skills.map((skill) => {
+                const isSelected = skillKeys.includes(skill.key);
+
+                return (
+                  <Pressable
+                    key={skill.key}
+                    onPress={() => toggleSkill(skill.key)}
+                    style={[styles.skillSelectRow, isSelected && styles.skillSelectRowActive]}
+                  >
+                    <View style={styles.activeSkillIcon}>
+                      <SystemIcon name={getSkillIconName(skill)} size={20} color="#C8F2FF" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.skillName}>{skill.name} / LV.{skill.level}</Text>
+                      <Text style={styles.skillDesc}>{skill.unlocked ? 'UPGRADE SKILL' : skill.unlockRequirement}</Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
             </Panel>
           ) : null}
         </ScrollView>
@@ -98,12 +116,12 @@ export function LevelUpModal({
           <View style={styles.levelModalFooterStatus}>
             <Text style={styles.unallocatedLabel}>POINTS USED</Text>
             <Text style={styles.unallocatedValue}>
-              {spentStats}/{requiredStatPoints} STAT{requiredSkillPoints > 0 ? ` / ${skillKey ? '1' : '0'}/${requiredSkillPoints} SKILL` : ''}
+              {spentStats}/{requiredStatPoints} STAT{requiredSkillPoints > 0 ? ` / ${skillKeys.length}/${requiredSkillPoints} SKILL` : ''}
             </Text>
           </View>
           <SystemButton
             label={canConfirm ? 'Confirm level up' : 'Use required points'}
-            onPress={() => onAllocate({ stats: statPlan, skillKey })}
+            onPress={() => onAllocate({ stats: statPlan, skillKeys })}
             disabled={!canConfirm}
             flush
           />

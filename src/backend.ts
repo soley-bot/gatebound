@@ -243,9 +243,11 @@ export function completeRemoteQuest(questId: string) {
 }
 
 export function allocateRemoteLevelUp(allocation: AllocationInput) {
+  const skillKeys = allocation.skillKeys ?? (allocation.skillKey ? [allocation.skillKey] : []);
+
   return invokeFunction('allocate-level-up', {
     stats: allocation.stats,
-    skill_key: allocation.skillKey,
+    skill_keys: skillKeys,
   });
 }
 

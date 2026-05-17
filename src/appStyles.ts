@@ -1784,6 +1784,8 @@ export const styles = StyleSheet.create({
   overlayContent: {
     width: '100%',
     alignItems: 'center',
+    maxHeight: '100%',
+    minHeight: 0,
   },
   modalKeyboardAvoid: {
     width: '100%',
@@ -1993,6 +1995,9 @@ export const styles = StyleSheet.create({
   levelModal: {
     width: '100%',
     maxWidth: 380,
+    maxHeight: '100%',
+    minHeight: 0,
+    flexShrink: 1,
     alignItems: 'stretch',
     gap: 12,
   },
@@ -2001,14 +2006,12 @@ export const styles = StyleSheet.create({
     gap: 5,
   },
   levelModalScroll: {
-    flexGrow: 0,
     flexShrink: 1,
-    maxHeight: 390,
     minHeight: 0,
   },
   levelModalScrollContent: {
     gap: 14,
-    paddingBottom: 2,
+    paddingBottom: 18,
   },
   levelModalFooter: {
     borderTopWidth: 1,
