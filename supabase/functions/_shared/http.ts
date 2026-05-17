@@ -54,8 +54,61 @@ export async function requireUser(req: Request) {
   return { supabase, user: data.user };
 }
 
-export async function enforceDailyAiLimit(userId: string, functionName: string, maxRequests: number) {
+type AiAccessOptions = {
+  functionName: string;
+  maxRequests: number;
+  lockedMessage: string;
+  limitMessage: string;
+  allowedEmailEnvVars?: string[];
+};
+
+type AiRequestStatus = 'success' | 'error' | 'limited';
+
+export async function requireAiAccess(req: Request, options: AiAccessOptions) {
+  const auth = await requireUser(req);
+  if ('error' in auth) return auth;
+
   const service = createServiceClient();
+
+  if (!await isAiEmailAllowed(auth.user.email, options.allowedEmailEnvVars ?? [], service)) {
+    await logAiRequest(service, {
+      userId: auth.user.id,
+      functionName: options.functionName,
+      model: 'none',
+      status: 'error',
+      error: 'AI access denied by allowlist.',
+    });
+    return { error: jsonResponse({ error: options.lockedMessage }, 403) };
+  }
+
+  const allowed = await enforceDailyAiLimit(auth.user.id, options.functionName, options.maxRequests, service);
+  if (!allowed) return { error: jsonResponse({ error: options.limitMessage }, 429) };
+
+  return {
+    ...auth,
+    service,
+    logAiSuccess: (model: string) => logAiRequest(service, {
+      userId: auth.user.id,
+      functionName: options.functionName,
+      model,
+      status: 'success',
+    }),
+    logAiError: (model: string, error: unknown) => logAiRequest(service, {
+      userId: auth.user.id,
+      functionName: options.functionName,
+      model,
+      status: 'error',
+      error: errorToLogMessage(error),
+    }),
+  };
+}
+
+export async function enforceDailyAiLimit(
+  userId: string,
+  functionName: string,
+  maxRequests: number,
+  service = createServiceClient(),
+) {
   const since = new Date();
   since.setUTCHours(0, 0, 0, 0);
 
@@ -71,14 +124,83 @@ export async function enforceDailyAiLimit(userId: string, functionName: string, 
   }
 
   if ((count ?? 0) >= maxRequests) {
-    await service.from('ai_request_logs').insert({
-      user_id: userId,
-      function_name: functionName,
-      model: 'none',
-      status: 'limited',
-    });
+    await logAiRequest(service, { userId, functionName, model: 'none', status: 'limited' });
     return false;
   }
 
   return true;
+}
+
+async function logAiRequest(
+  service: ReturnType<typeof createServiceClient>,
+  request: {
+    userId: string;
+    functionName: string;
+    model: string;
+    status: AiRequestStatus;
+    error?: string;
+  },
+) {
+  const { error } = await service.from('ai_request_logs').insert({
+    user_id: request.userId,
+    function_name: request.functionName,
+    model: request.model,
+    status: request.status,
+    error: request.error ?? null,
+  });
+
+  if (error) {
+    console.error('Failed to log AI request', error);
+  }
+}
+
+async function isAiEmailAllowed(
+  email: string | undefined | null,
+  envVars: string[],
+  service: ReturnType<typeof createServiceClient>,
+) {
+  const normalizedEmail = normalizeEmail(email);
+  const allowedEmails = getAllowedAiEmails(envVars);
+
+  if (allowedEmails.includes('*')) return true;
+  if (!normalizedEmail) return false;
+  if (allowedEmails.includes(normalizedEmail)) return true;
+
+  const { data, error } = await service
+    .from('ai_allowed_users')
+    .select('email')
+    .eq('email', normalizedEmail)
+    .maybeSingle();
+
+  if (error) {
+    if (error.code === '42P01' || /ai_allowed_users|schema cache/i.test(error.message)) {
+      return false;
+    }
+    throw error;
+  }
+
+  return Boolean(data);
+}
+
+function getAllowedAiEmails(envVars: string[]) {
+  const names = [...envVars, 'AI_ALLOWED_EMAILS'];
+  const raw = names
+    .map((name) => Deno.env.get(name))
+    .find((value): value is string => typeof value === 'string' && value.trim().length > 0)
+    ?? '';
+
+  return raw
+    .split(/[,\s]+/)
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function errorToLogMessage(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error ?? 'Unknown AI request error.');
+  return message.length <= 500 ? message : `${message.slice(0, 497)}...`;
+}
+
+function normalizeEmail(email: string | undefined | null) {
+  const normalized = email?.trim().toLowerCase();
+  return normalized && normalized.includes('@') ? normalized : null;
 }

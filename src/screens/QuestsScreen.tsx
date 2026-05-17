@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { styles } from '../appStyles';
@@ -17,8 +18,12 @@ export function QuestsScreen({
   onOpenQuest: (quest: Quest) => void;
   onRegenerateQuests: () => void;
 }) {
+  const [expandedClosedQuestId, setExpandedClosedQuestId] = useState<string | null>(null);
+  const now = Date.now();
   const pendingCount = game.quests.filter((quest) => quest.status === 'pending').length;
+  const completedCount = game.quests.filter((quest) => quest.status === 'complete').length;
   const failedCount = game.quests.filter((quest) => quest.status === 'failed').length;
+  const overduePendingCount = game.quests.filter((quest) => quest.status === 'pending' && quest.dueAt <= now).length;
   const totalCount = Math.max(game.quests.length, 1);
   const allComplete = pendingCount === 0 && game.quests.length > 0 && failedCount === 0;
   const allClosedWithFailures = pendingCount === 0 && failedCount > 0;
@@ -42,6 +47,21 @@ export function QuestsScreen({
     : countdown.expired
     ? 'PENALTY PENDING'
     : 'TIME LEFT';
+  const hasExpiredPendingQuests = countdown.expired && overduePendingCount > 0;
+  const controlCopy = allComplete
+    ? 'All quests are done. Create a new daily set to keep going.'
+    : allClosedWithFailures
+    ? 'Failed quests are recorded. Create new quests when you are ready to continue.'
+    : hasExpiredPendingQuests
+    ? `Daily time is over. Run daily reset from Log first so ${overduePendingCount} overdue ${overduePendingCount === 1 ? 'quest is' : 'quests are'} recorded before new quests are created.`
+    : countdown.expired
+    ? 'Daily time is over, but no overdue pending quests are waiting for penalty. Create a fresh set and continue.'
+    : 'No active quests found.';
+  const controlLabel = isGenerating
+    ? 'Creating AI quests...'
+    : hasExpiredPendingQuests
+    ? 'Reset overdue quests first'
+    : 'Create new quests';
 
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
@@ -60,9 +80,10 @@ export function QuestsScreen({
         <View style={styles.questProgressRow}>
           <Text style={styles.questProgressLabel}>COMPLETED</Text>
           <View style={styles.questProgressTrack}>
-            <View style={[styles.questProgressFill, { width: `${((game.quests.length - pendingCount) / totalCount) * 100}%` }]} />
+            <View style={[styles.questProgressFill, { width: `${(completedCount / totalCount) * 100}%` }]} />
           </View>
-          <Text style={styles.questProgressCount}>{game.quests.length - pendingCount}/{game.quests.length}</Text>
+          <Text style={styles.questProgressCount}>{completedCount}/{game.quests.length}</Text>
+          {failedCount > 0 ? <Text style={styles.questProgressFailed}>FAILED {failedCount}</Text> : null}
         </View>
       </Panel>
 
@@ -77,7 +98,14 @@ export function QuestsScreen({
                 <QuestRow
                   key={quest.id}
                   quest={quest}
-                  onOpen={() => onOpenQuest(quest)}
+                  isExpanded={expandedClosedQuestId === quest.id}
+                  onOpen={() => {
+                    if (quest.status === 'pending') {
+                      onOpenQuest(quest);
+                      return;
+                    }
+                    setExpandedClosedQuestId((current) => (current === quest.id ? null : quest.id));
+                  }}
                 />
               ))}
             </View>
@@ -88,19 +116,11 @@ export function QuestsScreen({
       {allComplete || allClosedWithFailures || game.quests.length === 0 || countdown.expired ? (
         <Panel>
           <BracketLabel>DAILY / CONTROL</BracketLabel>
-          <Text style={styles.bodyText}>
-            {allComplete
-              ? 'All quests are done. Create a new daily set to keep going.'
-              : allClosedWithFailures
-              ? 'Failed quests are recorded. Create new quests when you are ready to continue.'
-              : countdown.expired
-              ? 'Daily time is over. Create a fresh set and continue.'
-              : 'No active quests found.'}
-          </Text>
+          <Text style={styles.bodyText}>{controlCopy}</Text>
           <SystemButton
-            label={isGenerating ? 'Creating AI quests...' : 'Create new quests'}
+            label={controlLabel}
             onPress={onRegenerateQuests}
-            disabled={isGenerating}
+            disabled={isGenerating || hasExpiredPendingQuests}
           />
         </Panel>
       ) : null}
@@ -110,39 +130,41 @@ export function QuestsScreen({
 
 function QuestRow({
   quest,
+  isExpanded,
   onOpen,
 }: {
   quest: Quest;
+  isExpanded: boolean;
   onOpen: () => void;
 }) {
-  const locked = quest.status !== 'pending';
   const progress = quest.status === 'complete' ? 1 : quest.status === 'failed' ? 0 : 0;
   const goal = 1;
+  const isComplete = quest.status === 'complete';
+  const isFailed = quest.status === 'failed';
+  const statusLabel = isComplete ? 'CLEAR' : isFailed ? 'FAILED' : 'OPEN';
 
   return (
     <Pressable
       onPress={onOpen}
-      disabled={locked}
-      style={[styles.questRow, quest.status === 'complete' && styles.questRowDone]}
+      style={({ pressed }) => [
+        styles.questRow,
+        isComplete && styles.questRowDone,
+        isFailed && styles.questRowFailed,
+        pressed && styles.buttonPressed,
+      ]}
     >
       <View style={styles.questTopRow}>
-        <Pressable
-          onPress={(event) => {
-            event.stopPropagation();
-            if (quest.status === 'pending') {
-              onOpen();
-            }
-          }}
-          disabled={locked}
-          style={[styles.questCheckBox, quest.status === 'complete' && styles.questCheckBoxDone]}
-        >
-          <Text style={styles.questCheckText}>{quest.status === 'complete' ? 'OK' : ''}</Text>
-        </Pressable>
+        <View style={[styles.questCheckBox, isComplete && styles.questCheckBoxDone, isFailed && styles.questCheckBoxFailed]}>
+          <Text style={styles.questCheckText}>{isComplete ? 'OK' : isFailed ? '!' : ''}</Text>
+        </View>
         <View style={styles.questTitleBlock}>
           <Text style={styles.questTitle} numberOfLines={2}>{quest.title}</Text>
           <View style={styles.questMetaRow}>
             <Text style={styles.questTarget} numberOfLines={2}>{quest.statKey} / {quest.reasoning.split('.')[0].toUpperCase()}</Text>
             <Text style={styles.questProgressText}>[{progress}/{goal}]</Text>
+            <View style={[styles.questStatusPill, isComplete && styles.questStatusPillComplete, isFailed && styles.questStatusPillFailed]}>
+              <Text style={styles.questStatusPillText}>{statusLabel}</Text>
+            </View>
           </View>
         </View>
         <View style={styles.rewardBlock}>
@@ -150,6 +172,16 @@ function QuestRow({
           <Text style={styles.rewardMiniValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>+{quest.xpReward} EXP</Text>
         </View>
       </View>
+      {isExpanded && quest.status !== 'pending' ? (
+        <View style={styles.questReadOnlyPanel}>
+          <Text style={styles.questReadOnlyLabel}>READ ONLY INSPECTION</Text>
+          <Text style={styles.questReadOnlyText}>{quest.description}</Text>
+          <Text style={styles.questReadOnlyLine}>
+            RESULT / {isComplete ? 'Quest reward already resolved.' : 'Quest failed and is archived for review.'}
+          </Text>
+          <Text style={styles.questReadOnlyLine}>PROOF / {quest.verify}</Text>
+        </View>
+      ) : null}
     </Pressable>
   );
 }

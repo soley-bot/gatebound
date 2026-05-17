@@ -11,7 +11,19 @@ import type {
 } from './system';
 
 export function calculateLevel(xp: number) {
-  return Math.floor(xp / 200) + 1;
+  const safeXp = Math.max(0, Math.floor(xp));
+  let level = 1;
+
+  while (safeXp >= getLevelXpThreshold(level + 1)) {
+    level += 1;
+  }
+
+  return level;
+}
+
+function getLevelXpThreshold(level: number) {
+  const stepsBeyondLevelOne = Math.max(0, level - 1);
+  return Math.floor((stepsBeyondLevelOne * (stepsBeyondLevelOne + 5)) / 2) * 100;
 }
 
 export function calculateCycleDeadline(timestamp = Date.now(), cycleMinutes = 1440) {
@@ -83,6 +95,13 @@ export function clampXp(difficulty: QuestDifficulty, xp: number) {
 }
 
 export function sumStatSpend(stats: Partial<Record<StatKey, number>>) {
+  const validStatKeys: StatKey[] = ['STR', 'AGI', 'VIT', 'INT', 'SNS', 'CHA'];
+  const unknownStatKey = Object.keys(stats).find((key) => !validStatKeys.includes(key as StatKey));
+
+  if (unknownStatKey) {
+    throw new Error(`Unknown stat key: ${unknownStatKey}.`);
+  }
+
   return Object.values(stats).reduce((sum, amount) => {
     const value = amount ?? 0;
     if (!Number.isInteger(value) || value < 0) {

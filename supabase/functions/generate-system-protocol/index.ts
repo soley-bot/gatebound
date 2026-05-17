@@ -1,5 +1,5 @@
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
-import { corsHeaders, createServiceClient, enforceDailyAiLimit, jsonResponse, requireUser } from '../_shared/http.ts';
+import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess } from '../_shared/http.ts';
 import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
 
 const TOKEN_BUDGET = {
@@ -53,16 +53,23 @@ const protocolSchema = {
 };
 
 Deno.serve(async (req) => {
+  let logAiError: ((model: string, error: unknown) => Promise<void>) | null = null;
+  let aiModel = 'none';
+
   try {
     if (req.method === 'OPTIONS') {
       return new Response('ok', { headers: corsHeaders });
     }
 
-    const auth = await requireUser(req);
+    const auth = await requireAiAccess(req, {
+      functionName: 'generate-system-protocol',
+      maxRequests: 3,
+      lockedMessage: 'System protocol AI is not enabled for this account.',
+      limitMessage: 'Daily System protocol generation limit reached.',
+      allowedEmailEnvVars: ['SYSTEM_PROTOCOL_ALLOWED_EMAILS', 'SYSTEM_CHAT_ALLOWED_EMAILS', 'AI_CHAT_ALLOWED_EMAILS'],
+    });
     if ('error' in auth) return auth.error;
-
-    const allowed = await enforceDailyAiLimit(auth.user.id, 'generate-system-protocol', 3);
-    if (!allowed) return jsonResponse({ error: 'Daily System protocol generation limit reached.' }, 429);
+    logAiError = auth.logAiError;
 
     const { data: profile, error } = await auth.supabase
       .from('profiles')
@@ -73,6 +80,7 @@ Deno.serve(async (req) => {
     if (error) return jsonResponse({ error: error.message }, 400);
 
     const defaults = getProviderDefaults();
+    aiModel = defaults.chatModel;
     const payload = buildCompactSystemPayload('director_update', profile, {
       type: 'profile_scan_completed',
       summary: 'Create the compact global System Protocol for this user.',
@@ -90,6 +98,7 @@ Deno.serve(async (req) => {
       input: payload,
       schema: protocolSchema,
     });
+    await auth.logAiSuccess(aiModel);
     const protocol = normalizeProtocol(generated.protocol);
     const service = createServiceClient();
     const { error: updateError } = await service
@@ -114,6 +123,7 @@ Deno.serve(async (req) => {
     });
   } catch (error) {
     console.error('generate-system-protocol failed', error);
+    await logAiError?.(aiModel, error);
     return jsonResponse({
       error: error instanceof Error ? error.message : 'Unknown System protocol generation failure.',
     }, 500);

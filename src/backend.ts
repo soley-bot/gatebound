@@ -64,6 +64,17 @@ export type GeneratedBossGateResponse = {
   ai_model?: string;
 };
 
+export type AiAllowedUser = {
+  email: string;
+  role: 'developer' | 'admin' | 'tester';
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type AiAllowlistResponse = {
+  users: AiAllowedUser[];
+};
+
 async function getFunctionErrorMessage(error: unknown) {
   const maybeContext = error as { message?: string; context?: Response };
 
@@ -236,6 +247,14 @@ export function reviewProof(input: {
 
 export function systemChat(message: string, intent = 'coach', payload?: unknown) {
   return invokeFunction('system-chat', { message, intent, payload });
+}
+
+export function manageAiAllowlist(input: {
+  action: 'list' | 'add' | 'remove';
+  email?: string;
+  role?: AiAllowedUser['role'];
+}) {
+  return invokeFunction<AiAllowlistResponse>('admin-ai-allowlist', input);
 }
 
 export function completeRemoteQuest(questId: string) {

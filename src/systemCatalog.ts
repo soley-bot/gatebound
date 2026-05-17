@@ -278,6 +278,60 @@ export const titleDropPools: Array<{
       { name: 'BROKEN LOOP WITNESS', icon: '◇', desc: 'You have seen where the routine breaks.', effect: 'The System tracks repeat blockers more closely.' },
     ],
   },
+  {
+    id: 'PLANNING_PATH',
+    shouldDrop: (state: GameState) => state.level >= 2 && (getCatalogStatValue(state, 'INT') >= 6 || state.aiMemory.preferredQuestStats.includes('INT')),
+    titles: [
+      { name: 'PLAN KEEPER', icon: 'list-checks', desc: 'Granted when your next steps become easier to name.', effect: 'Planning flavor unlocked. No stat or XP change.' },
+      { name: 'CLEAR MIND', icon: 'brain', desc: 'The System sees cleaner choices before action.', effect: 'Future reward flavor can lean toward planning.' },
+      { name: 'NEXT STEP', icon: 'map', desc: 'Your path is clearer after repeated focused work.', effect: 'Marks planning as a reward direction only.' },
+    ],
+  },
+  {
+    id: 'EXECUTION_PATH',
+    shouldDrop: (state: GameState) => state.level >= 2 && (getCatalogStatValue(state, 'STR') >= 6 || state.completedCycles >= 2 || state.aiMemory.preferredQuestStats.includes('STR')),
+    titles: [
+      { name: 'HEAVY FINISH', icon: 'dumbbell', desc: 'Granted when hard work turns into a finished quest.', effect: 'Execution flavor unlocked. No stat or XP change.' },
+      { name: 'DONE MAKER', icon: 'hammer', desc: 'The System records a pattern of finishing what starts.', effect: 'Future reward flavor can lean toward execution.' },
+      { name: 'IRON PUSH', icon: 'shield', desc: 'You kept pressure on the mission until it closed.', effect: 'Marks execution as a reward direction only.' },
+    ],
+  },
+  {
+    id: 'MOMENTUM_PATH',
+    shouldDrop: (state: GameState) => state.level >= 2 && (getCatalogStatValue(state, 'AGI') >= 6 || state.dailyStreak >= 2 || state.aiMemory.preferredQuestStats.includes('AGI')),
+    titles: [
+      { name: 'QUICK START', icon: 'zap', desc: 'Granted when you return to action without much delay.', effect: 'Momentum flavor unlocked. No stat or XP change.' },
+      { name: 'FAST RETURN', icon: 'refresh-cw', desc: 'The System sees quicker restarts after pressure.', effect: 'Future reward flavor can lean toward momentum.' },
+      { name: 'SPARK STEP', icon: 'footprints', desc: 'Small action became enough to restart the run.', effect: 'Marks momentum as a reward direction only.' },
+    ],
+  },
+  {
+    id: 'RESILIENCE_PATH',
+    shouldDrop: (state: GameState) => state.level >= 2 && (getCatalogStatValue(state, 'VIT') >= 6 || state.failedQuestCount >= 2 || state.aiMemory.preferredQuestStats.includes('VIT')),
+    titles: [
+      { name: 'STEADY HEART', icon: 'heart-pulse', desc: 'Granted when pressure does not end the path.', effect: 'Resilience flavor unlocked. No stat or XP change.' },
+      { name: 'RESET READY', icon: 'rotate-ccw', desc: 'The System sees that a bad day can become a restart.', effect: 'Future reward flavor can lean toward resilience.' },
+      { name: 'HOLD POINT', icon: 'anchor', desc: 'You kept a stable point while the run got messy.', effect: 'Marks resilience as a reward direction only.' },
+    ],
+  },
+  {
+    id: 'PROOF_PATH',
+    shouldDrop: (state: GameState) => state.level >= 2 && (getCatalogStatValue(state, 'SNS') >= 6 || state.proofStreak >= 3 || state.aiMemory.preferredQuestStats.includes('SNS')),
+    titles: [
+      { name: 'PROOF EYE', icon: 'eye', desc: 'Granted when the proof pattern becomes easier to read.', effect: 'Proof flavor unlocked. No stat or XP change.' },
+      { name: 'TRUE MARK', icon: 'badge-check', desc: 'The System sees cleaner proof after repeated effort.', effect: 'Future reward flavor can lean toward proof.' },
+      { name: 'CLEAR TRACE', icon: 'scan-line', desc: 'Your actions leave proof that is easier to follow.', effect: 'Marks proof as a reward direction only.' },
+    ],
+  },
+  {
+    id: 'PRESENCE_PATH',
+    shouldDrop: (state: GameState) => state.level >= 2 && (getCatalogStatValue(state, 'CHA') >= 6 || state.completedCycles >= 3 || state.aiMemory.preferredQuestStats.includes('CHA')),
+    titles: [
+      { name: 'CLEAR VOICE', icon: 'message-circle', desc: 'Granted when your work is easier to explain.', effect: 'Presence flavor unlocked. No stat or XP change.' },
+      { name: 'OPEN SIGNAL', icon: 'radio', desc: 'The System sees stronger updates and clearer intent.', effect: 'Future reward flavor can lean toward presence.' },
+      { name: 'TRUE NOTICE', icon: 'megaphone', desc: 'Your progress became visible enough to report.', effect: 'Marks presence as a reward direction only.' },
+    ],
+  },
 ];
 
 export const passiveSkillDropPools: Array<{
@@ -303,7 +357,65 @@ export const passiveSkillDropPools: Array<{
       { name: 'SYSTEM INSTINCT', icon: '◈', desc: 'Passive. The System surfaces smaller next moves when momentum drops.' },
     ],
   },
+  {
+    id: 'TACTICAL_MIND',
+    shouldDrop: (state: GameState) => state.level >= 3 && getCatalogStatValue(state, 'INT') >= 6,
+    skills: [
+      { name: 'PLAN READ', icon: 'clipboard-list', desc: 'Passive. Planning can shape future messages and reward flavor.' },
+      { name: 'CLEAR ORDER', icon: 'list-ordered', desc: 'Passive. The System can frame hard quests as simpler steps.' },
+      { name: 'FOCUS LINE', icon: 'route', desc: 'Passive. Future hints can point toward the next best step.' },
+    ],
+  },
+  {
+    id: 'POWER_FINISH',
+    shouldDrop: (state: GameState) => state.level >= 3 && (getCatalogStatValue(state, 'STR') >= 6 || state.completedCycles >= 2),
+    skills: [
+      { name: 'FINISH MARK', icon: 'check-circle-2', desc: 'Passive. Finished work can guide execution-flavored rewards.' },
+      { name: 'HARD PUSH', icon: 'dumbbell', desc: 'Passive. The System can notice quests that take extra effort.' },
+      { name: 'CLOSE OUT', icon: 'flag', desc: 'Passive. Future flavor can focus on ending work cleanly.' },
+    ],
+  },
+  {
+    id: 'MOMENTUM_STEP',
+    shouldDrop: (state: GameState) => state.level >= 3 && (getCatalogStatValue(state, 'AGI') >= 6 || state.dailyStreak >= 2),
+    skills: [
+      { name: 'FAST START', icon: 'zap', desc: 'Passive. Quick restarts can shape future reward flavor.' },
+      { name: 'NEXT MOVE', icon: 'arrow-right', desc: 'Passive. The System can frame stuck moments as one small move.' },
+      { name: 'PACE CHECK', icon: 'gauge', desc: 'Passive. Momentum changes can become clearer in messages.' },
+    ],
+  },
+  {
+    id: 'ANCHOR_FIELD',
+    shouldDrop: (state: GameState) => state.level >= 3 && (getCatalogStatValue(state, 'VIT') >= 6 || state.failedQuestCount >= 2),
+    skills: [
+      { name: 'STEADY BASE', icon: 'anchor', desc: 'Passive. Recovery patterns can shape future reward flavor.' },
+      { name: 'RESET MARK', icon: 'rotate-ccw', desc: 'Passive. The System can notice cleaner restarts after a miss.' },
+      { name: 'HOLD LINE', icon: 'shield', desc: 'Passive. Pressure can be reflected in messages without changing penalties.' },
+    ],
+  },
+  {
+    id: 'PROOF_FOCUS',
+    shouldDrop: (state: GameState) => state.level >= 3 && (getCatalogStatValue(state, 'SNS') >= 6 || state.proofStreak >= 3),
+    skills: [
+      { name: 'PROOF READ', icon: 'eye', desc: 'Passive. Proof quality can guide future reward flavor.' },
+      { name: 'TRUE NOTE', icon: 'notebook-pen', desc: 'Passive. Clear notes can become stronger hints for future quests.' },
+      { name: 'DETAIL LINE', icon: 'scan-line', desc: 'Passive. The System can notice which proof details help most.' },
+    ],
+  },
+  {
+    id: 'PRESENCE_MARK',
+    shouldDrop: (state: GameState) => state.level >= 3 && (getCatalogStatValue(state, 'CHA') >= 6 || state.completedCycles >= 3),
+    skills: [
+      { name: 'CLEAR UPDATE', icon: 'message-circle', desc: 'Passive. Better updates can shape presence-flavored rewards.' },
+      { name: 'OPEN VOICE', icon: 'megaphone', desc: 'Passive. The System can notice when progress is easier to share.' },
+      { name: 'SOCIAL PROOF', icon: 'users', desc: 'Passive. Reported progress can become a clearer reward direction.' },
+    ],
+  },
 ];
+
+function getCatalogStatValue(state: Pick<GameState, 'stats'>, key: Stat['key']) {
+  return state.stats.find((stat) => stat.key === key)?.value ?? 0;
+}
 
 export const fallbackDirectiveCopy: Record<SystemEventType, SystemDirective> = {
   quest_completed: {

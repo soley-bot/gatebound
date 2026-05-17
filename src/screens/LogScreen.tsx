@@ -3,7 +3,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { styles } from '../appStyles';
 import { BracketLabel, formatTime } from '../components/app-shell/HudPrimitives';
-import { DangerButton, Panel } from '../components/app-shell/ShellPrimitives';
+import { DangerButton, Panel, SystemButton } from '../components/app-shell/ShellPrimitives';
+import { buildLogFeed } from '../logFeed';
 import type { GameState } from '../system';
 
 export function LogScreen({
@@ -14,9 +15,15 @@ export function LogScreen({
   onTriggerPenalty: () => void;
 }) {
   const [confirmReset, setConfirmReset] = useState(false);
-  const pendingCount = game.quests.filter((quest) => quest.status === 'pending').length;
+  const [showFullLog, setShowFullLog] = useState(false);
+  const now = Date.now();
+  const overduePendingCount = game.quests.filter((quest) => quest.status === 'pending' && quest.dueAt <= now).length;
+  const futurePendingCount = game.quests.filter((quest) => quest.status === 'pending' && quest.dueAt > now).length;
+  const hasOverduePendingQuests = overduePendingCount > 0;
+  const feed = buildLogFeed(game.logs, showFullLog);
 
   function handleConfirmReset() {
+    if (!hasOverduePendingQuests) return;
     onTriggerPenalty();
     setConfirmReset(false);
   }
@@ -26,27 +33,43 @@ export function LogScreen({
       <Panel>
         <View style={styles.logPanelHeader}>
           <BracketLabel>SYSTEM / MESSAGE / LOG</BracketLabel>
+          <Text style={styles.logPanelMeta}>
+            {showFullLog ? 'FULL' : 'LATEST'} {feed.entries.length}/{feed.totalCount}
+          </Text>
         </View>
         <View style={styles.logList}>
-          {game.logs.map((entry) => (
+          {feed.entries.map((entry) => (
             <LogEntryRow key={entry.id} entry={entry} />
           ))}
         </View>
+        {feed.hiddenCount > 0 || showFullLog ? (
+          <Pressable
+            onPress={() => setShowFullLog((current) => !current)}
+            style={({ pressed }) => [localStyles.logToggleButton, pressed && styles.buttonPressed]}
+          >
+            <Text style={localStyles.logToggleText}>
+              {showFullLog ? 'SHOW LATEST ONLY' : `SHOW ${feed.hiddenCount} OLDER`}
+            </Text>
+          </Pressable>
+        ) : null}
       </Panel>
 
       <Panel>
         <View style={styles.simPanelInner}>
-          <BracketLabel danger>RESET / TOOLS</BracketLabel>
+          <BracketLabel danger={hasOverduePendingQuests}>RESET / TOOLS</BracketLabel>
           <Text style={styles.simDescription}>
             FOR LOCAL BETA TESTING ONLY.{'\n'}
-            RUN DAILY RESET TO APPLY PENALTIES FOR UNFINISHED QUESTS.{'\n'}
-            PENDING QUESTS DETECTED: {pendingCount}
+            {hasOverduePendingQuests
+              ? 'RUN DAILY RESET TO RECORD OVERDUE QUESTS BEFORE GENERATING A NEW SET.'
+              : 'NO OVERDUE QUESTS ARE WAITING FOR PENALTY RIGHT NOW.'}{'\n'}
+            OVERDUE QUESTS: {overduePendingCount}
+            {futurePendingCount > 0 ? ` / STILL ACTIVE: ${futurePendingCount}` : ''}
           </Text>
-          {confirmReset ? (
+          {confirmReset && hasOverduePendingQuests ? (
             <View style={localStyles.simConfirmBox}>
               <Text style={localStyles.simConfirmTitle}>CONFIRM DAILY RESET</Text>
               <Text style={localStyles.simConfirmText}>
-                This will apply failure penalties to {pendingCount} pending {pendingCount === 1 ? 'quest' : 'quests'}.
+                This will apply failure penalties to {overduePendingCount} overdue {overduePendingCount === 1 ? 'quest' : 'quests'}.
               </Text>
               <View style={localStyles.simConfirmActions}>
                 <Pressable onPress={() => setConfirmReset(false)} style={localStyles.simCancelButton}>
@@ -59,7 +82,11 @@ export function LogScreen({
             </View>
           ) : (
             <View style={styles.simSingleButtonRow}>
-              <DangerButton label="Run daily reset" onPress={() => setConfirmReset(true)} />
+              {hasOverduePendingQuests ? (
+                <DangerButton label="Run daily reset" onPress={() => setConfirmReset(true)} />
+              ) : (
+                <SystemButton label="No reset needed" onPress={() => undefined} disabled />
+              )}
             </View>
           )}
         </View>
@@ -118,6 +145,24 @@ const localStyles = StyleSheet.create({
     flex: 1,
     maxWidth: 190,
   },
+  logToggleButton: {
+    marginTop: 10,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.28)',
+    backgroundColor: 'rgba(14, 165, 233, 0.08)',
+    paddingHorizontal: 12,
+  },
+  logToggleText: {
+    color: '#7DEBFF',
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.4,
+    textTransform: 'uppercase',
+  },
 });
 
 function LogEntryRow({ entry }: { entry: GameState['logs'][number] }) {
@@ -133,7 +178,7 @@ function LogEntryRow({ entry }: { entry: GameState['logs'][number] }) {
   return (
     <View style={styles.logEntryRow}>
       <Text style={styles.logEntryTime}>{formatTime(entry.timestamp)}</Text>
-      <Text style={[styles.logEntryText, { color }]}>
+      <Text style={[styles.logEntryText, { color }]} numberOfLines={2}>
         <Text style={{ color }}>{'>'} </Text>
         {entry.text}
       </Text>

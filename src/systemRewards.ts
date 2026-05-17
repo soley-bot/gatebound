@@ -211,7 +211,7 @@ export function applySystemRewardDrops(
         level: 1,
         maxLevel: 1,
         unlocked: true,
-        type: 'active',
+        type: 'passive',
         mpCost: 0,
         cd: 'PASSIVE',
         cooldownHours: 0,

@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 
 import { styles } from '../../appStyles';
 import { type ShareCardData } from '../../shareCard';
+import { getStatImpact } from '../../statImpact';
 import { getStatBand, type GameState, type StatKey, type SystemDirective } from '../../system';
 import { DangerButton, Overlay, Panel, SystemButton } from '../app-shell/ShellPrimitives';
 import { FlickerText, PanelIn, SystemIcon, TypedLine } from '../system';
@@ -85,6 +86,7 @@ export function PenaltyModal({ details, onClose }: { details: GameState['lastPen
 
 export function StatInfoModal({ stat, onClose }: { stat: GameState['stats'][number]; onClose: () => void }) {
   const band = getStatBand(stat.value);
+  const impact = getStatImpact(stat.key);
   const details: Record<StatKey, { role: string; effects: string[] }> = {
     STR: {
       role: 'Strength powers physical effort and hard execution quests.',
@@ -127,6 +129,11 @@ export function StatInfoModal({ stat, onClose }: { stat: GameState['stats'][numb
         <Panel>
           <DirectiveModalRow label="CURRENT SCALE" detail={`${band.label} / ${band.range}. ${band.description}`} />
           <DirectiveModalRow label="WHAT IT DOES" detail={info.role} />
+          <DirectiveModalRow label="QUEST IMPACT" detail={impact.quest} />
+          <DirectiveModalRow label="SKILL IMPACT" detail={impact.skill} />
+          <DirectiveModalRow label="TITLE IMPACT" detail={impact.title} />
+          <DirectiveModalRow label="MEMORY IMPACT" detail={impact.memory} />
+          <DirectiveModalRow label="PENALTY IMPACT" detail={impact.penalty} />
           {info.effects.map((effect, index) => (
             <DirectiveModalRow key={effect} label={`EFFECT ${index + 1}`} detail={effect} />
           ))}

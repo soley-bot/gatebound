@@ -2,19 +2,28 @@ import { useEffect, useState } from 'react';
 import { ScrollView } from 'react-native';
 
 import {
+  type BaselineKey,
   type Profile,
+  type ProofStyle,
+  type PressureLevel,
   type SystemPersonaKey,
 } from '../system';
 import {
   AboutPanel,
   AccountPanel,
+  AdvancedGamePanel,
+  AiAllowlistPanel,
   NotificationsPanel,
   PersonaPanel,
   ProfileEditPanel,
+  SettingsAccessPanel,
 } from './settings/sections';
 import { styles } from './settings/styles';
 import { cancelDailyQuestReminder, scheduleDailyQuestReminder } from '../notifications';
 import { formatReminderTime, getPhoneCapabilityModel } from '../phoneCapabilities';
+import { getSettingsAccess } from '../settingsAccess';
+import { syncAdminAiAllowlist } from '../sync';
+import type { AiAllowedUser } from '../backend';
 import {
   defaultReminderPreference,
   loadReminderPreference,
@@ -54,6 +63,9 @@ function SettingsScreen({
   const [goal2, setGoal2] = useState(initialGoals[1] ?? '');
   const [goal3, setGoal3] = useState(initialGoals[2] ?? '');
   const [systemPersona, setSystemPersona] = useState<SystemPersonaKey>(profile?.systemPersona ?? 'TACTICIAN');
+  const [baseline, setBaseline] = useState<BaselineKey>(profile?.baseline ?? 'intermediate');
+  const [pressureLevel, setPressureLevel] = useState<PressureLevel>(profile?.pressureLevel ?? 'standard');
+  const [proofStyle, setProofStyle] = useState<ProofStyle>(profile?.proofStyle ?? 'mixed');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -71,6 +83,13 @@ function SettingsScreen({
   const [notificationMessage, setNotificationMessage] = useState<string | null>(null);
   const [notificationError, setNotificationError] = useState<string | null>(null);
   const [reminderPreference, setReminderPreference] = useState<ReminderPreference>(defaultReminderPreference);
+  const settingsAccess = getSettingsAccess(email);
+  const [allowlistUsers, setAllowlistUsers] = useState<AiAllowedUser[]>([]);
+  const [allowlistEmail, setAllowlistEmail] = useState('');
+  const [allowlistRole, setAllowlistRole] = useState<AiAllowedUser['role']>('tester');
+  const [allowlistBusy, setAllowlistBusy] = useState(false);
+  const [allowlistMessage, setAllowlistMessage] = useState<string | null>(null);
+  const [allowlistError, setAllowlistError] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -86,6 +105,12 @@ function SettingsScreen({
     };
   }, []);
 
+  useEffect(() => {
+    if (settingsAccess.isDeveloperMode) {
+      void handleAllowlistAction('list');
+    }
+  }, [settingsAccess.isDeveloperMode]);
+
   async function handleSave() {
     setSaving(true);
     setSaveError(null);
@@ -93,10 +118,10 @@ function SettingsScreen({
     const goals = [goal1, goal2, goal3].map((g) => g.trim()).filter((g) => g.length > 0);
     const result = await onUpdateProfile({
       systemPersona,
-      baseline: profile?.baseline ?? 'intermediate',
-      pressureLevel: profile?.pressureLevel ?? 'standard',
+      baseline,
+      pressureLevel,
       dailyMinutes: profile?.dailyMinutes ?? 1440,
-      proofStyle: profile?.proofStyle ?? 'mixed',
+      proofStyle,
       name: name.trim(),
       focus: focus.trim(),
       goals,
@@ -209,11 +234,53 @@ function SettingsScreen({
     }
   }
 
+  async function handleAllowlistAction(
+    action: 'list' | 'add' | 'remove',
+    targetEmail = allowlistEmail,
+    role = allowlistRole,
+  ) {
+    if (allowlistBusy) return;
+    setAllowlistBusy(true);
+    setAllowlistError(null);
+    setAllowlistMessage(null);
+
+    const result = await syncAdminAiAllowlist({
+      action,
+      email: targetEmail,
+      role,
+    });
+
+    setAllowlistBusy(false);
+
+    if (result.error) {
+      setAllowlistError(result.error);
+      return;
+    }
+
+    setAllowlistUsers(result.users);
+    if (action === 'add') {
+      setAllowlistEmail('');
+      setAllowlistMessage('AI access added.');
+    } else if (action === 'remove') {
+      setAllowlistMessage('AI access removed.');
+    } else {
+      setAllowlistMessage('AI access list loaded.');
+    }
+    setTimeout(() => setAllowlistMessage(null), 3000);
+  }
+
   return (
     <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
+      <SettingsAccessPanel
+        access={settingsAccess}
+        email={email}
+        isSupabaseConfigured={isSupabaseConfigured}
+      />
+
       <AccountPanel
         email={email}
         isSupabaseConfigured={isSupabaseConfigured}
+        isDeveloperMode={settingsAccess.isDeveloperMode}
         authEmail={authEmail}
         authPassword={authPassword}
         authBusy={authBusy}
@@ -247,7 +314,34 @@ function SettingsScreen({
         onEnable={handleEnableNotifications}
         onDisable={handleDisableNotifications}
         capabilityModel={getPhoneCapabilityModel()}
+        showCapabilityDetails={settingsAccess.isDeveloperMode}
       />
+
+      {settingsAccess.isDeveloperMode ? (
+        <>
+          <AiAllowlistPanel
+            users={allowlistUsers}
+            email={allowlistEmail}
+            role={allowlistRole}
+            busy={allowlistBusy}
+            message={allowlistMessage}
+            error={allowlistError}
+            onEmailChange={setAllowlistEmail}
+            onRoleChange={setAllowlistRole}
+            onRefresh={() => handleAllowlistAction('list')}
+            onAdd={() => handleAllowlistAction('add')}
+            onRemove={(targetEmail) => handleAllowlistAction('remove', targetEmail)}
+          />
+          <AdvancedGamePanel
+            baseline={baseline}
+            pressureLevel={pressureLevel}
+            proofStyle={proofStyle}
+            onBaselineChange={setBaseline}
+            onPressureLevelChange={setPressureLevel}
+            onProofStyleChange={setProofStyle}
+          />
+        </>
+      ) : null}
 
       <ProfileEditPanel
         name={name}

@@ -12,6 +12,7 @@ import {
   getSystemPersona,
   type GameState,
 } from '../system';
+import { getStatImpact } from '../statImpact';
 import { getClassEvolutionSignal } from './skills/evolutionCopy';
 
 export function StatusOverviewScreen({
@@ -170,13 +171,18 @@ function RankDiamond({ rank }: { rank: string }) {
 }
 
 function CompactStatTile({ stat, onPress }: { stat: GameState['stats'][number]; onPress: () => void }) {
+  const impact = getStatImpact(stat.key);
+
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.compactStatTile, pressed && styles.compactStatTilePressed]}>
-      <View style={styles.compactStatCopy}>
-        <Text style={styles.compactStatKey}>{stat.key}</Text>
-        <Text style={styles.compactStatName} numberOfLines={1}>{stat.label}</Text>
+      <View style={styles.compactStatHeader}>
+        <View style={styles.compactStatCopy}>
+          <Text style={styles.compactStatKey}>{stat.key}</Text>
+          <Text style={styles.compactStatName} numberOfLines={1}>{stat.label}</Text>
+        </View>
+        <Text style={styles.compactStatValue}>{stat.value}</Text>
       </View>
-      <Text style={styles.compactStatValue}>{stat.value}</Text>
+      <Text style={styles.compactStatImpact} numberOfLines={2}>{impact.short}</Text>
     </Pressable>
   );
 }

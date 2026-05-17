@@ -78,6 +78,8 @@ export type LogType = 'SYS' | 'ACK' | 'ERR' | 'AI' | 'RANK' | 'USER';
 
 export type TabKey = 'Status' | 'Quests' | 'Skills' | 'Log' | 'Chat' | 'Settings';
 
+export type StoredProofQuality = 'accepted_strong' | 'accepted_weak' | 'needs_more_detail' | 'rejected';
+
 export type SkillKey = string;
 
 export type SystemPersonaKey = 'MONARCH' | 'TACTICIAN' | 'MENTOR' | 'RIVAL';
@@ -121,7 +123,32 @@ export type Quest = {
   proofDecision: ProofDecision;
   proofNote?: string;
   timerSeconds?: number;
+  proofQuality?: StoredProofQuality;
+  suggestedNextProof?: string;
+  proofSource?: 'ai' | 'local';
+  hasLocalPhoto?: boolean;
+  proofReviewedAt?: number;
   breakdown?: string[];
+  rewardProfile?: AiRewardProfile;
+};
+
+export type AiRewardProfile = {
+  statAllocation?: Partial<Record<StatKey, number>>;
+  skillFocus?: SkillKey;
+  titleSignal?: string;
+  rewardStyle?: string;
+  reason?: string;
+};
+
+export type QuestCompletionProof = {
+  decision?: ProofDecision;
+  note?: string;
+  timerSeconds?: number;
+  quality?: StoredProofQuality;
+  suggestedNextProof?: string;
+  reviewSource?: 'ai' | 'local';
+  hasLocalPhoto?: boolean;
+  reviewedAt?: number;
 };
 
 export type GeneratedQuestInput = {
@@ -135,6 +162,13 @@ export type GeneratedQuestInput = {
   verification_requirements: string[];
   ai_reasoning: string;
   due_at?: string;
+  reward_profile?: {
+    stat_allocation?: Partial<Record<StatKey, number>>;
+    skill_focus?: string;
+    title_signal?: string;
+    reward_style?: string;
+    reason?: string;
+  };
 };
 
 export type Skill = {
@@ -383,6 +417,7 @@ export type GameState = {
   lastResetAt: number | null;
   lastTickAt: number | null;
   lastQuestGenAt: number | null;
+  lastDailyClearAt: number | null;
   bootShown: boolean;
   lastPenalty: PenaltyDetails | null;
   lastDirective: SystemDirective | null;
@@ -429,6 +464,7 @@ export function createEmptyState(): GameState {
     lastResetAt: null,
     lastTickAt: null,
     lastQuestGenAt: null,
+    lastDailyClearAt: null,
     bootShown: false,
     lastPenalty: null,
     lastDirective: null,
@@ -509,6 +545,7 @@ export function createQuestFromGeneratedInput(
     difficulty: quest.difficulty,
     dueAt: fallbackDueAt,
     proofDecision: 'not_submitted',
+    rewardProfile: normalizeAiRewardProfile(quest.reward_profile),
   };
 }
 
@@ -517,29 +554,33 @@ export function regenerateQuests(state: GameState): GameState {
     return state;
   }
 
-  const nextCycle = state.questCycle + 1;
-  const quests = generateQuests(state.profile, nextCycle, state.stats);
+  const timestamp = Date.now();
+  const closedState = closeOverduePendingQuests(state, timestamp);
+  const nextCycle = closedState.questCycle + 1;
+  const profile = closedState.profile ?? state.profile;
+  const quests = generateQuests(profile, nextCycle, closedState.stats);
 
   return recalculateDerivedState({
-    ...state,
+    ...closedState,
     activeTab: 'Quests',
     questCycle: nextCycle,
     quests,
-    lastQuestGenAt: Date.now(),
+    lastQuestGenAt: timestamp,
     logs: [
       createLog('SYS', `QUEST CYCLE ${nextCycle} GENERATED. Previous pending data archived locally.`),
-      ...state.logs,
+      ...closedState.logs,
     ],
   });
 }
 
-export function completeQuest(state: GameState, questId: string): GameState {
+export function completeQuest(state: GameState, questId: string, proof?: QuestCompletionProof): GameState {
   const quest = state.quests.find((item) => item.id === questId);
 
   if (!quest || quest.status !== 'pending') {
     return state;
   }
 
+  const completedAt = Date.now();
   const titleMultiplier = hasTitle(state, 'THE_PERSISTENT') ? 1.05 : 1;
   const overdriveMultiplier = state.activeEffects.overdriveCharges > 0 ? 1.5 : 1;
   const xpReward = Math.round(clampXp(quest.difficulty, quest.xpReward) * titleMultiplier * overdriveMultiplier);
@@ -550,20 +591,28 @@ export function completeQuest(state: GameState, questId: string): GameState {
   const allQuestsComplete = state.quests.every((item) =>
     item.id === questId ? true : item.status === 'complete',
   );
+  const dailyClearAdvances = allQuestsComplete && canAdvanceDailyClear(state, completedAt);
   const pendingAllocation = mergePendingAllocation(state.pendingAllocation, nextLevel, allocation);
+  const usesAiRewardContract = canApplyAiRewardContractAllocation(
+    { ...state, level: nextLevel },
+    quest,
+    allocation,
+  );
   const logs = [
     createLog('ACK', `${quest.title} complete. +${xpReward} XP. ${quest.statKey} discipline recorded.`),
     createLog('AI', `RESULT ACCEPTED. ${quest.statKey} growth path reinforced. Continue until resistance becomes baseline.`),
-    ...(allocation.statPoints > 0 ? [createLog('RANK', `LEVEL UP READY. Choose points for level ${nextLevel}.`)] : []),
+    ...(allocation.statPoints > 0 && !usesAiRewardContract ? [createLog('RANK', `LEVEL UP READY. Choose points for level ${nextLevel}.`)] : []),
     ...(rankedUp ? [createLog('RANK', 'Rank up ready.')] : []),
     ...state.logs,
   ];
   const completionHour = new Date().getHours();
 
-  return recalculateDerivedState({
+  const completedState: GameState = {
     ...state,
     quests: state.quests.map((item) =>
-      item.id === questId ? { ...item, status: 'complete', proofDecision: 'accepted' } : item,
+      item.id === questId
+        ? applyProofToQuest({ ...item, status: 'complete' }, proof, 'accepted', completedAt)
+        : item,
     ),
     xp: nextXp,
     level: nextLevel,
@@ -576,16 +625,203 @@ export function completeQuest(state: GameState, questId: string): GameState {
     unallocatedStatPoints: state.unallocatedStatPoints + allocation.statPoints,
     unallocatedSkillPoints: state.unallocatedSkillPoints + allocation.skillPoints,
     pendingAllocation,
-    dailyStreak: allQuestsComplete ? state.dailyStreak + 1 : state.dailyStreak,
+    dailyStreak: dailyClearAdvances ? state.dailyStreak + 1 : state.dailyStreak,
     proofStreak: state.proofStreak + 1,
     bossStreak: quest.difficulty === 'boss' ? state.bossStreak + 1 : state.bossStreak,
-    completedCycles: allQuestsComplete ? state.completedCycles + 1 : state.completedCycles,
+    completedCycles: dailyClearAdvances ? state.completedCycles + 1 : state.completedCycles,
+    lastDailyClearAt: dailyClearAdvances ? completedAt : state.lastDailyClearAt,
     aiMemory: {
       ...state.aiMemory,
       completedHours: [...state.aiMemory.completedHours, completionHour].slice(-30),
     },
     logs,
-  });
+  };
+  const aiAllocatedState = applyAiRewardContractAllocation(completedState, quest, allocation);
+
+  return recalculateDerivedState(aiAllocatedState ?? completedState);
+}
+
+function applyAiRewardContractAllocation(
+  state: GameState,
+  completedQuest: Quest,
+  allocation: { statPoints: number; skillPoints: number },
+): GameState | null {
+  const profile = completedQuest.rewardProfile;
+
+  if (!profile || (allocation.statPoints === 0 && allocation.skillPoints === 0)) {
+    return null;
+  }
+
+  const statPlan = getBoundedStatAllocation(profile, allocation.statPoints);
+  const skillKeys = getBoundedSkillAllocation(state, profile, allocation.skillPoints);
+
+  if (!statPlan || !skillKeys) {
+    return null;
+  }
+
+  try {
+    const nextStats = (Object.entries(statPlan) as Array<[StatKey, number]>).reduce(
+      (stats, [statKey, amount]) => adjustStat(stats, statKey, amount),
+      state.stats,
+    );
+    const nextSkills = skillKeys.reduce(
+      (skills, skillKey) => unlockOrUpgradeSkill(skills, skillKey),
+      state.skills,
+    );
+    const titleSignal = profile.titleSignal ? ` Title signal: ${profile.titleSignal}.` : '';
+    const skillText = skillKeys.length > 0 ? ` Skill: ${skillKeys.join(', ')}.` : '';
+    const statText = formatStatAllocation(statPlan);
+    const reason = profile.reason ?? `Quest reward profile matched ${completedQuest.statKey}.`;
+
+    return {
+      ...state,
+      stats: nextStats,
+      skills: nextSkills,
+      unallocatedStatPoints: state.unallocatedStatPoints - allocation.statPoints,
+      unallocatedSkillPoints: state.unallocatedSkillPoints - allocation.skillPoints,
+      pendingAllocation: null,
+      logs: [
+        createLog('SYS', `AI LEVEL-UP ASSIGNMENT ACCEPTED. Stats: ${statText}.${skillText}${titleSignal}`),
+        createLog('AI', `Reward contract reason: ${reason}`),
+        ...state.logs,
+      ],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function canApplyAiRewardContractAllocation(
+  state: GameState,
+  completedQuest: Quest,
+  allocation: { statPoints: number; skillPoints: number },
+) {
+  const profile = completedQuest.rewardProfile;
+  return Boolean(
+    profile &&
+    (allocation.statPoints > 0 || allocation.skillPoints > 0) &&
+    getBoundedStatAllocation(profile, allocation.statPoints) &&
+    getBoundedSkillAllocation(state, profile, allocation.skillPoints),
+  );
+}
+
+function getBoundedStatAllocation(
+  profile: AiRewardProfile,
+  requiredStatPoints: number,
+): Partial<Record<StatKey, number>> | null {
+  if (requiredStatPoints === 0) {
+    return {};
+  }
+
+  const allocation = profile.statAllocation;
+  if (!allocation) {
+    return null;
+  }
+
+  const validStatKeys: StatKey[] = ['STR', 'AGI', 'VIT', 'INT', 'SNS', 'CHA'];
+  const unknownKey = Object.keys(allocation).find((key) => !validStatKeys.includes(key as StatKey));
+  if (unknownKey) {
+    return null;
+  }
+
+  let total = 0;
+  const normalized: Partial<Record<StatKey, number>> = {};
+
+  for (const key of validStatKeys) {
+    const amount = allocation[key] ?? 0;
+    if (!Number.isInteger(amount) || amount < 0 || amount > 2) {
+      return null;
+    }
+    if (amount > 0) {
+      normalized[key] = amount;
+      total += amount;
+    }
+  }
+
+  return total === requiredStatPoints ? normalized : null;
+}
+
+function getBoundedSkillAllocation(
+  state: GameState,
+  profile: AiRewardProfile,
+  requiredSkillPoints: number,
+): SkillKey[] | null {
+  if (requiredSkillPoints === 0) {
+    return [];
+  }
+
+  if (requiredSkillPoints !== 1 || !profile.skillFocus) {
+    return null;
+  }
+
+  const skill = state.skills.find((item) => item.key === profile.skillFocus);
+  if (!skill || skill.type !== 'active') {
+    return null;
+  }
+
+  if (skill.unlocked && skill.level >= skill.maxLevel) {
+    return null;
+  }
+
+  return [profile.skillFocus];
+}
+
+function formatStatAllocation(allocation: Partial<Record<StatKey, number>>) {
+  return (Object.entries(allocation) as Array<[StatKey, number]>)
+    .filter(([, amount]) => amount > 0)
+    .map(([key, amount]) => `${key} +${amount}`)
+    .join(', ') || 'none';
+}
+
+export function recordProofReview(
+  state: GameState,
+  questId: string,
+  proof: QuestCompletionProof,
+  timestamp = Date.now(),
+): GameState {
+  const quest = state.quests.find((item) => item.id === questId);
+
+  if (!quest || quest.status !== 'pending') {
+    return state;
+  }
+
+  return {
+    ...state,
+    quests: state.quests.map((item) =>
+      item.id === questId ? applyProofToQuest(item, proof, proof.decision ?? 'needs_more_evidence', timestamp) : item,
+    ),
+    logs: [
+      createLog('AI', `${quest.title} proof reviewed. ${proof.decision ?? 'needs_more_evidence'}.`),
+      ...state.logs,
+    ],
+  };
+}
+
+function applyProofToQuest(
+  quest: Quest,
+  proof: QuestCompletionProof | undefined,
+  fallbackDecision: ProofDecision,
+  timestamp: number,
+): Quest {
+  if (!proof) {
+    return {
+      ...quest,
+      proofDecision: fallbackDecision,
+      proofReviewedAt: timestamp,
+    };
+  }
+
+  return {
+    ...quest,
+    proofDecision: proof.decision ?? fallbackDecision,
+    proofNote: proof.note?.trim() || quest.proofNote,
+    timerSeconds: proof.timerSeconds ?? quest.timerSeconds,
+    proofQuality: proof.quality ?? quest.proofQuality,
+    suggestedNextProof: proof.suggestedNextProof?.trim() || quest.suggestedNextProof,
+    proofSource: proof.reviewSource ?? quest.proofSource,
+    hasLocalPhoto: proof.hasLocalPhoto ?? quest.hasLocalPhoto,
+    proofReviewedAt: proof.reviewedAt ?? timestamp,
+  };
 }
 
 export function failQuest(state: GameState, questId: string): GameState {
@@ -801,29 +1037,44 @@ function clearAllocationAfterLevelDrop(state: GameState, nextLevel: number) {
   };
 }
 
+function closeOverduePendingQuests(state: GameState, timestamp: number): GameState {
+  return state.quests.some((quest) => quest.status === 'pending' && quest.dueAt <= timestamp)
+    ? runDailyReset(state, timestamp)
+    : state;
+}
+
 export function useSkill(state: GameState, skillKey: SkillKey, questId?: string, timestamp = Date.now()): GameState {
-  const skill = state.skills.find((item) => item.key === skillKey);
+  const settledState = recoverMp(closeOverduePendingQuests(state, timestamp), timestamp);
+  const skill = settledState.skills.find((item) => item.key === skillKey);
 
   if (!skill || !skill.unlocked) {
     throw new Error(`${skillKey} is locked.`);
+  }
+
+  if (skill.type !== 'active') {
+    throw new Error(`${skillKey} is passive.`);
+  }
+
+  if (!hasActiveSkillHandler(skill.key)) {
+    throw new Error(`${skillKey} has no active handler.`);
   }
 
   if (skill.cooldownUntil && skill.cooldownUntil > timestamp) {
     throw new Error(`${skillKey} is cooling down.`);
   }
 
-  const mpCost = calculateSkillMpCost(state, skill);
-  const cooldownHours = calculateSkillCooldownHours(state, skill);
+  const mpCost = calculateSkillMpCost(settledState, skill);
+  const cooldownHours = calculateSkillCooldownHours(settledState, skill);
 
-  if (state.mp < mpCost) {
+  if (settledState.mp < mpCost) {
     throw new Error(`Not enough MP for ${skillKey}.`);
   }
 
   const cooldownUntil = timestamp + cooldownHours * 60 * 60 * 1000;
   let nextState: GameState = {
-    ...state,
-    mp: state.mp - mpCost,
-    skills: state.skills.map((item) =>
+    ...settledState,
+    mp: settledState.mp - mpCost,
+    skills: settledState.skills.map((item) =>
       item.key === skillKey ? { ...item, cooldownUntil } : item,
     ),
   };
@@ -865,7 +1116,7 @@ export function useSkill(state: GameState, skillKey: SkillKey, questId?: string,
     nextState = {
       ...nextState,
       quests: nextState.quests.map((quest) =>
-        quest.id === targetId
+        quest.id === targetId && quest.status === 'pending'
           ? {
               ...quest,
               breakdown: [
@@ -885,13 +1136,35 @@ export function useSkill(state: GameState, skillKey: SkillKey, questId?: string,
     nextState = {
       ...nextState,
       quests: nextState.quests.map((quest) =>
-        quest.id === targetId ? createRerollQuest(quest, nextState.questCycle) : quest,
+        quest.id === targetId && quest.status === 'pending' ? createRerollQuest(quest, nextState.questCycle) : quest,
       ),
       logs: [createLog('AI', 'Reroll complete. One quest was replaced with a smaller quest.'), ...nextState.logs],
     };
   }
 
   return recalculateDerivedState(nextState);
+}
+
+function recoverMp(state: GameState, timestamp: number): GameState {
+  if (getRecoveredMp(state, timestamp) === state.mp) {
+    return { ...state, lastTickAt: timestamp };
+  }
+
+  return {
+    ...state,
+    mp: getRecoveredMp(state, timestamp),
+    lastTickAt: timestamp,
+  };
+}
+
+export function getRecoveredMp(state: Pick<GameState, 'mp' | 'maxMp' | 'lastTickAt'>, timestamp = Date.now()) {
+  const lastTickAt = state.lastTickAt ?? timestamp;
+  const elapsedHours = Math.floor(Math.max(0, timestamp - lastTickAt) / (60 * 60 * 1000));
+  return Math.min(state.maxMp, state.mp + elapsedHours * 8);
+}
+
+function hasActiveSkillHandler(skillKey: SkillKey) {
+  return ['OVERDRIVE', 'SHIELD', 'TIME_EXTEND', 'BREAKDOWN', 'REROLL'].includes(skillKey);
 }
 
 export function updateActiveTab(state: GameState, activeTab: TabKey): GameState {
@@ -1341,6 +1614,79 @@ function formatHour(hour: number) {
 
 function hasTitle(state: GameState, titleKey: TitleKey) {
   return state.titles.some((title) => title.key === titleKey && title.unlocked);
+}
+
+function canAdvanceDailyClear(state: GameState, timestamp: number) {
+  return state.lastDailyClearAt === null || timestamp - state.lastDailyClearAt >= 24 * 60 * 60 * 1000;
+}
+
+function normalizeAiRewardProfile(input: GeneratedQuestInput['reward_profile']): AiRewardProfile | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return undefined;
+  }
+
+  const statAllocation = normalizeRewardStatAllocation(input.stat_allocation);
+  const skillFocus = normalizeRewardSkillFocus(input.skill_focus);
+  const titleSignal = clampRewardProfileText(input.title_signal, 36);
+  const rewardStyle = clampRewardProfileText(input.reward_style, 32);
+  const reason = clampRewardProfileText(input.reason, 140);
+
+  if (!statAllocation && !skillFocus && !titleSignal && !rewardStyle && !reason) {
+    return undefined;
+  }
+
+  return {
+    ...(statAllocation ? { statAllocation } : {}),
+    ...(skillFocus ? { skillFocus } : {}),
+    ...(titleSignal ? { titleSignal } : {}),
+    ...(rewardStyle ? { rewardStyle } : {}),
+    ...(reason ? { reason } : {}),
+  };
+}
+
+function normalizeRewardStatAllocation(input: unknown): Partial<Record<StatKey, number>> | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return undefined;
+  }
+
+  const validStatKeys: StatKey[] = ['STR', 'AGI', 'VIT', 'INT', 'SNS', 'CHA'];
+  const allocation: Partial<Record<StatKey, number>> = {};
+
+  for (const key of validStatKeys) {
+    const value = (input as Partial<Record<StatKey, unknown>>)[key];
+    if (value === undefined || value === null) {
+      continue;
+    }
+
+    const amount = Number(value);
+    if (Number.isInteger(amount) && amount >= 0 && amount <= 3) {
+      allocation[key] = amount;
+    }
+  }
+
+  return Object.keys(allocation).length > 0 ? allocation : undefined;
+}
+
+function normalizeRewardSkillFocus(input: unknown): SkillKey | undefined {
+  if (typeof input !== 'string') {
+    return undefined;
+  }
+
+  const skillKey = input.trim().toUpperCase();
+  return skillCatalog.some((skill) => skill.key === skillKey) ? skillKey : undefined;
+}
+
+function clampRewardProfileText(input: unknown, maxLength: number): string | undefined {
+  if (typeof input !== 'string') {
+    return undefined;
+  }
+
+  const value = input.trim();
+  if (!value) {
+    return undefined;
+  }
+
+  return value.length <= maxLength ? value : value.slice(0, maxLength).trim();
 }
 
 function getStrongestStat(stats: Stat[]) {

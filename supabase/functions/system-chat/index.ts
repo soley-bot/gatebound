@@ -1,4 +1,4 @@
-import { corsHeaders, enforceDailyAiLimit, jsonResponse, requireUser } from '../_shared/http.ts';
+import { corsHeaders, jsonResponse, requireAiAccess } from '../_shared/http.ts';
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
 import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
 
@@ -44,35 +44,26 @@ function payloadPersonaKey(payload: unknown) {
   return typeof key === 'string' ? key : null;
 }
 
-function isChatAllowed(email: string | undefined | null) {
-  const raw = Deno.env.get('SYSTEM_CHAT_ALLOWED_EMAILS')
-    ?? Deno.env.get('AI_CHAT_ALLOWED_EMAILS')
-    ?? Deno.env.get('AI_ALLOWED_EMAILS')
-    ?? '';
-  const allowedEmails = raw
-    .split(/[,\s]+/)
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean);
-
-  if (allowedEmails.length === 0) return true;
-  return Boolean(email && allowedEmails.includes(email.toLowerCase()));
-}
-
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
+  let logAiError: ((model: string, error: unknown) => Promise<void>) | null = null;
+  let aiModel = 'none';
+
   try {
-    const auth = await requireUser(req);
+    const auth = await requireAiAccess(req, {
+      functionName: 'system-chat',
+      maxRequests: 30,
+      lockedMessage: 'System chat is not enabled for this account.',
+      limitMessage: 'Daily System chat limit reached.',
+      allowedEmailEnvVars: ['SYSTEM_CHAT_ALLOWED_EMAILS', 'AI_CHAT_ALLOWED_EMAILS'],
+    });
     if ('error' in auth) return auth.error;
-    if (!isChatAllowed(auth.user.email)) {
-      return jsonResponse({ error: 'System chat is not enabled for this account.' }, 403);
-    }
+    logAiError = auth.logAiError;
 
     const body = await req.json();
-    const allowed = await enforceDailyAiLimit(auth.user.id, 'system-chat', 30);
-    if (!allowed) return jsonResponse({ error: 'Daily System chat limit reached.' }, 429);
     const clientPayload = body.payload && JSON.stringify(body.payload).length <= 5200 ? body.payload : null;
 
     const { data: context, error } = await auth.supabase
@@ -85,6 +76,7 @@ Deno.serve(async (req) => {
     if (!context && !clientPayload) return jsonResponse({ error: 'System profile is not calibrated yet.' }, 400);
 
     const defaults = getProviderDefaults();
+    aiModel = defaults.chatModel;
     const compactPayload = clientPayload ?? buildCompactSystemPayload('chat', context ?? {}, {
       type: 'user_message',
       summary: typeof body.message === 'string' ? body.message : 'User requested System guidance.',
@@ -119,10 +111,12 @@ Deno.serve(async (req) => {
       schema: chatSchema,
     });
 
+    await auth.logAiSuccess(aiModel);
     return jsonResponse({ ...reply, ai_provider: defaults.provider, ai_model: defaults.chatModel });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'System chat failed.';
     console.error('system-chat failed', error);
+    await logAiError?.(aiModel, error);
     return jsonResponse({ error: message }, 500);
   }
 });

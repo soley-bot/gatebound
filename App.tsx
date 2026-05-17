@@ -59,6 +59,7 @@ import { LevelUpModal } from './src/components/modals/LevelUpModal';
 import { QuestDetailModal } from './src/components/modals/QuestDetailModal';
 import { PenaltyModal, SystemDirectiveModal } from './src/components/modals/SystemModals';
 import { ShareCardModal } from './src/components/share/ShareCardModal';
+import type { ProofFormResult } from './src/components/ProofForm';
 import SystemChat from './src/components/SystemChat';
 import {
   SystemIcon,
@@ -92,6 +93,7 @@ import {
   GameState,
   Profile,
   Quest,
+  QuestCompletionProof,
   SkillKey,
   BaselineKey,
   PressureLevel,
@@ -105,19 +107,23 @@ import {
   TabKey,
   applySystemEvolutionFlavor,
   allocateLevelUp,
+  buildSystemContext,
   calculateCycleDeadline,
+  calculateLevel,
   completeQuest,
   createEmptyState,
   createLog,
   createQuestFromGeneratedInput,
   createStarterProfile,
   getNewlyUnlockedTitles,
+  getRecoveredMp,
   getSystemEvolutionCandidates,
   getSystemPersona,
   initializeProfile,
   initializeProfileWithQuests,
   normalizeSystemProtocol,
   normalizeSavedState,
+  recordProofReview,
   regenerateQuests,
   runDailyReset,
   systemPersonas,
@@ -127,6 +133,7 @@ import {
   getBossGateFlavorCandidates,
   useSkill,
 } from './src/system';
+import { SkillConfirmModal, type SkillRuntime } from './src/screens/skills/SkillModals';
 
 const tabs: TabKey[] = ['Status', 'Quests', 'Skills', 'Chat', 'Log', 'Settings'];
 
@@ -413,8 +420,11 @@ export default function App() {
               email={session?.user?.email ?? null}
               isGenerating={isGenerating}
               onSetTab={(tab) => setGame((state) => updateActiveTab(state, tab))}
-              onCompleteQuest={(questId) => {
-                setGame((state) => completeQuest(state, questId));
+              onCompleteQuest={(questId, proof) => {
+                setGame((state) => completeQuest(state, questId, proof));
+              }}
+              onRecordProofReview={(questId, proof) => {
+                setGame((state) => recordProofReview(state, questId, proof));
               }}
               onAllocateLevelUp={(allocation) => {
                 setGame((state) => allocateLevelUp(state, allocation));
@@ -612,6 +622,21 @@ function QuickScanScreen({
     </KeyboardAvoidingView>
   );
 }
+
+function toQuestCompletionProof(review?: ProofFormResult): QuestCompletionProof | undefined {
+  if (!review) return undefined;
+
+  return {
+    decision: review.decision,
+    note: review.note,
+    timerSeconds: review.timer_seconds,
+    quality: review.quality,
+    suggestedNextProof: review.suggested_next_proof,
+    reviewSource: review.review_source,
+    hasLocalPhoto: review.has_local_photo,
+  };
+}
+
 function MainApp({
   game,
   notice,
@@ -619,6 +644,7 @@ function MainApp({
   isGenerating,
   onSetTab,
   onCompleteQuest,
+  onRecordProofReview,
   onAllocateLevelUp,
   onUseSkill,
   onDailyReset,
@@ -640,7 +666,8 @@ function MainApp({
   email: string | null;
   isGenerating: boolean;
   onSetTab: (tab: TabKey) => void;
-  onCompleteQuest: (questId: string) => void;
+  onCompleteQuest: (questId: string, proof?: QuestCompletionProof) => void;
+  onRecordProofReview: (questId: string, proof: QuestCompletionProof) => void;
   onAllocateLevelUp: (allocation: AllocationInput) => void;
   onUseSkill: (skillKey: SkillKey, questId?: string) => void;
   onDailyReset: () => void;
@@ -663,6 +690,7 @@ function MainApp({
   const [directive, setDirective] = useState<SystemDirective | null>(null);
   const [directiveShareCard, setDirectiveShareCard] = useState<ShareCardData | null>(null);
   const [openShareCard, setOpenShareCard] = useState<ShareCardData | null>(null);
+  const [pendingSkillActivation, setPendingSkillActivation] = useState<{ skillKey: SkillKey; questId?: string } | null>(null);
   const [booting, setBooting] = useState(!game.bootShown);
   const [floatingText, setFloatingText] = useState<string | null>(null);
   const [chatKeyboardOpen, setChatKeyboardOpen] = useState(false);
@@ -670,6 +698,13 @@ function MainApp({
   const nextPendingDueAt = game.quests
     .filter((quest) => quest.status === 'pending')
     .reduce<number | null>((min, quest) => (min === null ? quest.dueAt : Math.min(min, quest.dueAt)), null);
+  const skillContext = buildSystemContext(game);
+  const confirmingSkill = pendingSkillActivation
+    ? game.skills.find((skill) => skill.key === pendingSkillActivation.skillKey) ?? null
+    : null;
+  const confirmingQuest = pendingSkillActivation?.questId
+    ? game.quests.find((quest) => quest.id === pendingSkillActivation.questId)
+    : undefined;
 
   useDailyResetCheck(game.lastResetAt, nextPendingDueAt, () => {
     if (game.quests.some((quest) => quest.status === 'pending')) {
@@ -744,14 +779,56 @@ function MainApp({
     });
   }
 
-  function completeFromModal(quest: Quest) {
-    const projectedState = completeQuest(game, quest.id);
-    const allComplete = projectedState.quests.every((item) => item.status !== 'pending');
+  function getSkillRuntime(skill: GameState['skills'][number]): SkillRuntime {
+    const effect = skillContext.skillEffects.find((item) => item.key === skill.key);
+    const effectiveCost = effect?.cost ?? skill.mpCost;
+    const effectiveCooldown = effect?.cooldownHours ?? skill.cooldownHours;
+    const onCooldown = skill.cooldownUntil !== null && skill.cooldownUntil > Date.now();
+    const cooldownRemaining = onCooldown && skill.cooldownUntil
+      ? Math.max(0, Math.ceil((skill.cooldownUntil - Date.now()) / 60000))
+      : 0;
+    const recoveredMp = getRecoveredMp(game, Date.now());
+    const blockedReason = !skill.unlocked
+      ? `LOCKED / ${skill.unlockRequirement}`
+      : onCooldown
+      ? `COOLDOWN / ${cooldownRemaining}m`
+      : recoveredMp < effectiveCost
+      ? `LOW MP / NEED ${effectiveCost}`
+      : null;
+
+    return {
+      effectiveCost,
+      effectiveCooldown,
+      onCooldown,
+      cooldownRemaining,
+      blockedReason,
+      ready: !blockedReason,
+    };
+  }
+
+  function confirmPendingSkillActivation() {
+    if (!pendingSkillActivation) return;
+
+    try {
+      onUseSkill(pendingSkillActivation.skillKey, pendingSkillActivation.questId);
+      setFloatingText('SKILL ACTIVE');
+    } catch (error) {
+      setFloatingText(error instanceof Error ? error.message : 'SKILL DENIED');
+    } finally {
+      setPendingSkillActivation(null);
+      setTimeout(() => setFloatingText(null), 1400);
+    }
+  }
+
+  function completeFromModal(quest: Quest, review?: ProofFormResult) {
+    const proof = toQuestCompletionProof(review);
+    const projectedState = completeQuest(game, quest.id, proof);
+    const allComplete = projectedState.quests.length > 0 && projectedState.quests.every((item) => item.status === 'complete');
     const shareKind: ShareCardKind | null = allComplete ? 'daily_clear' : projectedState.proofStreak > 0 && projectedState.proofStreak % 3 === 0 ? 'proof_streak' : null;
     const rewardFlavorRequests = getNewSystemRewardFlavorRequests(game, projectedState);
     const evolutionFlavorRequests = getSystemEvolutionCandidates(game, projectedState);
     successHaptic();
-    onCompleteQuest(quest.id);
+    onCompleteQuest(quest.id, proof);
     rewardFlavorRequests.forEach((request) => triggerSystemRewardFlavor(projectedState, request));
     evolutionFlavorRequests.forEach((request) => triggerSystemEvolutionFlavor(projectedState, request));
     triggerSystemDirective(allComplete ? 'daily_clear' : 'quest_completed', {
@@ -764,7 +841,7 @@ function MainApp({
     setOpenQuest(null);
     setFloatingText(`+${quest.xpReward} EXP`);
 
-    if (Math.floor((game.xp + quest.xpReward) / 200) + 1 > game.level) {
+    if (calculateLevel(projectedState.xp) > game.level) {
       setTimeout(() => {
         impactHaptic();
         setLevelUp(true);
@@ -834,17 +911,7 @@ function MainApp({
             game={game}
             onKeyboardChange={setChatKeyboardOpen}
             onOpenQuest={setOpenQuest}
-            onUseSkill={(skillKey, questId) => {
-              try {
-                onUseSkill(skillKey, questId);
-                setFloatingText('ACTION APPLIED');
-              } catch (error) {
-                setFloatingText(error instanceof Error ? error.message : 'ACTION DENIED');
-                setTimeout(() => setFloatingText(null), 1400);
-                throw error;
-              }
-              setTimeout(() => setFloatingText(null), 1400);
-            }}
+            onRequestSkillUse={(skillKey, questId) => setPendingSkillActivation({ skillKey, questId })}
           />
         ) : null}
         {game.activeTab === 'Log' ? (
@@ -911,14 +978,18 @@ function MainApp({
             summary: `Proof submitted for ${openQuest.title}.`,
           })}
           onClose={() => setOpenQuest(null)}
-          onProofReviewed={(decision) => {
+          onProofReviewed={(decision, review) => {
+            const proof = toQuestCompletionProof(review);
+            if (proof) {
+              onRecordProofReview(openQuest.id, proof);
+            }
             triggerSystemDirective('proof_reviewed', {
               questId: openQuest.id,
               proofDecision: decision,
               summary: `${openQuest.title} proof returned ${decision}.`,
             });
           }}
-          onVerify={() => completeFromModal(openQuest)}
+          onVerify={(review) => completeFromModal(openQuest, review)}
         />
       ) : null}
       {(levelUp || game.pendingAllocation) ? (
@@ -934,6 +1005,15 @@ function MainApp({
         />
       ) : null}
       {penalty ? <PenaltyModal details={game.lastPenalty} onClose={() => setPenalty(false)} /> : null}
+      {confirmingSkill ? (
+        <SkillConfirmModal
+          skill={confirmingSkill}
+          runtime={getSkillRuntime(confirmingSkill)}
+          targetQuest={confirmingQuest}
+          onClose={() => setPendingSkillActivation(null)}
+          onConfirm={confirmPendingSkillActivation}
+        />
+      ) : null}
       {directive && !levelUp && !penalty && !booting ? (
         <SystemDirectiveModal
           directive={directive}

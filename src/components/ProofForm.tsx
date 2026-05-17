@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Keyboard, Pressable, Text, TextInput, View, StyleSheet } from 'react-native';
 import { syncReviewProof } from '../sync';
 import { uploadProofPhoto } from '../backend';
@@ -23,30 +23,54 @@ type Props = {
   verificationRequirements: string;
   quest?: ProofQuestPayload;
   payload?: unknown;
-  onSubmitted: (result: { decision: Decision; reasoning: string }) => void;
+  onSubmitted: (result: ProofFormResult) => void;
   onCancel: () => void;
 };
 
-type ProofFormResult = {
+type ProofPhotoMetadata = {
+  local_uri: string;
+  storage_path?: string;
+  uploaded: boolean;
+  local_only: boolean;
+  source: 'camera' | 'library';
+  picked_at: number;
+  width?: number;
+  height?: number;
+  file_name?: string;
+  file_size?: number;
+  mime_type?: string;
+  upload_error?: string;
+};
+
+export type ProofFormResult = {
   decision: Decision;
   reasoning: string;
-  quality?: ProofQuality;
-  suggested_next_proof?: string;
+  quality: ProofQuality;
+  suggested_next_proof: string;
+  note: string;
+  timer_seconds?: number;
+  has_local_photo: boolean;
+  photo?: ProofPhotoMetadata;
+  review_source: 'ai' | 'local';
 };
 
 export default function ProofForm({ questId, questTitle, verificationRequirements, quest, payload, onSubmitted, onCancel }: Props) {
   const [note, setNote] = useState('');
   const [timerMinutes, setTimerMinutes] = useState('');
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<ProofPhotoMetadata | null>(null);
   const [picker] = useState<Picker | null>(() => loadPicker());
   const [phase, setPhase] = useState<'idle' | 'uploading' | 'submitting' | 'done' | 'fallback'>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [photoUploadError, setPhotoUploadError] = useState<string | null>(null);
   const [result, setResult] = useState<ProofFormResult | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const submitInFlightRef = useRef(false);
+  const acknowledgedRef = useRef(false);
   const proofRequirements = getProofRequirements(verificationRequirements, quest);
   const proofGuide = getProofGuide(proofRequirements);
 
   const canEdit = phase === 'idle' || phase === 'fallback';
-  const canSubmit = note.trim().length >= 10 && canEdit;
+  const canSubmit = note.trim().length >= 10 && canEdit && !submitInFlightRef.current;
 
   async function handlePickPhoto() {
     if (!picker) return;
@@ -63,9 +87,9 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
       }
       const res = await picker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
       if (res && !res.canceled) {
-        const uri = res.assets && res.assets[0] ? res.assets[0].uri : res.uri;
-        if (uri) {
-          setPhotoUri(uri);
+        const selectedPhoto = getPhotoMetadata(res, 'library');
+        if (selectedPhoto) {
+          setPhoto(selectedPhoto);
           successHaptic();
         }
       }
@@ -90,9 +114,9 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
       }
       const res = await picker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.75 });
       if (res && !res.canceled) {
-        const uri = res.assets && res.assets[0] ? res.assets[0].uri : res.uri;
-        if (uri) {
-          setPhotoUri(uri);
+        const selectedPhoto = getPhotoMetadata(res, 'camera');
+        if (selectedPhoto) {
+          setPhoto(selectedPhoto);
           successHaptic();
         }
       }
@@ -103,31 +127,36 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
   }
 
   async function handleSubmit() {
+    if (!canSubmit || submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
     Keyboard.dismiss();
     tapHaptic();
     setError(null);
+    setPhotoUploadError(null);
+    let uploadWarning: string | undefined;
     let photoPath: string | undefined;
-    if (photoUri) {
+    if (photo) {
       setPhase('uploading');
       try {
-        const upload = await uploadProofPhoto(photoUri, questId);
+        const upload = await uploadProofPhoto(photo.local_uri, questId);
         if (upload.error || !upload.path) {
-          setError(`UPLOAD FAILED - ${upload.error ?? 'unknown error'}`);
+          uploadWarning = upload.error ?? 'Photo upload failed.';
+          setPhotoUploadError(uploadWarning);
           warningHaptic();
-          setPhase('idle');
-          return;
+        } else {
+          photoPath = upload.path;
         }
-        photoPath = upload.path;
-      } catch {
-        setError('UPLOAD FAILED - PLEASE TRY AGAIN');
+      } catch (uploadError) {
+        uploadWarning = uploadError instanceof Error ? uploadError.message : 'Photo upload failed.';
+        setPhotoUploadError(uploadWarning);
         warningHaptic();
-        setPhase('idle');
-        return;
       }
     }
     setPhase('submitting');
     const minutes = timerMinutes.trim().length > 0 ? Number(timerMinutes) : undefined;
     const timerSeconds = Number.isFinite(minutes as number) ? Math.max(0, Math.round((minutes as number) * 60)) : undefined;
+    const proofNote = note.trim();
+    const proofPhoto = buildPhotoResult(photo, photoPath, uploadWarning);
     let response: {
       decision: string;
       reasoning: string;
@@ -139,7 +168,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
     try {
       response = await syncReviewProof({
         quest_id: questId,
-        note: note.trim(),
+        note: proofNote,
         photo_path: photoPath,
         timer_seconds: timerSeconds,
         quest,
@@ -151,29 +180,55 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
     if (!response || response.error) {
       setError(formatProofError(response?.error));
       setPhase('fallback');
+      submitInFlightRef.current = false;
       warningHaptic();
       return;
     }
+    const proofQuality = response.quality ?? getFallbackQuality(response.decision);
     setResult({
       decision: response.decision as Decision,
       reasoning: response.reasoning,
-      quality: response.quality,
-      suggested_next_proof: response.suggested_next_proof,
+      quality: proofQuality,
+      suggested_next_proof: response.suggested_next_proof ?? getFallbackSuggestion(proofQuality),
+      note: proofNote,
+      timer_seconds: timerSeconds,
+      has_local_photo: Boolean(proofPhoto),
+      photo: proofPhoto,
+      review_source: 'ai',
     });
     setPhase('done');
+    submitInFlightRef.current = false;
     response.decision === 'accepted' ? successHaptic() : warningHaptic();
   }
 
   function handleLocalAccept() {
+    if (result || submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
     Keyboard.dismiss();
     tapHaptic();
-    const fallback = { decision: 'accepted' as Decision, reasoning: 'Completed locally. Reward granted without AI review.' };
+    const minutes = timerMinutes.trim().length > 0 ? Number(timerMinutes) : undefined;
+    const timerSeconds = Number.isFinite(minutes as number) ? Math.max(0, Math.round((minutes as number) * 60)) : undefined;
+    const fallback = {
+      decision: 'accepted' as Decision,
+      reasoning: 'Completed locally. Reward granted without AI review.',
+      quality: 'accepted_weak' as ProofQuality,
+      suggested_next_proof: 'Use AI proof check later for stronger review feedback.',
+      note: note.trim(),
+      timer_seconds: timerSeconds,
+      has_local_photo: Boolean(photo),
+      photo: buildPhotoResult(photo, undefined, photoUploadError ?? undefined),
+      review_source: 'local' as const,
+    };
     setResult(fallback);
     setPhase('done');
+    submitInFlightRef.current = false;
   }
 
   function handleAcknowledge() {
     Keyboard.dismiss();
+    if (!result || acknowledgedRef.current) return;
+    acknowledgedRef.current = true;
+    setAcknowledged(true);
     if (result) onSubmitted(result);
   }
 
@@ -182,6 +237,10 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
     tapHaptic();
     setResult(null);
     setError(null);
+    setPhotoUploadError(null);
+    setAcknowledged(false);
+    acknowledgedRef.current = false;
+    submitInFlightRef.current = false;
     setPhase('idle');
   }
 
@@ -191,6 +250,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
   }
 
   function handleRetryAiCheck() {
+    if (submitInFlightRef.current) return;
     setError(null);
     setPhase('idle');
     tapHaptic();
@@ -297,7 +357,11 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
                 <Text style={styles.lockedSub}>Install expo-image-picker</Text>
               </View>
             )}
-            {photoUri ? <Text style={styles.helper} numberOfLines={1}>Photo ready.</Text> : null}
+            {photo ? (
+              <Text style={styles.helper} numberOfLines={1}>
+                {photo.storage_path ? 'Photo uploaded.' : 'Photo ready locally.'}
+              </Text>
+            ) : null}
           </View>
         </>
       ) : null}
@@ -322,6 +386,7 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
             </Pressable>
             <Pressable
               onPress={handleLocalAccept}
+              disabled={submitInFlightRef.current}
               style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
             >
               <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>COMPLETE LOCALLY</Text>
@@ -353,7 +418,8 @@ export default function ProofForm({ questId, questTitle, verificationRequirement
             ) : null}
             <Pressable
               onPress={handleAcknowledge}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              disabled={acknowledged}
+              style={({ pressed }) => [styles.primaryButton, acknowledged && styles.primaryButtonDisabled, pressed && styles.pressed]}
             >
               <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
                 {result.decision === 'accepted' ? 'COMPLETE QUEST' : 'CLOSE REVIEW'}
@@ -379,6 +445,54 @@ function formatProofError(error?: string) {
   if (/limit/i.test(error)) return 'Daily AI check limit reached. You can still complete locally.';
   if (/network|fetch|timeout/i.test(error)) return 'Network issue. Try AI again or complete locally.';
   return error.length > 120 ? `${error.slice(0, 117).trim()}...` : error;
+}
+
+function getPhotoMetadata(result: any, source: ProofPhotoMetadata['source']): ProofPhotoMetadata | null {
+  const asset = result?.assets?.[0] ?? result;
+  const uri = typeof asset?.uri === 'string' ? asset.uri : null;
+  if (!uri) return null;
+
+  return {
+    local_uri: uri,
+    uploaded: false,
+    local_only: true,
+    source,
+    picked_at: Date.now(),
+    width: typeof asset.width === 'number' ? asset.width : undefined,
+    height: typeof asset.height === 'number' ? asset.height : undefined,
+    file_name: typeof asset.fileName === 'string' ? asset.fileName : undefined,
+    file_size: typeof asset.fileSize === 'number' ? asset.fileSize : undefined,
+    mime_type: typeof asset.mimeType === 'string' ? asset.mimeType : undefined,
+  };
+}
+
+function buildPhotoResult(
+  photo: ProofPhotoMetadata | null,
+  storagePath?: string,
+  uploadError?: string,
+): ProofPhotoMetadata | undefined {
+  if (!photo) return undefined;
+
+  return {
+    ...photo,
+    storage_path: storagePath,
+    uploaded: Boolean(storagePath),
+    local_only: !storagePath,
+    upload_error: uploadError,
+  };
+}
+
+function getFallbackQuality(decision: string): ProofQuality {
+  if (decision === 'accepted') return 'accepted_strong';
+  if (decision === 'rejected') return 'rejected';
+  return 'needs_more_detail';
+}
+
+function getFallbackSuggestion(quality: ProofQuality) {
+  if (quality === 'accepted_strong') return 'Keep using this proof style.';
+  if (quality === 'accepted_weak') return 'Add one clearer detail next time: time, result, or photo.';
+  if (quality === 'needs_more_detail') return 'Add what you did, when you did it, and one visible proof.';
+  return 'Retry with a clearer note, timer, or photo proof.';
 }
 
 function getProofRequirements(verificationRequirements: string, quest?: ProofQuestPayload) {
@@ -639,6 +753,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  primaryButtonDisabled: {
+    opacity: 0.45,
   },
   secondaryButton: {
     flex: 1,

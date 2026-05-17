@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Sharing from 'expo-sharing';
 import { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 
 import { ShareCardData, getShareCardReason } from '../../shareCard';
@@ -29,7 +29,13 @@ export function ShareCardModal({
   const cardRef = useRef<View>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const { width, height } = useWindowDimensions();
   const accent = accentColors[card.accent];
+  const cardScale = Math.min(1, (width - 72) / 292, (height * 0.56) / 508);
+  const previewSize = {
+    width: 292 * cardScale,
+    height: 508 * cardScale,
+  };
 
   async function handleShare() {
     if (!cardRef.current || busy) return;
@@ -62,46 +68,54 @@ export function ShareCardModal({
   return (
     <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.9)">
       <PanelIn style={styles.modal}>
-        <View collapsable={false} ref={cardRef} style={styles.captureSurface}>
-          <LinearGradient
-            colors={['#020617', '#061A33', '#071830']}
-            style={styles.card}
-          >
-            <View style={[styles.gateGlow, { borderColor: accent.strong, shadowColor: accent.glow }]} />
-            <View style={[styles.gridPlane, { borderColor: accent.strong }]} />
-            <View style={styles.cardHeader}>
-              <View style={[styles.sigil, { borderColor: accent.glow, backgroundColor: accent.soft }]}>
-                <SystemIcon name="radar" size={22} color="#E0FCFF" />
-              </View>
-              <View>
-                <Text style={styles.brand}>GATEBOUND</Text>
-                <Text style={[styles.cardLabel, { color: accent.glow }]}>{card.label}</Text>
-              </View>
-            </View>
+        <ScrollView
+          style={styles.modalScroller}
+          contentContainerStyle={styles.modalScrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={[styles.previewFrame, previewSize]}>
+            <View collapsable={false} ref={cardRef} style={[styles.captureSurface, { transform: [{ scale: cardScale }] }]}>
+              <LinearGradient
+                colors={['#020617', '#061A33', '#071830']}
+                style={styles.card}
+              >
+                <View style={[styles.gateGlow, { borderColor: accent.strong, shadowColor: accent.glow }]} />
+                <View style={[styles.gridPlane, { borderColor: accent.strong }]} />
+                <View style={styles.cardHeader}>
+                  <View style={[styles.sigil, { borderColor: accent.glow, backgroundColor: accent.soft }]}>
+                    <SystemIcon name="radar" size={22} color="#E0FCFF" />
+                  </View>
+                  <View>
+                    <Text style={styles.brand}>GATEBOUND</Text>
+                    <Text style={[styles.cardLabel, { color: accent.glow }]}>{card.label}</Text>
+                  </View>
+                </View>
 
-            <View style={styles.heroBlock}>
-              <Text style={[styles.headline, { textShadowColor: accent.glow }]}>{card.headline}</Text>
-              <Text style={styles.rankLine}>{card.rankLine}</Text>
-            </View>
+                <View style={styles.heroBlock}>
+                  <Text style={[styles.headline, { textShadowColor: accent.glow }]}>{card.headline}</Text>
+                  <Text style={styles.rankLine}>{card.rankLine}</Text>
+                </View>
 
-            <View style={styles.dataPanel}>
-              <ShareMetric label="TITLE" value={card.titleLine} />
-              <ShareMetric label="SIGNAL" value={card.statLine} />
-              <ShareMetric label="CHAIN" value={card.streakLine} />
-            </View>
+                <View style={styles.dataPanel}>
+                  <ShareMetric label="TITLE" value={card.titleLine} />
+                  <ShareMetric label="SIGNAL" value={card.statLine} />
+                  <ShareMetric label="CHAIN" value={card.streakLine} />
+                </View>
 
-            <View style={styles.cardFooter}>
-              <Text style={styles.footerText}>{card.footer}</Text>
-              <Text style={styles.privateText}>{card.privacyLine.toUpperCase()}</Text>
+                <View style={styles.cardFooter}>
+                  <Text style={styles.footerText}>{card.footer}</Text>
+                  <Text style={styles.privateText}>{card.privacyLine.toUpperCase()}</Text>
+                </View>
+              </LinearGradient>
             </View>
-          </LinearGradient>
-        </View>
+          </View>
 
-        <Panel>
-          <Text style={styles.privacyLabel}>SHARE PREVIEW</Text>
-          <Text style={styles.privacyText}>{getShareCardReason(card.kind)}</Text>
-          {message ? <Text style={styles.errorText}>{message}</Text> : null}
-        </Panel>
+          <Panel>
+            <Text style={styles.privacyLabel}>SHARE PREVIEW</Text>
+            <Text style={styles.privacyText}>{getShareCardReason(card.kind)}</Text>
+            {message ? <Text style={styles.errorText}>{message}</Text> : null}
+          </Panel>
+        </ScrollView>
 
         <View style={styles.actions}>
           <Pressable onPress={onClose} style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}>
@@ -136,11 +150,30 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 390,
     maxHeight: '94%',
+    minHeight: 0,
     alignItems: 'stretch',
     gap: 12,
   },
-  captureSurface: {
+  modalScroller: {
+    flexShrink: 1,
+    minHeight: 0,
+  },
+  modalScrollContent: {
+    alignItems: 'stretch',
+    gap: 12,
+    paddingBottom: 2,
+  },
+  previewFrame: {
+    alignSelf: 'center',
     alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  captureSurface: {
+    width: 292,
+    height: 508,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   card: {
     width: 292,
@@ -291,6 +324,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
   },
   actions: {
+    flexShrink: 0,
     flexDirection: 'row',
     gap: 10,
   },

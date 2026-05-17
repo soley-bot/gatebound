@@ -1,5 +1,5 @@
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
-import { corsHeaders, createServiceClient, enforceDailyAiLimit, jsonResponse, requireUser } from '../_shared/http.ts';
+import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess } from '../_shared/http.ts';
 import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
 
 const ALLOWED_EVENTS = ['quest_completed', 'level_up', 'title_unlocked', 'daily_reset', 'proof_reviewed', 'daily_clear'] as const;
@@ -44,16 +44,23 @@ const directiveSchema = {
 };
 
 Deno.serve(async (req) => {
+  let logAiError: ((model: string, error: unknown) => Promise<void>) | null = null;
+  let aiModel = 'none';
+
   try {
     if (req.method === 'OPTIONS') {
       return new Response('ok', { headers: corsHeaders });
     }
 
-    const auth = await requireUser(req);
+    const auth = await requireAiAccess(req, {
+      functionName: 'generate-system-directive',
+      maxRequests: 40,
+      lockedMessage: 'System directive AI is not enabled for this account.',
+      limitMessage: 'Daily System directive limit reached.',
+      allowedEmailEnvVars: ['SYSTEM_DIRECTIVE_ALLOWED_EMAILS', 'SYSTEM_CHAT_ALLOWED_EMAILS', 'AI_CHAT_ALLOWED_EMAILS'],
+    });
     if ('error' in auth) return auth.error;
-
-    const allowed = await enforceDailyAiLimit(auth.user.id, 'generate-system-directive', 40);
-    if (!allowed) return jsonResponse({ error: 'Daily System directive limit reached.' }, 429);
+    logAiError = auth.logAiError;
 
     const body = await req.json();
     const eventType = normalizeEventType(body.event_type);
@@ -71,6 +78,7 @@ Deno.serve(async (req) => {
     if (error) return jsonResponse({ error: error.message }, 400);
 
     const defaults = getProviderDefaults();
+    aiModel = defaults.chatModel;
     const clientPayload = body.payload && JSON.stringify(body.payload).length <= TOKEN_BUDGET.totalMaxBytes
       ? body.payload
       : null;
@@ -97,6 +105,7 @@ Deno.serve(async (req) => {
       },
       schema: directiveSchema,
     });
+    await auth.logAiSuccess(aiModel);
 
     const directive = normalizeDirective(generated.directive, eventType);
     const service = createServiceClient();
@@ -139,6 +148,7 @@ Deno.serve(async (req) => {
     });
   } catch (error) {
     console.error('generate-system-directive failed', error);
+    await logAiError?.(aiModel, error);
     return jsonResponse({
       error: error instanceof Error ? error.message : 'Unknown System directive failure.',
     }, 500);

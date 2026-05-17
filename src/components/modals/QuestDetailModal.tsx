@@ -2,7 +2,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } fro
 import { useState } from 'react';
 
 import { styles } from '../../appStyles';
-import ProofForm from '../ProofForm';
+import ProofForm, { type ProofFormResult } from '../ProofForm';
 import { BracketLabel, StripeDivider } from '../app-shell/HudPrimitives';
 import { Overlay, SystemButton } from '../app-shell/ShellPrimitives';
 import type { ProofDecision, Quest } from '../../system';
@@ -17,8 +17,8 @@ export function QuestDetailModal({
   quest: Quest;
   proofPayload?: unknown;
   onClose: () => void;
-  onProofReviewed: (decision: ProofDecision) => void;
-  onVerify: () => void;
+  onProofReviewed: (decision: ProofDecision, review?: ProofFormResult) => void;
+  onVerify: (review?: ProofFormResult) => void;
 }) {
   const [showProof, setShowProof] = useState(false);
 
@@ -43,6 +43,8 @@ export function QuestDetailModal({
                 style={styles.modalScroll}
                 contentContainerStyle={styles.modalScrollContent}
                 showsVerticalScrollIndicator={false}
+                nestedScrollEnabled
+                keyboardDismissMode="interactive"
                 keyboardShouldPersistTaps="handled"
               >
                 <ProofForm
@@ -60,10 +62,11 @@ export function QuestDetailModal({
                   payload={proofPayload}
                   onSubmitted={(result) => {
                     setShowProof(false);
-                    onProofReviewed(result.decision);
                     if (result.decision === 'accepted') {
-                      onVerify();
+                      onVerify(result);
+                      return;
                     }
+                    onProofReviewed(result.decision, result);
                   }}
                   onCancel={() => setShowProof(false)}
                 />

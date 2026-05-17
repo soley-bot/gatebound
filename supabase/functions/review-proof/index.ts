@@ -1,4 +1,4 @@
-import { corsHeaders, createServiceClient, enforceDailyAiLimit, jsonResponse, requireUser } from '../_shared/http.ts';
+import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess } from '../_shared/http.ts';
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
 import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
 
@@ -41,11 +41,14 @@ Deno.serve(async (req) => {
 });
 
 async function handleReviewProof(req: Request) {
-  const auth = await requireUser(req);
+  const auth = await requireAiAccess(req, {
+    functionName: 'review-proof',
+    maxRequests: 20,
+    lockedMessage: 'AI proof review is not enabled for this account.',
+    limitMessage: 'Daily proof review limit reached.',
+    allowedEmailEnvVars: ['SYSTEM_PROOF_ALLOWED_EMAILS', 'AI_PROOF_ALLOWED_EMAILS', 'SYSTEM_CHAT_ALLOWED_EMAILS', 'AI_CHAT_ALLOWED_EMAILS'],
+  });
   if ('error' in auth) return auth.error;
-
-  const allowed = await enforceDailyAiLimit(auth.user.id, 'review-proof', 20);
-  if (!allowed) return jsonResponse({ error: 'Daily proof review limit reached.' }, 429);
 
   const body = await req.json();
   const service = createServiceClient();
@@ -150,8 +153,10 @@ async function handleReviewProof(req: Request) {
       suggested_next_proof: string;
       system_log: string;
     };
+    await auth.logAiSuccess(aiModel);
   } catch (error) {
     console.error('[review-proof] primary proof model failed', error);
+    await auth.logAiError(aiModel, error);
 
     if (defaults.chatModel === defaults.proofModel) {
       return jsonResponse({ error: toUserFacingAiError(error) }, 502);
@@ -172,8 +177,10 @@ async function handleReviewProof(req: Request) {
         suggested_next_proof: string;
         system_log: string;
       };
+      await auth.logAiSuccess(aiModel);
     } catch (fallbackError) {
       console.error('[review-proof] fallback model failed', fallbackError);
+      await auth.logAiError(aiModel, fallbackError);
       return jsonResponse({ error: toUserFacingAiError(fallbackError) }, 502);
     }
   }

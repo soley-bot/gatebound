@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   buildSystemContext,
+  getRecoveredMp,
   getSkillUnlockClue,
   getTitleProgress,
   getTitleUnlockClue,
@@ -85,6 +86,7 @@ export default function SkillsScreen({
     const effect = skillEffects.find((item) => item.key === skill.key);
     const effectiveCost = effect?.cost ?? skill.mpCost;
     const effectiveCooldown = effect?.cooldownHours ?? skill.cooldownHours;
+    const recoveredMp = getRecoveredMp(game, now);
     const onCooldown = skill.cooldownUntil !== null && skill.cooldownUntil > now;
     const cooldownRemaining = onCooldown && skill.cooldownUntil
       ? Math.max(0, Math.ceil((skill.cooldownUntil - now) / 60000))
@@ -93,7 +95,7 @@ export default function SkillsScreen({
       ? `LOCKED / ${skill.unlockRequirement}`
       : onCooldown
       ? `COOLDOWN / ${cooldownRemaining}m`
-      : game.mp < effectiveCost
+      : recoveredMp < effectiveCost
       ? `LOW MP / NEED ${effectiveCost}`
       : null;
 

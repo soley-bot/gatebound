@@ -2,10 +2,15 @@ import { useState } from 'react';
 import { Pressable, Text, TextInput, View, type TextInputProps } from 'react-native';
 
 import {
+  type BaselineKey,
   getSystemPersona,
+  type ProofStyle,
+  type PressureLevel,
   systemPersonas,
   type SystemPersonaKey,
 } from '../../system';
+import type { SettingsAccess } from '../../settingsAccess';
+import type { AiAllowedUser } from '../../backend';
 import {
   formatReminderTime,
   getReminderCapabilityCopy,
@@ -16,6 +21,37 @@ import { Panel } from './Panel';
 import { styles } from './styles';
 
 const placeholderTextColor = 'rgba(186, 230, 253, 0.35)';
+
+type Option<T extends string> = {
+  value: T;
+  label: string;
+  detail: string;
+};
+
+const baselineOptions: Option<BaselineKey>[] = [
+  { value: 'beginner', label: 'Beginner', detail: 'Lower starting stats' },
+  { value: 'intermediate', label: 'Intermediate', detail: 'Balanced start' },
+  { value: 'advanced', label: 'Advanced', detail: 'Higher starting stats' },
+];
+
+const pressureOptions: Option<PressureLevel>[] = [
+  { value: 'low', label: 'Low', detail: 'Gentler quest pressure' },
+  { value: 'standard', label: 'Standard', detail: 'Balanced pressure' },
+  { value: 'hard', label: 'Hard', detail: 'Stricter quest pressure' },
+];
+
+const proofStyleOptions: Option<ProofStyle>[] = [
+  { value: 'note', label: 'Note', detail: 'Written proof first' },
+  { value: 'photo', label: 'Photo', detail: 'Visual proof first' },
+  { value: 'timer', label: 'Timer', detail: 'Time proof first' },
+  { value: 'mixed', label: 'Mixed', detail: 'Flexible proof' },
+];
+
+const allowlistRoleOptions: Option<AiAllowedUser['role']>[] = [
+  { value: 'tester', label: 'Tester', detail: 'AI access only' },
+  { value: 'developer', label: 'Developer', detail: 'AI and dev settings' },
+  { value: 'admin', label: 'Admin', detail: 'Can manage access' },
+];
 
 type FieldProps = Pick<
   TextInputProps,
@@ -55,9 +91,48 @@ function SettingsField({
   );
 }
 
+export function SettingsAccessPanel({
+  access,
+  email,
+  isSupabaseConfigured,
+}: {
+  access: SettingsAccess;
+  email: string | null;
+  isSupabaseConfigured: boolean;
+}) {
+  return (
+    <Panel title="SETTINGS / MODE">
+      <View style={styles.modeHeaderRow}>
+        <View style={styles.modeCopy}>
+          <Text style={styles.modeTitle}>{access.label}</Text>
+          <Text style={styles.body}>{access.description}</Text>
+        </View>
+        <View style={[styles.modeBadge, access.isDeveloperMode && styles.modeBadgeDeveloper]}>
+          <Text style={styles.modeBadgeText}>{access.mode.toUpperCase()}</Text>
+        </View>
+      </View>
+      <View style={styles.modeStatusGrid}>
+        <StatusPill label="Account" value={email ? 'Signed in' : 'Local only'} />
+        <StatusPill label="Cloud" value={isSupabaseConfigured ? 'Ready' : 'Off'} />
+        <StatusPill label="AI" value={access.isDeveloperMode ? 'Enabled' : 'Local fallback'} />
+      </View>
+    </Panel>
+  );
+}
+
+function StatusPill({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.statusPill}>
+      <Text style={styles.statusPillLabel}>{label}</Text>
+      <Text style={styles.statusPillValue} numberOfLines={1}>{value}</Text>
+    </View>
+  );
+}
+
 type AccountPanelProps = {
   email: string | null;
   isSupabaseConfigured: boolean;
+  isDeveloperMode: boolean;
   authEmail: string;
   authPassword: string;
   authBusy: boolean;
@@ -80,6 +155,7 @@ type AccountPanelProps = {
 export function AccountPanel({
   email,
   isSupabaseConfigured,
+  isDeveloperMode,
   authEmail,
   authPassword,
   authBusy,
@@ -106,6 +182,11 @@ export function AccountPanel({
           <View style={styles.readOnly}>
             <Text style={styles.readOnlyText}>{email}</Text>
           </View>
+          {!isDeveloperMode ? (
+            <Text style={styles.body}>
+              This account is in player mode. Dev backup, reset, and AI controls are hidden in this beta.
+            </Text>
+          ) : null}
           <View style={styles.authActionRow}>
             <Pressable
               onPress={onResetPassword}
@@ -136,7 +217,7 @@ export function AccountPanel({
       ) : (
         <>
           <Text style={styles.body}>
-            Your progress stays on this phone. Sign in only when you want a cloud backup.
+            Your progress stays on this phone. Sign in if you are using an approved beta account.
           </Text>
           {!isSupabaseConfigured ? (
             <Text style={styles.errorText}>CLOUD BACKUP IS NOT AVAILABLE IN THIS BUILD</Text>
@@ -188,42 +269,44 @@ export function AccountPanel({
           </View>
         </>
       )}
-      <View style={styles.cacheActionRow}>
-        <Pressable
-          onPress={onCloudBackup}
-          disabled={syncing}
-          style={({ pressed }) => [
-            styles.cacheButton,
-            syncing && styles.disabledButton,
-            pressed && styles.buttonPressed,
-          ]}
-        >
-          <Text
-            style={styles.secondaryButtonText}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.62}
+      {isDeveloperMode ? (
+        <View style={styles.cacheActionRow}>
+          <Pressable
+            onPress={onCloudBackup}
+            disabled={syncing}
+            style={({ pressed }) => [
+              styles.cacheButton,
+              syncing && styles.disabledButton,
+              pressed && styles.buttonPressed,
+            ]}
           >
-            {syncing ? 'UPLOADING...' : email ? 'BACK UP TO CLOUD' : 'SIGN IN TO BACK UP'}
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={onResetLocal}
-          style={({ pressed }) => [
-            styles.cacheDangerButton,
-            pressed && styles.buttonPressed,
-          ]}
-        >
-          <Text
-            style={styles.dangerButtonText}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.62}
+            <Text
+              style={styles.secondaryButtonText}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.62}
+            >
+              {syncing ? 'UPLOADING...' : email ? 'BACK UP TO CLOUD' : 'SIGN IN TO BACK UP'}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={onResetLocal}
+            style={({ pressed }) => [
+              styles.cacheDangerButton,
+              pressed && styles.buttonPressed,
+            ]}
           >
-            RESET
-          </Text>
-        </Pressable>
-      </View>
+            <Text
+              style={styles.dangerButtonText}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.62}
+            >
+              RESET
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
       {authError ? <Text style={styles.errorText}>{authError}</Text> : null}
       {authMessage ? <Text style={styles.successText}>{authMessage}</Text> : null}
       {syncError ? <Text style={styles.errorText}>{syncError}</Text> : null}
@@ -389,6 +472,7 @@ type NotificationsPanelProps = {
   onEnable: () => void;
   onDisable: () => void;
   capabilityModel: PhoneCapabilityModel;
+  showCapabilityDetails: boolean;
 };
 
 export function NotificationsPanel({
@@ -400,6 +484,7 @@ export function NotificationsPanel({
   onEnable,
   onDisable,
   capabilityModel,
+  showCapabilityDetails,
 }: NotificationsPanelProps) {
   const timeLabel = formatReminderTime(preference);
   const visibleCapabilities = capabilityModel.current.filter((capability) =>
@@ -448,19 +533,25 @@ export function NotificationsPanel({
           </Pressable>
         </View>
       </View>
-      <View style={styles.capabilityList}>
-        {visibleCapabilities.map((capability) => (
-          <View key={capability.key} style={styles.capabilityRow}>
-            <Text style={styles.capabilityName} numberOfLines={1}>{capability.label}</Text>
-            <Text style={styles.capabilityStatus} numberOfLines={1}>
-              {capability.status === 'active' ? 'LOCAL' : 'ASKS FIRST'}
-            </Text>
-          </View>
-        ))}
-        <Text style={styles.capabilityLocked}>
-          Calendar and health access are locked for later.
+      {showCapabilityDetails ? (
+        <View style={styles.capabilityList}>
+          {visibleCapabilities.map((capability) => (
+            <View key={capability.key} style={styles.capabilityRow}>
+              <Text style={styles.capabilityName} numberOfLines={1}>{capability.label}</Text>
+              <Text style={styles.capabilityStatus} numberOfLines={1}>
+                {capability.status === 'active' ? 'LOCAL' : 'ASKS FIRST'}
+              </Text>
+            </View>
+          ))}
+          <Text style={styles.capabilityLocked}>
+            Calendar and health access are locked for later.
+          </Text>
+        </View>
+      ) : (
+        <Text style={styles.reminderPrivacyCopy}>
+          This is only a local phone reminder. It does not change your quest deadline.
         </Text>
-      </View>
+      )}
       <View style={styles.authActionRow}>
         <Pressable
           onPress={onEnable}
@@ -492,6 +583,190 @@ export function NotificationsPanel({
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
       {message ? <Text style={styles.successText}>{message}</Text> : null}
     </Panel>
+  );
+}
+
+type AiAllowlistPanelProps = {
+  users: AiAllowedUser[];
+  email: string;
+  role: AiAllowedUser['role'];
+  busy: boolean;
+  message: string | null;
+  error: string | null;
+  onEmailChange: (value: string) => void;
+  onRoleChange: (value: AiAllowedUser['role']) => void;
+  onRefresh: () => void;
+  onAdd: () => void;
+  onRemove: (email: string) => void;
+};
+
+export function AiAllowlistPanel({
+  users,
+  email,
+  role,
+  busy,
+  message,
+  error,
+  onEmailChange,
+  onRoleChange,
+  onRefresh,
+  onAdd,
+  onRemove,
+}: AiAllowlistPanelProps) {
+  return (
+    <Panel title="DEV / AI ACCESS">
+      <Text style={styles.body}>
+        Manage the server-side AI allowlist. Only approved emails can spend remote AI calls.
+      </Text>
+      <SettingsField
+        label="APPROVED EMAIL"
+        value={email}
+        onChangeText={onEmailChange}
+        autoCapitalize="none"
+        keyboardType="email-address"
+        placeholder="tester@example.com"
+        spaced
+      />
+      <OptionGroup
+        label="ROLE"
+        options={allowlistRoleOptions}
+        value={role}
+        onChange={onRoleChange}
+      />
+      <View style={styles.authActionRow}>
+        <Pressable
+          onPress={onAdd}
+          disabled={busy}
+          style={({ pressed }) => [
+            styles.splitButton,
+            busy && styles.disabledButton,
+            pressed && styles.buttonPressed,
+          ]}
+        >
+          <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62}>
+            {busy ? 'WAIT' : 'ADD / UPDATE'}
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={onRefresh}
+          disabled={busy}
+          style={({ pressed }) => [
+            styles.splitButtonAlt,
+            busy && styles.disabledButton,
+            pressed && styles.buttonPressed,
+          ]}
+        >
+          <Text style={styles.secondaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62}>
+            REFRESH
+          </Text>
+        </Pressable>
+      </View>
+      <View style={styles.allowlistRows}>
+        {users.length > 0 ? users.map((user) => (
+          <View key={user.email} style={styles.allowlistRow}>
+            <View style={styles.allowlistCopy}>
+              <Text style={styles.allowlistEmail} numberOfLines={1}>{user.email}</Text>
+              <Text style={styles.allowlistRole}>{user.role.toUpperCase()}</Text>
+            </View>
+            <Pressable
+              onPress={() => onRemove(user.email)}
+              disabled={busy}
+              style={({ pressed }) => [
+                styles.allowlistRemoveButton,
+                busy && styles.disabledButton,
+                pressed && styles.buttonPressed,
+              ]}
+            >
+              <Text style={styles.dangerButtonText}>REMOVE</Text>
+            </Pressable>
+          </View>
+        )) : (
+          <Text style={styles.goalSummary}>No approved AI users loaded yet.</Text>
+        )}
+      </View>
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {message ? <Text style={styles.successText}>{message}</Text> : null}
+    </Panel>
+  );
+}
+
+type AdvancedGamePanelProps = {
+  baseline: BaselineKey;
+  pressureLevel: PressureLevel;
+  proofStyle: ProofStyle;
+  onBaselineChange: (value: BaselineKey) => void;
+  onPressureLevelChange: (value: PressureLevel) => void;
+  onProofStyleChange: (value: ProofStyle) => void;
+};
+
+export function AdvancedGamePanel({
+  baseline,
+  pressureLevel,
+  proofStyle,
+  onBaselineChange,
+  onPressureLevelChange,
+  onProofStyleChange,
+}: AdvancedGamePanelProps) {
+  return (
+    <Panel title="DEV / GAME RULES">
+      <Text style={styles.body}>
+        Developer-only profile knobs. These shape future quest generation and proof expectations.
+      </Text>
+      <OptionGroup
+        label="STARTING BASELINE"
+        options={baselineOptions}
+        value={baseline}
+        onChange={onBaselineChange}
+      />
+      <OptionGroup
+        label="PRESSURE"
+        options={pressureOptions}
+        value={pressureLevel}
+        onChange={onPressureLevelChange}
+      />
+      <OptionGroup
+        label="PROOF DEFAULT"
+        options={proofStyleOptions}
+        value={proofStyle}
+        onChange={onProofStyleChange}
+      />
+      <Text style={styles.advancedHint}>Use Save Profile below to persist these changes.</Text>
+    </Panel>
+  );
+}
+
+function OptionGroup<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: Option<T>[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <View style={styles.optionGroup}>
+      <Text style={styles.label}>{label}</Text>
+      <View style={styles.optionGrid}>
+        {options.map((option) => {
+          const selected = option.value === value;
+          return (
+            <Pressable
+              key={option.value}
+              onPress={() => onChange(option.value)}
+              style={[styles.optionTile, selected && styles.optionTileSelected]}
+            >
+              <Text style={[styles.optionTitle, selected && styles.optionTitleSelected]} numberOfLines={1}>
+                {option.label}
+              </Text>
+              <Text style={styles.optionDetail} numberOfLines={2}>{option.detail}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
   );
 }
 

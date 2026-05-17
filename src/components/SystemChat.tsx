@@ -17,12 +17,12 @@ export default function SystemChat({
   game,
   onKeyboardChange,
   onOpenQuest,
-  onUseSkill,
+  onRequestSkillUse,
 }: {
   game: GameState;
   onKeyboardChange?: (open: boolean) => void;
   onOpenQuest?: (quest: Quest) => void;
-  onUseSkill?: (skillKey: SkillKey, questId?: string) => void;
+  onRequestSkillUse?: (skillKey: SkillKey, questId?: string) => void;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [pending, setPending] = useState(false);
@@ -144,25 +144,36 @@ export default function SystemChat({
       return;
     }
 
+    if (action.type === 'open_quest') {
+      pushLocalActionResult('That quest is no longer open. Check the current quest list.');
+      return;
+    }
+
     if (action.type === 'split_quest' && quest) {
-      try {
-        onUseSkill?.('BREAKDOWN', quest.id);
-        pushLocalActionResult('Quest split applied. Open the quest to see smaller steps.');
-      } catch (error) {
-        pushLocalActionResult(error instanceof Error ? error.message : 'Split quest is not ready yet.');
-      }
+      onRequestSkillUse?.('BREAKDOWN', quest.id);
+      pushLocalActionResult('Skill confirmation opened. Review MP cost before applying Breakdown.');
+      return;
+    }
+
+    if (action.type === 'split_quest') {
+      pushLocalActionResult('That quest can no longer be split. Choose a current pending quest.');
       return;
     }
 
     if (action.type === 'draft_proof') {
-      setInput(action.content ?? '');
+      setInput(getActionResultText(action));
       pushLocalActionResult('Proof draft placed in the message box. Edit it before submitting proof.');
       return;
     }
 
     if (action.type === 'explain_stat' || action.type === 'tomorrow_focus') {
-      pushLocalActionResult(action.content ?? action.label);
+      pushLocalActionResult(getActionResultText(action));
     }
+  };
+
+  const getActionResultText = (action: ChatAction) => {
+    const content = action.content?.trim();
+    return content || action.label || 'Action ready.';
   };
 
   const pushLocalActionResult = (text: string) => {

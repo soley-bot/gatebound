@@ -1,5 +1,5 @@
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
-import { corsHeaders, createServiceClient, enforceDailyAiLimit, jsonResponse, requireUser } from '../_shared/http.ts';
+import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess } from '../_shared/http.ts';
 import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
 
 type BossGateFallback = {
@@ -31,19 +31,23 @@ const bossGateSchema = {
 };
 
 Deno.serve(async (req) => {
+  let logAiError: ((model: string, error: unknown) => Promise<void>) | null = null;
+  let aiModel = 'none';
+
   try {
     if (req.method === 'OPTIONS') {
       return new Response('ok', { headers: corsHeaders });
     }
 
-    const auth = await requireUser(req);
+    const auth = await requireAiAccess(req, {
+      functionName: 'generate-boss-gate',
+      maxRequests: 8,
+      lockedMessage: 'Boss Gate AI is not enabled for this account.',
+      limitMessage: 'Daily Boss Gate AI limit reached.',
+      allowedEmailEnvVars: ['SYSTEM_BOSS_GATE_ALLOWED_EMAILS', 'SYSTEM_EVOLUTION_ALLOWED_EMAILS', 'SYSTEM_REWARD_ALLOWED_EMAILS', 'SYSTEM_CHAT_ALLOWED_EMAILS', 'AI_CHAT_ALLOWED_EMAILS'],
+    });
     if ('error' in auth) return auth.error;
-    if (!isAiAllowed(auth.user.email)) {
-      return jsonResponse({ error: 'Boss Gate AI is not enabled for this account.' }, 403);
-    }
-
-    const allowed = await enforceDailyAiLimit(auth.user.id, 'generate-boss-gate', 8);
-    if (!allowed) return jsonResponse({ error: 'Daily Boss Gate AI limit reached.' }, 429);
+    logAiError = auth.logAiError;
 
     const body = await req.json();
     const key = clampText(body.key, '', 80);
@@ -63,6 +67,7 @@ Deno.serve(async (req) => {
     if (error) return jsonResponse({ error: error.message }, 400);
 
     const defaults = getProviderDefaults();
+    aiModel = defaults.chatModel;
     const clientPayload = normalizeClientPayload(body.payload);
     const payload = clientPayload ?? buildCompactSystemPayload('director_update', profile ?? createMinimalProfileContext(auth.user.id), {
       type: 'boss_gate_opened',
@@ -89,6 +94,7 @@ Deno.serve(async (req) => {
       },
       schema: bossGateSchema,
     });
+    await auth.logAiSuccess(aiModel);
 
     const bossGate = normalizeBossGate(generated.boss_gate, key, fallback);
     const systemLog = clampText(generated.system_log, `Boss Gate formed: ${bossGate.title}.`, 180);
@@ -109,6 +115,7 @@ Deno.serve(async (req) => {
     });
   } catch (error) {
     console.error('generate-boss-gate failed', error);
+    await logAiError?.(aiModel, error);
     return jsonResponse({
       error: error instanceof Error ? error.message : 'Unknown Boss Gate failure.',
     }, 502);
@@ -170,23 +177,6 @@ function createMinimalProfileContext(userId: string) {
     quests: [],
     ai_memories: [],
   };
-}
-
-function isAiAllowed(email: string | undefined | null) {
-  const raw = Deno.env.get('SYSTEM_BOSS_GATE_ALLOWED_EMAILS')
-    ?? Deno.env.get('SYSTEM_EVOLUTION_ALLOWED_EMAILS')
-    ?? Deno.env.get('SYSTEM_REWARD_ALLOWED_EMAILS')
-    ?? Deno.env.get('SYSTEM_CHAT_ALLOWED_EMAILS')
-    ?? Deno.env.get('AI_CHAT_ALLOWED_EMAILS')
-    ?? Deno.env.get('AI_ALLOWED_EMAILS')
-    ?? '';
-  const allowedEmails = raw
-    .split(/[,\s]+/)
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean);
-
-  if (allowedEmails.length === 0) return true;
-  return Boolean(email && allowedEmails.includes(email.toLowerCase()));
 }
 
 function simplifyText(text: string) {

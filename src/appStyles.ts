@@ -944,15 +944,13 @@ export const styles = StyleSheet.create({
   },
   compactStatTile: {
     width: '31.7%',
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    minHeight: 82,
     borderWidth: 1,
     borderColor: 'rgba(107, 219, 255, 0.18)',
     backgroundColor: 'rgba(2, 6, 23, 0.36)',
     paddingHorizontal: 8,
     paddingVertical: 7,
+    justifyContent: 'space-between',
   },
   compactStatTilePressed: {
     borderColor: 'rgba(107, 219, 255, 0.64)',
@@ -962,6 +960,12 @@ export const styles = StyleSheet.create({
   compactStatCopy: {
     flex: 1,
     minWidth: 0,
+  },
+  compactStatHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 6,
   },
   compactStatKey: {
     color: '#C8F2FF',
@@ -984,6 +988,14 @@ export const styles = StyleSheet.create({
     textShadowColor: 'rgba(107, 219, 255, 0.62)',
     textShadowOffset: { width: 0, height: 0 },
     textShadowRadius: 8,
+  },
+  compactStatImpact: {
+    marginTop: 6,
+    color: 'rgba(219, 243, 255, 0.66)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 8,
+    fontWeight: '700',
+    lineHeight: 11,
   },
   statRow: {
     flexDirection: 'row',
@@ -1231,6 +1243,7 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    flexWrap: 'wrap',
   },
   questProgressLabel: {
     color: 'rgba(219, 243, 255, 0.55)',
@@ -1254,6 +1267,13 @@ export const styles = StyleSheet.create({
     fontFamily: fonts.displayBold,
     fontSize: 14,
     fontWeight: '900',
+  },
+  questProgressFailed: {
+    color: '#FF5C72',
+    fontFamily: fonts.monoBold,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.8,
   },
   regenRow: {
     alignItems: 'flex-end',
@@ -1288,6 +1308,10 @@ export const styles = StyleSheet.create({
   questRowDone: {
     opacity: 0.72,
   },
+  questRowFailed: {
+    borderBottomColor: 'rgba(255, 92, 114, 0.24)',
+    backgroundColor: 'rgba(255, 58, 92, 0.05)',
+  },
   questTopRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -1304,6 +1328,10 @@ export const styles = StyleSheet.create({
   },
   questCheckBoxDone: {
     backgroundColor: '#6BDBFF',
+  },
+  questCheckBoxFailed: {
+    borderColor: '#FF5C72',
+    backgroundColor: 'rgba(255, 58, 92, 0.18)',
   },
   questCheckText: {
     color: '#02101F',
@@ -1342,6 +1370,58 @@ export const styles = StyleSheet.create({
     fontFamily: fonts.monoBold,
     fontSize: 10,
     fontWeight: '900',
+  },
+  questStatusPill: {
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.3)',
+    backgroundColor: 'rgba(107, 219, 255, 0.08)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  questStatusPillComplete: {
+    borderColor: 'rgba(91, 255, 160, 0.44)',
+    backgroundColor: 'rgba(91, 255, 160, 0.1)',
+  },
+  questStatusPillFailed: {
+    borderColor: 'rgba(255, 92, 114, 0.48)',
+    backgroundColor: 'rgba(255, 58, 92, 0.1)',
+  },
+  questStatusPillText: {
+    color: '#C8F2FF',
+    fontFamily: fonts.monoBold,
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  questReadOnlyPanel: {
+    marginTop: 10,
+    marginLeft: 34,
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.18)',
+    backgroundColor: 'rgba(2, 6, 23, 0.38)',
+    padding: 10,
+    gap: 6,
+  },
+  questReadOnlyLabel: {
+    color: 'rgba(186, 230, 253, 0.62)',
+    fontFamily: fonts.monoBold,
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 1.2,
+  },
+  questReadOnlyText: {
+    color: 'rgba(219, 243, 255, 0.72)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 10,
+    fontWeight: '400',
+    lineHeight: 15,
+  },
+  questReadOnlyLine: {
+    color: 'rgba(219, 243, 255, 0.56)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 9,
+    fontWeight: '700',
+    lineHeight: 14,
   },
   rewardBlock: {
     alignItems: 'flex-end',
@@ -1731,6 +1811,17 @@ export const styles = StyleSheet.create({
   },
   logPanelHeader: {
     paddingBottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  logPanelMeta: {
+    color: 'rgba(186, 230, 253, 0.58)',
+    fontFamily: fonts.monoBold,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1.1,
   },
   logList: {
     gap: 1,

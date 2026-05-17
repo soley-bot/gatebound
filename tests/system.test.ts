@@ -6,15 +6,17 @@ import {
   allocateLevelUp,
   buildSystemContext,
   calculateCycleDeadline,
+  calculateLevel,
   completeQuest,
   createEmptyState,
   createStarterProfile,
   failQuest,
-  getNewlyUnlockedTitles,
   getBossGateFlavorCandidates,
+  getNewlyUnlockedTitles,
   getSystemEvolutionCandidates,
   getSkillEffectSummary,
   getSkillUnlockClue,
+  getRecoveredMp,
   getStatBand,
   getSystemMemorySummary,
   getTitleUnlockClue,
@@ -22,10 +24,12 @@ import {
   initializeProfile,
   initializeProfileWithQuests,
   normalizeSystemProtocol,
+  recordProofReview,
   regenerateQuests,
   runDailyReset,
   useSkill,
 } from '../src/system';
+import { passiveSkillDropPools, titleDropPools } from '../src/systemCatalog';
 import {
   applySystemDirective,
   buildCompactAiPayload,
@@ -37,6 +41,9 @@ import { buildDailyQuestPlanningPayload } from '../src/questPlanning';
 import { normalizeChatResponse } from '../src/chatActions';
 import { normalizeProofReview } from '../src/proofReview';
 import { buildShareCardData } from '../src/shareCard';
+import { buildLogFeed } from '../src/logFeed';
+import { getSettingsAccess } from '../src/settingsAccess';
+import { getStatImpact } from '../src/statImpact';
 import { shouldRunDailyReset } from '../src/hooks/useDailyResetCheck';
 import { buildPhoneCapabilityAiContext, getPhoneCapabilityModel } from '../src/phoneCapabilities';
 
@@ -104,7 +111,7 @@ test('completeQuest creates mandatory level-up allocation rewards', () => {
   const leveled = completeQuest(
     {
       ...state,
-      xp: 160,
+      xp: 260,
       level: 1,
       quests: [{ ...state.quests[0], xpReward: 80, status: 'pending' }],
     },
@@ -116,6 +123,26 @@ test('completeQuest creates mandatory level-up allocation rewards', () => {
   assert.equal(leveled.unallocatedSkillPoints, 0);
   assert.equal(leveled.pendingAllocation?.level, 2);
   assert.equal(leveled.pendingAllocation?.statPoints, 3);
+});
+
+test('settings access exposes full controls only for developer accounts', () => {
+  assert.equal(getSettingsAccess('143Jester@gmail.com').mode, 'developer');
+  assert.equal(getSettingsAccess('jesterheng@gmail.com').isDeveloperMode, true);
+  assert.equal(getSettingsAccess('player@example.com').mode, 'player');
+  assert.equal(getSettingsAccess(null).mode, 'local');
+});
+
+test('stat impact copy explains quest skill title and memory effects', () => {
+  const strength = getStatImpact('STR');
+  const intellect = getStatImpact('INT');
+  const vitality = getStatImpact('VIT');
+
+  assert.ok(strength.quest.length > 0);
+  assert.ok(strength.skill.includes('Overdrive'));
+  assert.ok(strength.title.length > 0);
+  assert.ok(strength.memory.length > 0);
+  assert.ok(intellect.skill.includes('MP cost'));
+  assert.ok(vitality.penalty.includes('penalty'));
 });
 
 test('system memory summary learns from completed proof without private text', () => {
@@ -175,7 +202,7 @@ test('level 3 grants a skill point as well as stat points', () => {
   const leveled = completeQuest(
     {
       ...state,
-      xp: 360,
+      xp: 660,
       level: 2,
       quests: [{ ...state.quests[0], xpReward: 70, status: 'pending' }],
     },
@@ -186,6 +213,72 @@ test('level 3 grants a skill point as well as stat points', () => {
   assert.equal(leveled.unallocatedStatPoints, 3);
   assert.equal(leveled.unallocatedSkillPoints, 1);
   assert.equal(leveled.pendingAllocation?.skillPoints, 1);
+});
+
+test('valid AI reward contract can assign bounded level-up points', () => {
+  const state = activeState();
+  const leveled = completeQuest(
+    {
+      ...state,
+      xp: 660,
+      level: 2,
+      quests: [{
+        ...state.quests[0],
+        statKey: 'SNS',
+        xpReward: 70,
+        status: 'pending',
+        rewardProfile: {
+          statAllocation: { SNS: 2, STR: 1 },
+          skillFocus: 'TIME_EXTEND',
+          titleSignal: 'Proof Splitter',
+          rewardStyle: 'proof_control',
+          reason: 'The quest required proof control and a clear next step.',
+        },
+      }],
+    },
+    state.quests[0].id,
+  );
+
+  assert.equal(leveled.level, 3);
+  assert.equal(leveled.pendingAllocation, null);
+  assert.equal(leveled.unallocatedStatPoints, 0);
+  assert.equal(leveled.unallocatedSkillPoints, 0);
+  assert.equal(leveled.stats.find((stat) => stat.key === 'SNS')?.value, 4);
+  assert.equal(leveled.stats.find((stat) => stat.key === 'STR')?.value, 4);
+  assert.equal(leveled.skills.find((skill) => skill.key === 'TIME_EXTEND')?.unlocked, true);
+  assert.ok(leveled.logs.some((log) => log.text.includes('AI LEVEL-UP ASSIGNMENT')));
+  assert.equal(leveled.logs.some((log) => log.text.includes('Choose points')), false);
+});
+
+test('invalid AI reward contract falls back to manual allocation', () => {
+  const state = activeState();
+  const leveled = completeQuest(
+    {
+      ...state,
+      xp: 660,
+      level: 2,
+      quests: [{
+        ...state.quests[0],
+        statKey: 'INT',
+        xpReward: 70,
+        status: 'pending',
+        rewardProfile: {
+          statAllocation: { INT: 3, SNS: 3 },
+          skillFocus: 'UNKNOWN_SKILL',
+          titleSignal: 'Too Much',
+          rewardStyle: 'invalid',
+          reason: 'This tries to spend more than the earned points.',
+        },
+      }],
+    },
+    state.quests[0].id,
+  );
+
+  assert.equal(leveled.level, 3);
+  assert.equal(leveled.pendingAllocation?.statPoints, 3);
+  assert.equal(leveled.pendingAllocation?.skillPoints, 1);
+  assert.equal(leveled.unallocatedStatPoints, 3);
+  assert.equal(leveled.unallocatedSkillPoints, 1);
 });
 
 test('allocateLevelUp spends points and prevents overspending', () => {
@@ -308,6 +401,26 @@ test('allocateLevelUp rejects unknown selected skill keys before spending points
     allocateLevelUp(state, {
       stats: {},
       skillKeys: ['UNKNOWN_SKILL'],
+    }),
+  );
+});
+
+test('allocateLevelUp rejects unknown stat keys before spending points', () => {
+  const state = {
+    ...activeState(),
+    unallocatedStatPoints: 3,
+    pendingAllocation: {
+      id: 'alloc-unknown-stat',
+      level: 2,
+      statPoints: 3,
+      skillPoints: 0,
+      completed: false,
+    },
+  };
+
+  assert.throws(() =>
+    allocateLevelUp(state, {
+      stats: { STR: 2, UNKNOWN: 1 } as any,
     }),
   );
 });
@@ -471,7 +584,7 @@ test('quest XP penalties clear pending allocation when level drops below it', ()
   const base = activeState();
   const state = {
     ...base,
-    xp: 205,
+    xp: 305,
     level: 2,
     unallocatedStatPoints: 3,
     unallocatedSkillPoints: 1,
@@ -699,6 +812,48 @@ test('proof review normalizes quality and next proof guidance', () => {
   assert.ok(fallback.suggested_next_proof.length > 0);
 });
 
+test('recordProofReview stores non-accepted proof without completing quest', () => {
+  const state = activeState();
+  const reviewed = recordProofReview(state, state.quests[0].id, {
+    decision: 'needs_more_evidence',
+    note: 'I started but need a clearer visible result.',
+    timerSeconds: 900,
+    quality: 'needs_more_detail',
+    suggestedNextProof: 'Add a screenshot or clearer finish state.',
+    reviewSource: 'ai',
+    hasLocalPhoto: false,
+  });
+
+  assert.equal(reviewed.quests[0].status, 'pending');
+  assert.equal(reviewed.quests[0].proofDecision, 'needs_more_evidence');
+  assert.equal(reviewed.quests[0].proofNote, 'I started but need a clearer visible result.');
+  assert.equal(reviewed.quests[0].timerSeconds, 900);
+  assert.equal(reviewed.quests[0].proofQuality, 'needs_more_detail');
+  assert.equal(reviewed.quests[0].suggestedNextProof, 'Add a screenshot or clearer finish state.');
+  assert.equal(reviewed.quests[0].proofSource, 'ai');
+});
+
+test('completeQuest stores accepted proof metadata for local memory', () => {
+  const state = activeState();
+  const completed = completeQuest(state, state.quests[0].id, {
+    decision: 'accepted',
+    note: 'Finished the concrete task and captured local proof.',
+    timerSeconds: 1500,
+    quality: 'accepted_weak',
+    suggestedNextProof: 'Use AI review next time.',
+    reviewSource: 'local',
+    hasLocalPhoto: true,
+  });
+
+  assert.equal(completed.quests[0].status, 'complete');
+  assert.equal(completed.quests[0].proofDecision, 'accepted');
+  assert.equal(completed.quests[0].proofNote, 'Finished the concrete task and captured local proof.');
+  assert.equal(completed.quests[0].timerSeconds, 1500);
+  assert.equal(completed.quests[0].proofQuality, 'accepted_weak');
+  assert.equal(completed.quests[0].proofSource, 'local');
+  assert.equal(completed.quests[0].hasLocalPhoto, true);
+});
+
 test('chat response allows only safe local actions', () => {
   const state = activeState();
   const questId = state.quests[0].id;
@@ -730,12 +885,35 @@ test('chat response allows only safe local actions', () => {
       quest_id: 'not-real',
     },
   }, state);
+  const blankFocus = normalizeChatResponse({
+    message: 'Focus tomorrow.',
+    next_action: 'Show focus.',
+    action: {
+      type: 'tomorrow_focus',
+      label: 'Show focus',
+      content: '',
+    },
+  }, state);
+  const blankStat = normalizeChatResponse({
+    message: 'Stat context.',
+    next_action: 'Explain stat.',
+    action: {
+      type: 'explain_stat',
+      label: 'Explain stat',
+      stat_key: 'INT',
+      content: '',
+    },
+  }, state);
 
   assert.equal(openQuest.action?.type, 'open_quest');
   assert.equal(openQuest.action?.questId, questId);
   assert.equal(openQuest.action?.content, undefined);
   assert.equal(denied.action, undefined);
   assert.equal(wrongQuest.action, undefined);
+  assert.equal(blankFocus.action?.type, 'tomorrow_focus');
+  assert.ok(blankFocus.action?.content?.length);
+  assert.equal(blankStat.action?.type, 'explain_stat');
+  assert.ok(blankStat.action?.content?.includes('INT'));
 });
 
 test('system event payload stays compact for director updates', () => {
@@ -797,6 +975,24 @@ test('compact AI payload includes learned memory without private proof text', ()
   assert.equal(payload.snapshot.memory.failureReasons[0], 'proof_rejected');
   assert.ok(encoded.length <= payload.limits.totalMaxBytes);
   assert.equal(encoded.includes('private raw proof text should not be sent'), false);
+});
+
+test('log feed defaults to the latest compact entries and reports hidden count', () => {
+  const logs = Array.from({ length: 20 }, (_, index) => ({
+    id: `log-${index}`,
+    type: 'SYS' as const,
+    text: `Log entry ${index}`,
+    timestamp: index,
+  }));
+
+  const compact = buildLogFeed(logs);
+  const expanded = buildLogFeed(logs, true);
+
+  assert.equal(compact.entries.length, 12);
+  assert.equal(compact.hiddenCount, 8);
+  assert.equal(compact.entries[0].id, 'log-0');
+  assert.equal(expanded.entries.length, 20);
+  assert.equal(expanded.hiddenCount, 0);
 });
 
 test('system directive cannot mutate mechanics', () => {
@@ -960,7 +1156,7 @@ test('AI reward flavor cannot create rewards before deterministic trigger', () =
 test('class evolution signal appears after deterministic foundation proof', () => {
   const state = {
     ...activeState(),
-    xp: 400,
+    xp: 700,
     level: 3,
     proofStreak: 2,
   };
@@ -976,7 +1172,7 @@ test('class evolution signal appears after deterministic foundation proof', () =
 test('AI class evolution can rename class path without changing mechanics', () => {
   const state = {
     ...activeState(),
-    xp: 400,
+    xp: 700,
     level: 3,
     proofStreak: 2,
   };
@@ -1219,4 +1415,200 @@ test('REROLL preserves the current quest cycle deadline', () => {
 
   assert.ok(nextQuest);
   assert.equal(nextQuest?.dueAt, quest.dueAt);
+});
+
+test('daily clear advancement is limited to one clear per 24 hour window', () => {
+  const originalNow = Date.now;
+  const firstClearAt = new Date('2026-05-17T20:00:00+07:00').getTime();
+  Date.now = () => firstClearAt;
+
+  try {
+    const base = activeState();
+    const firstReady = {
+      ...base,
+      quests: base.quests.map((quest, index) =>
+        index === 0 ? quest : { ...quest, status: 'complete' as const },
+      ),
+    };
+    const firstClear = completeQuest(firstReady, firstReady.quests[0].id);
+    const farmCycle = regenerateQuests(firstClear);
+    const farmReady = {
+      ...farmCycle,
+      quests: farmCycle.quests.map((quest, index) =>
+        index === 0 ? quest : { ...quest, status: 'complete' as const },
+      ),
+    };
+    const farmedClear = completeQuest(farmReady, farmReady.quests[0].id);
+
+    assert.equal(firstClear.completedCycles, 1);
+    assert.equal(firstClear.dailyStreak, 1);
+    assert.equal(farmedClear.completedCycles, firstClear.completedCycles);
+    assert.equal(farmedClear.dailyStreak, firstClear.dailyStreak);
+
+    Date.now = () => firstClearAt + 24 * 60 * 60 * 1000 + 1;
+    const nextCycle = regenerateQuests(farmedClear);
+    const nextReady = {
+      ...nextCycle,
+      quests: nextCycle.quests.map((quest, index) =>
+        index === 0 ? quest : { ...quest, status: 'complete' as const },
+      ),
+    };
+    const nextClear = completeQuest(nextReady, nextReady.quests[0].id);
+
+    assert.equal(nextClear.completedCycles, firstClear.completedCycles + 1);
+    assert.equal(nextClear.dailyStreak, firstClear.dailyStreak + 1);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test('regenerateQuests applies overdue quest penalties before replacing quests', () => {
+  const originalNow = Date.now;
+  const now = new Date('2026-05-17T20:00:00+07:00').getTime();
+  Date.now = () => now;
+
+  try {
+    const base = activeState();
+    const state = {
+      ...base,
+      xp: 500,
+      quests: base.quests.map((quest) => ({ ...quest, dueAt: now - 1 })),
+    };
+    const regenerated = regenerateQuests(state);
+
+    assert.equal(regenerated.questCycle, state.questCycle + 1);
+    assert.equal(regenerated.lastPenalty?.reason, 'daily_reset');
+    assert.equal(regenerated.lastPenalty?.questCount, state.quests.length);
+    assert.equal(regenerated.failedQuestCount, state.failedQuestCount + state.quests.length);
+    assert.ok(regenerated.xp < state.xp);
+    assert.equal(regenerated.quests.every((quest) => quest.status === 'pending'), true);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test('TIME_EXTEND closes overdue pending quests instead of rescuing them', () => {
+  const now = new Date('2026-05-17T20:00:00+07:00').getTime();
+  const base = activeState();
+  const state = {
+    ...base,
+    mp: 100,
+    skills: base.skills.map((skill) =>
+      skill.key === 'TIME_EXTEND' ? { ...skill, unlocked: true, level: 1 } : skill,
+    ),
+    quests: [
+      { ...base.quests[0], id: 'overdue', dueAt: now - 1 },
+      { ...base.quests[1], id: 'future', dueAt: now + 60 * 60 * 1000 },
+    ],
+  };
+
+  const extended = useSkill(state, 'TIME_EXTEND', undefined, now);
+
+  assert.equal(extended.quests.find((quest) => quest.id === 'overdue')?.status, 'failed');
+  assert.equal(extended.quests.find((quest) => quest.id === 'overdue')?.dueAt, now - 1);
+  assert.equal(extended.quests.find((quest) => quest.id === 'future')?.dueAt, now + 3 * 60 * 60 * 1000);
+  assert.equal(extended.lastPenalty?.reason, 'daily_reset');
+});
+
+test('REROLL cannot replace an overdue quest without penalty', () => {
+  const now = new Date('2026-05-17T20:00:00+07:00').getTime();
+  const base = activeState();
+  const state = {
+    ...base,
+    mp: 100,
+    skills: base.skills.map((skill) =>
+      skill.key === 'REROLL' ? { ...skill, unlocked: true, level: 1 } : skill,
+    ),
+    quests: [{ ...base.quests[0], id: 'overdue-reroll', dueAt: now - 1 }],
+  };
+
+  const rerolled = useSkill(state, 'REROLL', 'overdue-reroll', now);
+
+  assert.equal(rerolled.quests[0].id, 'overdue-reroll');
+  assert.equal(rerolled.quests[0].status, 'failed');
+  assert.equal(rerolled.lastPenalty?.reason, 'daily_reset');
+});
+
+test('BREAKDOWN cannot change an overdue quest without penalty', () => {
+  const now = new Date('2026-05-17T20:00:00+07:00').getTime();
+  const base = activeState();
+  const state = {
+    ...base,
+    mp: 100,
+    quests: [{ ...base.quests[0], id: 'overdue-breakdown', dueAt: now - 1 }],
+  };
+
+  const brokenDown = useSkill(state, 'BREAKDOWN', 'overdue-breakdown', now);
+
+  assert.equal(brokenDown.quests[0].status, 'failed');
+  assert.equal(brokenDown.quests[0].breakdown, undefined);
+  assert.equal(brokenDown.lastPenalty?.reason, 'daily_reset');
+});
+
+test('MP recovers deterministically over elapsed time before skill use', () => {
+  const now = new Date('2026-05-17T20:00:00+07:00').getTime();
+  const base = activeState();
+  const state = {
+    ...base,
+    mp: 5,
+    lastTickAt: now - 3 * 60 * 60 * 1000,
+    skills: base.skills.map((skill) =>
+      skill.key === 'REROLL' ? { ...skill, unlocked: true, level: 1 } : skill,
+    ),
+  };
+
+  const used = useSkill(state, 'REROLL', state.quests[0].id, now);
+
+  assert.ok(used.mp > state.mp);
+  assert.ok(used.skills.find((skill) => skill.key === 'REROLL')?.cooldownUntil);
+  assert.equal(used.lastTickAt, now);
+});
+
+test('getRecoveredMp exposes the same recovery value used by skill activation', () => {
+  const now = new Date('2026-05-17T20:00:00+07:00').getTime();
+  const state = {
+    ...activeState(),
+    mp: 5,
+    maxMp: 50,
+    lastTickAt: now - 4 * 60 * 60 * 1000,
+  };
+
+  assert.equal(getRecoveredMp(state, now), 37);
+});
+
+test('early progression requires more than two normal quests to reach level 2', () => {
+  assert.equal(calculateLevel(220), 1);
+  assert.equal(calculateLevel(320), 2);
+
+  const base = activeState();
+  const twoQuestState = completeQuest(completeQuest(base, base.quests[0].id), base.quests[1].id);
+
+  assert.equal(twoQuestState.level, 1);
+});
+
+test('a full starter cycle reaches level 2 but not level 3', () => {
+  const base = activeState();
+  const completed = base.quests.reduce((state, quest) => completeQuest(state, quest.id), base);
+
+  assert.equal(completed.level, 2);
+  assert.equal(completed.pendingAllocation?.level, 2);
+});
+
+test('System reward skills are passive and cannot be activated without handlers', () => {
+  const base = activeState();
+  const rewarded = completeQuest(completeQuest(base, base.quests[0].id), base.quests[1].id);
+  const systemSkill = rewarded.skills.find((skill) => skill.key === 'SYS_SKILL_PROOF_SENSE');
+
+  assert.ok(systemSkill);
+  assert.equal(systemSkill?.type, 'passive');
+  assert.throws(() => useSkill(rewarded, 'SYS_SKILL_PROOF_SENSE', undefined, Date.now()));
+});
+
+test('System reward pools include broader title and passive skill paths', () => {
+  assert.ok(titleDropPools.some((pool) => pool.id === 'PLANNING_PATH'));
+  assert.ok(titleDropPools.some((pool) => pool.id === 'EXECUTION_PATH'));
+  assert.ok(titleDropPools.some((pool) => pool.id === 'PRESENCE_PATH'));
+  assert.ok(passiveSkillDropPools.some((pool) => pool.id === 'TACTICAL_MIND'));
+  assert.ok(passiveSkillDropPools.some((pool) => pool.id === 'MOMENTUM_STEP'));
+  assert.ok(passiveSkillDropPools.some((pool) => pool.id === 'ANCHOR_FIELD'));
 });

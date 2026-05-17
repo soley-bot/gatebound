@@ -51,7 +51,7 @@ function normalizeChatAction(input: unknown, activeQuests: Quest[]): ChatAction 
     ? raw.statKey as StatKey
     : undefined;
   const label = clampText(raw.label, getDefaultLabel(type), 32);
-  const content = clampText(raw.content, '', 180);
+  const content = getActionContent(type, raw.content, activeQuests, questId, statKey);
 
   if ((type === 'open_quest' || type === 'draft_proof' || type === 'split_quest') && !activeQuests.some((quest) => quest.id === questId)) {
     return undefined;
@@ -66,8 +66,46 @@ function normalizeChatAction(input: unknown, activeQuests: Quest[]): ChatAction 
     label,
     ...(questId ? { questId } : {}),
     ...(statKey ? { statKey } : {}),
-    ...(type === 'draft_proof' || type === 'explain_stat' || type === 'tomorrow_focus' ? { content } : {}),
+    ...(content ? { content } : {}),
   };
+}
+
+function getActionContent(
+  type: ChatActionType,
+  rawContent: unknown,
+  activeQuests: Quest[],
+  questId?: string,
+  statKey?: StatKey,
+) {
+  if (type !== 'draft_proof' && type !== 'explain_stat' && type !== 'tomorrow_focus') {
+    return undefined;
+  }
+
+  const fallback = getDefaultActionContent(type, activeQuests, questId, statKey);
+  return clampText(rawContent, fallback, 180);
+}
+
+function getDefaultActionContent(
+  type: ChatActionType,
+  activeQuests: Quest[],
+  questId?: string,
+  statKey?: StatKey,
+) {
+  const quest = questId ? activeQuests.find((item) => item.id === questId) : activeQuests[0];
+
+  if (type === 'draft_proof') {
+    return quest ? `I worked on ${quest.title} by completing: ` : 'I completed this by: ';
+  }
+
+  if (type === 'explain_stat') {
+    return statKey ? `${statKey} is one of your growth stats. It affects how The System reads your quest pattern.` : 'Stats show what kind of growth the quest trained.';
+  }
+
+  if (quest) {
+    return `Tomorrow focus: start with ${quest.title}, then submit clear proof.`;
+  }
+
+  return 'Tomorrow focus: clear one small quest early, then protect the proof streak.';
 }
 
 function getDefaultLabel(type: ChatActionType) {

@@ -7,10 +7,12 @@ import {
   generateRewardFlavor,
   generateSystemEvolution,
   generateSystemDirective,
+  manageAiAllowlist,
   reviewProof,
   runRemoteDailyReset,
   systemChat,
   useRemoteSkill,
+  AiAllowedUser,
   GeneratedQuestResponse,
 } from './backend';
 import { isSupabaseConfigured, supabase } from './supabase';
@@ -134,6 +136,32 @@ export async function syncSystemChat(message: string, intent = 'coach', payload?
   } catch (err) {
     console.warn('[sync] syncSystemChat failed:', err);
     return null;
+  }
+}
+
+export async function syncAdminAiAllowlist(input: {
+  action: 'list' | 'add' | 'remove';
+  email?: string;
+  role?: AiAllowedUser['role'];
+}): Promise<{ users: AiAllowedUser[]; error: string | null }> {
+  if (!isSupabaseConfigured) return { users: [], error: 'Supabase is not configured.' };
+  if (!supabase) return { users: [], error: 'Supabase is not configured.' };
+
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) {
+      return { users: [], error: 'Sign in with a developer account first.' };
+    }
+
+    const { data, error } = await manageAiAllowlist(input);
+    if (error || !data) {
+      return { users: [], error: error ?? 'Allowlist request failed.' };
+    }
+
+    return { users: data.users ?? [], error: null };
+  } catch (err) {
+    console.warn('[sync] syncAdminAiAllowlist failed:', err);
+    return { users: [], error: err instanceof Error ? err.message : 'Allowlist request failed.' };
   }
 }
 

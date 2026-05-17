@@ -1,6 +1,44 @@
-import { corsHeaders, createServiceClient, enforceDailyAiLimit, jsonResponse, requireUser } from '../_shared/http.ts';
+import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess } from '../_shared/http.ts';
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
 import { buildCompactSystemPayload } from '../_shared/system-payload.ts';
+
+const statKeys = ['STR', 'AGI', 'VIT', 'INT', 'SNS', 'CHA'] as const;
+const skillFocusKeys = ['REROLL', 'SHIELD', 'OVERDRIVE', 'TIME_EXTEND', 'BREAKDOWN'] as const;
+const rewardStyles = ['balanced', 'power', 'guard', 'rush', 'focus', 'social'] as const;
+
+type StatKey = typeof statKeys[number];
+type SkillFocusKey = typeof skillFocusKeys[number];
+type RewardStyle = typeof rewardStyles[number];
+
+type RewardProfile = {
+  stat_allocation: Record<StatKey, number>;
+  skill_focus: SkillFocusKey;
+  title_signal: string;
+  reward_style: RewardStyle;
+  reason: string;
+};
+
+const rewardProfileSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['stat_allocation', 'skill_focus', 'title_signal', 'reward_style', 'reason'],
+  properties: {
+    stat_allocation: {
+      type: 'object',
+      additionalProperties: false,
+      required: statKeys,
+      properties: Object.fromEntries(statKeys.map((key) => [key, {
+        type: 'integer',
+        minimum: 0,
+        maximum: 2,
+      }])),
+    },
+    skill_focus: { type: 'string', enum: skillFocusKeys },
+    title_signal: { type: 'string' },
+    reward_style: { type: 'string', enum: rewardStyles },
+    reason: { type: 'string' },
+  },
+};
 
 const questSchema = {
   type: 'object',
@@ -15,16 +53,17 @@ const questSchema = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['title', 'description', 'stat_key', 'difficulty', 'xp_reward', 'stake', 'verification_requirements', 'ai_reasoning'],
+        required: ['title', 'description', 'stat_key', 'difficulty', 'xp_reward', 'stake', 'verification_requirements', 'ai_reasoning', 'reward_profile'],
         properties: {
           title: { type: 'string' },
           description: { type: 'string' },
-          stat_key: { type: 'string', enum: ['STR', 'AGI', 'VIT', 'INT', 'SNS', 'CHA'] },
+          stat_key: { type: 'string', enum: statKeys },
           difficulty: { type: 'string', enum: ['easy', 'normal', 'hard', 'boss'] },
           xp_reward: { type: 'integer' },
           stake: { type: 'integer' },
           verification_requirements: { type: 'array', items: { type: 'string' } },
           ai_reasoning: { type: 'string' },
+          reward_profile: rewardProfileSchema,
         },
       },
     },
@@ -45,6 +84,67 @@ function normalizeClientPayload(input: unknown) {
   return input;
 }
 
+function clampText(input: unknown, fallback: string, maxLength: number) {
+  const text = typeof input === 'string' ? input.trim() : '';
+  return (text || fallback).slice(0, maxLength);
+}
+
+function isSkillFocus(input: unknown): input is SkillFocusKey {
+  return typeof input === 'string' && (skillFocusKeys as readonly string[]).includes(input);
+}
+
+function isRewardStyle(input: unknown): input is RewardStyle {
+  return typeof input === 'string' && (rewardStyles as readonly string[]).includes(input);
+}
+
+function isStatKey(input: unknown): input is StatKey {
+  return typeof input === 'string' && (statKeys as readonly string[]).includes(input);
+}
+
+function normalizeStatAllocation(input: unknown, preferredStat: unknown) {
+  const raw = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+  const allocation = Object.fromEntries(statKeys.map((key) => [
+    key,
+    Math.max(0, Math.min(2, Math.trunc(Number(raw[key]) || 0))),
+  ])) as Record<StatKey, number>;
+
+  let total = statKeys.reduce((sum, key) => sum + allocation[key], 0);
+  while (total > 3) {
+    const key = [...statKeys].reverse().find((stat) => allocation[stat] > 0);
+    if (!key) break;
+    allocation[key] -= 1;
+    total -= 1;
+  }
+
+  const fillOrder = [
+    isStatKey(preferredStat) ? preferredStat : 'STR',
+    ...statKeys.filter((key) => key !== preferredStat),
+  ];
+  while (total < 3) {
+    const key = fillOrder.find((stat) => allocation[stat] < 2) ?? 'STR';
+    allocation[key] += 1;
+    total += 1;
+  }
+
+  return allocation;
+}
+
+function normalizeRewardProfile(input: unknown, quest: Record<string, unknown>): RewardProfile {
+  const raw = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+
+  return {
+    stat_allocation: normalizeStatAllocation(raw.stat_allocation, quest.stat_key),
+    skill_focus: isSkillFocus(raw.skill_focus) ? raw.skill_focus : 'REROLL',
+    title_signal: clampText(raw.title_signal, 'steady path', 32),
+    reward_style: isRewardStyle(raw.reward_style) ? raw.reward_style : 'balanced',
+    reason: clampText(raw.reason, 'Matches this quest path.', 96),
+  };
+}
+
 function clampQuest(quest: Record<string, unknown>) {
   const difficulty = String(quest.difficulty) as keyof typeof xpRanges;
   const range = xpRanges[difficulty] ?? xpRanges.normal;
@@ -54,6 +154,7 @@ function clampQuest(quest: Record<string, unknown>) {
     difficulty,
     xp_reward: Math.max(range.min, Math.min(range.max, Number(quest.xp_reward))),
     stake: Math.max(1, Math.min(10, Number(quest.stake))),
+    reward_profile: normalizeRewardProfile(quest.reward_profile, quest),
   };
 }
 
@@ -66,16 +167,23 @@ function nextCycleDeadline(dailyMinutes: unknown) {
 }
 
 Deno.serve(async (req) => {
+  let logAiError: ((model: string, error: unknown) => Promise<void>) | null = null;
+  let aiModel = 'none';
+
   try {
     if (req.method === 'OPTIONS') {
       return new Response('ok', { headers: corsHeaders });
     }
 
-    const auth = await requireUser(req);
+    const auth = await requireAiAccess(req, {
+      functionName: 'generate-daily-quests',
+      maxRequests: 3,
+      lockedMessage: 'Daily quest AI is not enabled for this account.',
+      limitMessage: 'Daily quest generation limit reached.',
+      allowedEmailEnvVars: ['SYSTEM_QUEST_ALLOWED_EMAILS', 'AI_QUEST_ALLOWED_EMAILS', 'SYSTEM_CHAT_ALLOWED_EMAILS', 'AI_CHAT_ALLOWED_EMAILS'],
+    });
     if ('error' in auth) return auth.error;
-
-    const allowed = await enforceDailyAiLimit(auth.user.id, 'generate-daily-quests', 3);
-    if (!allowed) return jsonResponse({ error: 'Daily quest generation limit reached.' }, 429);
+    logAiError = auth.logAiError;
 
     const body = await req.json().catch(() => ({}));
     const { data: profile, error: profileError } = await auth.supabase
@@ -87,6 +195,7 @@ Deno.serve(async (req) => {
     if (profileError) return jsonResponse({ error: profileError.message }, 400);
 
     const defaults = getProviderDefaults();
+    aiModel = defaults.questModel;
     const clientPayload = normalizeClientPayload(body.payload);
     const payload = clientPayload ?? buildCompactSystemPayload('generate_quests', profile, {
       type: 'quest_cycle_requested',
@@ -105,10 +214,13 @@ Deno.serve(async (req) => {
         'Use note, optional photo, and optional timer proof only.',
         'No shame, medical diagnosis, dangerous fitness advice, money penalties, device locks, or extreme punishments.',
         'Respect XP ranges: easy 40-70, normal 80-140, hard 150-240, boss 300-600.',
+        'For every quest, return reward_profile. The System may choose reward_profile fields only inside this strict contract: stat_allocation has STR, AGI, VIT, INT, SNS, CHA integers from 0 to 2 and must total exactly 3 as a level-up allocation profile; skill_focus is one of REROLL, SHIELD, OVERDRIVE, TIME_EXTEND, BREAKDOWN; title_signal is a short phone-readable phrase; reward_style is one of balanced, power, guard, rush, focus, social; reason is one short phone-readable reason.',
+        'The System cannot change XP rules, rank, penalties, cooldowns, deadlines, skill costs, skill unlock requirements, title unlock requirements, stat totals, quest completion, or proof acceptance. Those mechanics are controlled only by deterministic app code.',
       ].join(' '),
       input: payload,
       schema: questSchema,
     });
+    await auth.logAiSuccess(aiModel);
 
     const quests = (generated.quests as Array<Record<string, unknown>>).map(clampQuest);
     const service = createServiceClient();
@@ -166,15 +278,21 @@ Deno.serve(async (req) => {
       source: 'ai',
     });
 
+    const questsWithRewardProfiles = (insertedQuests ?? []).map((quest, index) => ({
+      ...quest,
+      reward_profile: quests[index]?.reward_profile,
+    }));
+
     return jsonResponse({
       ...generated,
-      quests: insertedQuests,
+      quests: questsWithRewardProfiles,
       cycle_id: cycle.id,
       ai_provider: defaults.provider,
       ai_model: defaults.questModel,
     });
   } catch (error) {
     console.error('generate-daily-quests failed', error);
+    await logAiError?.(aiModel, error);
     return jsonResponse({
       error: error instanceof Error ? error.message : 'Unknown daily quest generation failure.',
     }, 500);
