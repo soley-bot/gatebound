@@ -144,7 +144,13 @@ export function SkillTargetModal({
           <Text style={styles.bodyText}>
             Select the active quest for {skillKey}. You will confirm before spending {runtime.effectiveCost} MP.
           </Text>
-          <ScrollView style={styles.targetQuestList} contentContainerStyle={styles.targetQuestListContent}>
+          <ScrollView
+            style={styles.targetQuestList}
+            contentContainerStyle={styles.targetQuestListContent}
+            showsVerticalScrollIndicator={false}
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
+          >
             {pendingQuests.map((quest) => (
               <Pressable
                 key={quest.id}
@@ -220,11 +226,17 @@ function Overlay({
   dimColor?: string;
 }) {
   return (
-    <Pressable onPress={onClose} style={[styles.overlay, { backgroundColor: dimColor }]}>
-      <Pressable onPress={(event) => event.stopPropagation()} style={styles.overlayContent}>
+    <View style={styles.overlay} pointerEvents="box-none">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close modal"
+        onPress={onClose}
+        style={[styles.overlayBackdrop, { backgroundColor: dimColor }]}
+      />
+      <View style={styles.overlayContent} pointerEvents="box-none">
         {children}
-      </Pressable>
-    </Pressable>
+      </View>
+    </View>
   );
 }
 
@@ -382,9 +394,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 14,
   },
+  overlayBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+  },
   overlayContent: {
     width: '100%',
     alignItems: 'center',
+    maxHeight: '100%',
+    minHeight: 0,
   },
   modalCard: {
     width: '100%',

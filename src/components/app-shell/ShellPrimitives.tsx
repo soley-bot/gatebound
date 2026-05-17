@@ -14,11 +14,17 @@ export function Overlay({
   dimColor?: string;
 }) {
   return (
-    <Pressable onPress={onClose} style={[styles.overlay, { backgroundColor: dimColor }]}>
-      <Pressable onPress={(event) => event.stopPropagation()} style={styles.overlayContent}>
+    <View style={styles.overlay} pointerEvents="box-none">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close modal"
+        onPress={onClose}
+        style={[styles.overlayBackdrop, { backgroundColor: dimColor }]}
+      />
+      <View style={styles.overlayContent} pointerEvents="box-none">
         {children}
-      </Pressable>
-    </Pressable>
+      </View>
+    </View>
   );
 }
 

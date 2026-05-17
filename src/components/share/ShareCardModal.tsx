@@ -72,6 +72,8 @@ export function ShareCardModal({
           style={styles.modalScroller}
           contentContainerStyle={styles.modalScrollContent}
           showsVerticalScrollIndicator={false}
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
         >
           <View style={[styles.previewFrame, previewSize]}>
             <View collapsable={false} ref={cardRef} style={[styles.captureSurface, { transform: [{ scale: cardScale }] }]}>

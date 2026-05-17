@@ -1971,6 +1971,9 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 20,
   },
+  overlayBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+  },
   overlayContent: {
     width: '100%',
     alignItems: 'center',

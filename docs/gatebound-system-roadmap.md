@@ -1,7 +1,8 @@
 # Gatebound System Roadmap
 
-Last updated: 2026-05-16  
-Current checkpoint: `d2250bc feat: make system ai context smarter`
+Last updated: 2026-05-17
+Current checkpoint: `7adff9f feat: deepen local mode and harden sync`
+Latest APK workflow run: `25988608216` passed and uploaded `gatebound-release-apk`.
 
 ## Product Intent
 
@@ -23,10 +24,13 @@ That means the user should feel like The System is alive, smart, and personal. U
 - Generate daily quests locally and through remote AI.
 - Keep public/non-allowlisted local mode playable without remote AI.
 - Provide enough deterministic local quest, proof, reset, reward, boss, and evolution variation for roughly 7-14 days of early use.
+- Start from a single awakening quest instead of a full generic quest board.
+- Let the early interface evolve as the player progresses instead of exposing every surface at first launch.
 - Complete quests, gain XP, level up, allocate stat points, and unlock skill points.
 - Apply daily reset consequences for unfinished quests.
 - Stop the daily timer when all daily quests are complete.
-- Keep progress local-first on the phone, with cloud sync/back-up as an option.
+- Keep progress local-first on the phone, with manual cloud back-up and cloud restore prompts after sign-in.
+- Avoid completing quests or granting XP when proof is rejected or needs more evidence.
 
 ### AI Features
 
@@ -49,6 +53,8 @@ That means the user should feel like The System is alive, smart, and personal. U
 - AI can flavor deterministic rewards without changing mechanics.
 - AI can rename/flavor class evolution and skill evolution after deterministic triggers.
 - AI can flavor boss gates after deterministic boss quests are created.
+- Remote AI access is gated by server allowlist and daily caps before API spend.
+- Non-allowlisted accounts fall back to local System behavior instead of failing the core loop.
 - AI has compact memory signals:
   - preferred quest stats
   - avoided quest stats
@@ -64,6 +70,7 @@ That means the user should feel like The System is alive, smart, and personal. U
 - Optional photo proof through camera/media picker.
 - Optional local notification reminder.
 - Opening flow can request optional camera, photo, and reminder access without blocking the first quest.
+- Settings includes permission recovery for camera, photos, and alerts if the user declines at first launch.
 - Reminder time can be changed in Settings.
 - Haptics for local feedback.
 - Native share card preview and sharing support.
@@ -82,7 +89,17 @@ That means the user should feel like The System is alive, smart, and personal. U
 - Skills page shows titles, skills, branches, and evolution signals.
 - Chat page is more compact and normal-chat friendly.
 - Settings includes account/back-up, System personality, phone reminders, and app/about panels.
+- Dev/admin Settings can manage the remote System allowlist.
+- Player/local accounts only see necessary settings in the current beta.
 - Share cards hide private proof, private goals, email, photos, and chat text by default.
+
+### Build And Delivery
+
+- The repo stays Expo-managed; generated `android/` remains untracked.
+- Manual GitHub Actions APK builds are available through `.github/workflows/android-apk.yml`.
+- CI uses Node 20, Java 17, `npm run verify:expo`, `expo prebuild --platform android --clean --no-install`, release signing from GitHub Secrets, and `assembleRelease`.
+- The last GitHub Actions build succeeded on commit `7adff9f`.
+- Expo/Appflow are no longer the default path for small internal APK builds.
 
 ## Deterministic Code Owns
 
@@ -122,6 +139,8 @@ These parts must stay deterministic and testable. AI should not directly control
 
 - AI daily limits.
 - Account allowlist/gating for AI features.
+- Admin-only allowlist management.
+- Remote proof photo path ownership.
 - Compact payload budget.
 - Removal of raw history from AI payloads.
 - No raw proof note memory.
@@ -149,6 +168,8 @@ AI controls the feeling and guidance layer, not the core mechanics.
 - Class path name and branch flavor after deterministic class trigger.
 - Skill branch name/flavor after deterministic skill trigger.
 - Boss gate title, brief, warning, and flavor after deterministic boss trigger.
+
+AI output must be treated as presentation/flavor unless the deterministic app code has already validated the mechanic.
 
 ### AI Can Suggest
 
@@ -179,11 +200,11 @@ AI controls the feeling and guidance layer, not the core mechanics.
 
 ### 1. Real Phone QA
 
-Run a full APK pass on the real Android phone:
+Run a full pass on the GitHub Actions release APK:
 
 - first launch
 - awakening flow
-- keyboard in manual setup
+- keyboard in awakening/profile prompts
 - keyboard in chat
 - keyboard in proof modal
 - photo proof
@@ -194,39 +215,43 @@ Run a full APK pass on the real Android phone:
 - notification permission
 - safe area spacing
 - bottom navigation spacing
+- sign-out then sign-in restore prompt
+- keep-local vs restore-cloud conflict choice
+- non-allowlisted player mode
 
 ### 2. Edge Function Deployment Check
 
 Confirm these Supabase Edge Functions are deployed and current:
 
+- `admin-ai-allowlist`
 - `system-chat`
 - `review-proof`
 - `generate-daily-quests`
 - `generate-system-directive`
 - `generate-reward-flavor`
 - `generate-system-evolution`
+- `generate-system-protocol`
 - `generate-boss-gate`
 
-### 3. AI Account Gating
+### 3. AI Access Control Hardening
 
-Because the app uses the owner's API budget, AI features need strong gating:
+The first access-control layer exists. It still needs a deployment and abuse-hardening pass:
 
-- allowlist approved emails
-- block AI calls for non-approved accounts
-- show a clean message when AI is locked
-- keep local mode playable and varied without AI for roughly 7-14 days
-- separate free/local features from paid/remote AI features
-- cap or deny remote System calls for public/non-allowlisted users before any API spend
-- make locked remote features feel like "The System is sealed" without implying local mechanics are broken
+- confirm all AI functions use `requireAiAccess`
+- confirm all AI functions use global daily cap checks
+- confirm admin allowlist works from a real phone account
+- confirm non-approved accounts cannot spend remote AI calls
+- make the locked remote state feel more like a sealed System feature, not an app error
+- add logging/monitoring for denied, capped, and failed System calls
 
-### 4. Public Local Mode Depth
+### 4. Public Local Mode Depth And Replayability
 
-Public/non-allowlisted users should get a real local Gatebound loop before remote System access:
+The local loop is now more varied, but it needs more replay value after the first 7-14 days:
 
-- rotate deterministic quest templates across stats, effort levels, proof types, and recovery days
-- vary local reward flavor, title hints, skill hints, and boss gate flavor without AI
-- keep proof validation local and rule-based when remote review is locked
-- show clear local progress, streaks, resets, and unlock hints for roughly 7-14 days
+- add more long-tail quest templates and weekly arcs
+- add deterministic local events after repeated streaks/failures
+- make the first week feel like awakening, not a productivity checklist
+- keep local proof validation rule-based and understandable
 - preserve the boundary that local variety changes presentation and selection, not protected mechanics
 
 ### 5. Better Chat Actions
@@ -259,13 +284,14 @@ Boss gates exist, but they need a bigger product moment:
 
 ### 7. System Memory UI
 
-The app has internal memory, but the user should see a simple version:
+The app has internal memory, but it should stay mostly behind the scenes. The user only needs a simple version:
 
 - best completion time
 - strongest habit
 - repeated blocker
 - preferred proof type
 - what The System is watching next
+- a clear reset/forget option if needed
 
 This should be compact and easy to understand.
 
@@ -331,6 +357,25 @@ Before public release:
 - AI cost monitoring
 - abuse/rate-limit handling
 
+### 12. Build Pipeline Maintenance
+
+The GitHub Actions APK path works, but it needs small maintenance before it becomes the long-term default:
+
+- monitor GitHub's Node 20 Actions deprecation warning
+- consider moving the workflow runtime/actions to Node 24-compatible defaults before June 2026
+- add a short build guide for downloading and installing the APK artifact
+- later add an AAB/Play Store lane if public release moves beyond direct APK testing
+
+### 13. Profile And Attribute Simplification
+
+The early profile model still has older concepts that should be reviewed before wider testing:
+
+- reduce or remove beginner/intermediate/advanced as a player-facing idea
+- make sure starting attributes are intentionally low and do not create harder starter quests
+- keep internal System memory behind the scenes unless it helps the player
+- make the profile focus and first gate interaction clear when the user changes one but not the other
+- avoid showing raw AI/system implementation language in player-facing copy
+
 ## End Goal: A Real System Feeling
 
 The long-term target is:
@@ -353,16 +398,35 @@ The AI should increasingly feel like the director of the journey. The app code r
 
 ## Recommended Next Build Slices
 
-### Slice 1: AI Access Control
+### Slice 1: Real Phone Release APK QA
 
-Goal: protect API cost before wider testing.
+Goal: prove the current APK is usable outside dev tooling.
 
-- Add remote allowlist checks for all AI functions.
-- Add local UI copy for locked AI.
-- Keep local mode working.
-- Test with approved and non-approved accounts.
+- Install the GitHub Actions APK.
+- Test first launch, permissions, awakening, quest proof, local fallback, cloud backup, sign-out/sign-in restore, and Settings.
+- Test one allowlisted account and one normal player account.
+- Record any native-only layout, keyboard, permission, or restore bugs.
 
-### Slice 2: Smart Chat Actions
+### Slice 2: Edge Function Deployment And Access Audit
+
+Goal: make sure production cloud behavior matches the repo.
+
+- Deploy/check all Supabase functions.
+- Verify allowlist gating on every remote System function.
+- Verify proof upload path ownership.
+- Verify caps and friendly failure messages.
+- Confirm non-allowlisted accounts stay in local mode.
+
+### Slice 3: Profile And Awakening Simplification
+
+Goal: make the first session simple, fair, and replayable.
+
+- Remove player-facing beginner/intermediate/advanced language if it is not needed.
+- Confirm starter attributes begin at an intentionally low baseline.
+- Clarify how profile focus, first gate, current arc, and quest focus interact.
+- Hide raw memory/system internals unless the player can act on them.
+
+### Slice 4: Smart Chat Actions
 
 Goal: make chat useful.
 
@@ -370,7 +434,7 @@ Goal: make chat useful.
 - Let user approve local actions.
 - Implement quest split, proof draft, next quest, and tomorrow focus.
 
-### Slice 3: Boss Gate Product Moment
+### Slice 5: Boss Gate Product Moment
 
 Goal: make the app feel viral and exciting.
 
@@ -379,7 +443,7 @@ Goal: make the app feel viral and exciting.
 - Add boss log timeline.
 - Add rare title/class hint after boss clear.
 
-### Slice 4: System Memory UI
+### Slice 6: System Memory UI
 
 Goal: make the AI feel like it remembers the user.
 
@@ -387,7 +451,7 @@ Goal: make the AI feel like it remembers the user.
 - Explain memory in simple English.
 - Let user reset local memory if needed.
 
-### Slice 5: Public Beta Hardening
+### Slice 7: Public Beta Hardening
 
 Goal: make it safe to share with a few testers.
 

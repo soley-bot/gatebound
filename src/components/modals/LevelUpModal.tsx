@@ -62,6 +62,8 @@ export function LevelUpModal({
           style={styles.levelModalScroll}
           contentContainerStyle={styles.levelModalScrollContent}
           showsVerticalScrollIndicator={false}
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
         >
           <Panel>
             <Text style={styles.verifyHeading}>CHOOSE STAT POINTS</Text>
