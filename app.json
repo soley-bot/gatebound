@@ -19,7 +19,6 @@
     },
     "android": {
       "package": "com.gatebound.app",
-      "versionCode": 3,
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "android.permission.CAMERA",
