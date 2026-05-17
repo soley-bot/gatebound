@@ -12,6 +12,7 @@ import {
   getSystemPersona,
   type GameState,
 } from '../system';
+import { getAwakeningPhase, getFeatureUnlockLabels } from '../awakeningProgression';
 import { getStatImpact } from '../statImpact';
 import { getClassEvolutionSignal } from './skills/evolutionCopy';
 
@@ -36,6 +37,8 @@ export function StatusOverviewScreen({
   const cycleLabel = activeQuest ? formatDueLabel(activeQuest.dueAt) : '24H';
   const memory = getSystemMemorySummary(game);
   const classSignal = getClassEvolutionSignal(game);
+  const awakeningPhase = getAwakeningPhase(game);
+  const featureLabels = getFeatureUnlockLabels(game);
 
   return (
     <>
@@ -95,6 +98,24 @@ export function StatusOverviewScreen({
 
         <Panel compact>
           <View style={styles.identityHeader}>
+            <BracketLabel>SYSTEM / AWAKENING</BracketLabel>
+            <Text style={styles.idText}>{awakeningPhase.toUpperCase()}</Text>
+          </View>
+          <Text style={styles.statusArcLabel} numberOfLines={1}>{getAwakeningPhaseTitle(awakeningPhase)}</Text>
+          <Text style={styles.bodyText} numberOfLines={2}>{getAwakeningPhaseCopy(awakeningPhase)}</Text>
+          <View style={styles.memoryGrid}>
+            {featureLabels.slice(0, 4).map((feature) => (
+              <MemoryChip
+                key={feature.key}
+                label={feature.label.toUpperCase()}
+                value={feature.unlocked ? 'Unlocked' : 'Locked'}
+              />
+            ))}
+          </View>
+        </Panel>
+
+        <Panel compact>
+          <View style={styles.identityHeader}>
             <BracketLabel>CURRENT / MISSION</BracketLabel>
             <Text style={styles.idText}>DUE / {cycleLabel}</Text>
           </View>
@@ -142,6 +163,20 @@ export function StatusOverviewScreen({
       {selectedStat ? <StatInfoModal stat={selectedStat} onClose={() => setSelectedStat(null)} /> : null}
     </>
   );
+}
+
+function getAwakeningPhaseTitle(phase: ReturnType<typeof getAwakeningPhase>) {
+  if (phase === 'awakening') return 'First Gate';
+  if (phase === 'candidate') return 'Candidate Path';
+  if (phase === 'hunter') return 'Hunter Systems';
+  return 'Signal Lost';
+}
+
+function getAwakeningPhaseCopy(phase: ReturnType<typeof getAwakeningPhase>) {
+  if (phase === 'awakening') return 'Submit one proof. The rest of the interface unlocks after The System sees a real signal.';
+  if (phase === 'candidate') return 'The first gate is declared. Daily quests, memory, chat, and logs are starting to open.';
+  if (phase === 'hunter') return 'Skills and deeper progression are active. Clear cycles to reveal boss gates and class paths.';
+  return 'Begin the awakening contract to create the first gate.';
 }
 
 function MemoryChip({ label, value }: { label: string; value: string }) {

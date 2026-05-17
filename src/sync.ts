@@ -18,6 +18,7 @@ import {
 } from './backend';
 import { isSupabaseConfigured, supabase } from './supabase';
 import { AllocationInput, BossGateFlavor, GameState, SkillKey, SystemDirective, SystemEventType, SystemEvolutionFlavor, SystemRewardFlavor } from './system';
+import { canBackupCloudState } from './cloudState';
 import { normalizeSystemDirective } from './systemDirector';
 import { normalizeProofReview, type ProofReview } from './proofReview';
 
@@ -59,6 +60,7 @@ export async function syncDailyReset(): Promise<void> {
 
 export async function syncLocalStateBackup(state: GameState): Promise<{ error: string | null }> {
   if (!isSupabaseConfigured) return { error: 'Supabase is not configured.' };
+  if (!canBackupCloudState(state)) return { error: 'Local state is empty. Start or restore a profile before backing up.' };
   try {
     return await backupLocalState(state);
   } catch (err) {

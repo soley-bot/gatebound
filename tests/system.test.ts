@@ -1,5 +1,6 @@
 import {
   SkillKey,
+  AWAKENING_QUEST_ID,
   applySystemEvolutionFlavor,
   applyBossGateFlavor,
   applySystemRewardFlavor,
@@ -8,6 +9,7 @@ import {
   calculateCycleDeadline,
   calculateLevel,
   completeQuest,
+  createAwakeningState,
   createEmptyState,
   createStarterProfile,
   failQuest,
@@ -23,6 +25,7 @@ import {
   getTitleProgress,
   initializeProfile,
   initializeProfileWithQuests,
+  normalizeSavedState,
   normalizeSystemProtocol,
   recordProofReview,
   regenerateQuests,
@@ -46,7 +49,8 @@ import { getSettingsAccess } from '../src/settingsAccess';
 import { getStatImpact } from '../src/statImpact';
 import { shouldRunDailyReset } from '../src/hooks/useDailyResetCheck';
 import { buildPhoneCapabilityAiContext, getPhoneCapabilityModel } from '../src/phoneCapabilities';
-import { shouldRestoreCloudState } from '../src/cloudState';
+import { canBackupCloudState, getCloudStateSyncAction, shouldRestoreCloudState } from '../src/cloudState';
+import { getAwakeningPhase, getUnlockedTabs } from '../src/awakeningProgression';
 
 const assert = {
   equal(actual: unknown, expected: unknown) {
@@ -140,6 +144,111 @@ test('cloud restore fills an empty local state without overwriting local progres
   assert.equal(shouldRestoreCloudState(empty, remote), true);
   assert.equal(shouldRestoreCloudState(remote, empty), false);
   assert.equal(shouldRestoreCloudState(remote, { ...remote, level: remote.level + 1 }), false);
+});
+
+test('cloud sync chooses the stronger account state for status quest and skill progress', () => {
+  const starter = activeState();
+  const questComplete = completeQuest(starter, starter.quests[0].id);
+  const skillAllocated = allocateLevelUp({
+    ...questComplete,
+    level: 3,
+    unallocatedStatPoints: 3,
+    unallocatedSkillPoints: 1,
+    pendingAllocation: {
+      id: 'test-allocation',
+      level: 3,
+      statPoints: 3,
+      skillPoints: 1,
+      completed: false,
+    },
+  }, {
+    stats: { STR: 1, INT: 1, SNS: 1 },
+    skillKeys: ['SHIELD'],
+  });
+
+  assert.equal(getCloudStateSyncAction(starter, skillAllocated), 'restore');
+  assert.equal(getCloudStateSyncAction(skillAllocated, starter), 'backup');
+  assert.equal(getCloudStateSyncAction(skillAllocated, skillAllocated), 'none');
+  assert.equal(canBackupCloudState(createEmptyState()), false);
+  assert.equal(canBackupCloudState(skillAllocated), true);
+});
+
+test('cloud sync handles awakening progress without overwriting stronger state silently', () => {
+  const localFresh = createAwakeningState(createStarterProfile());
+  const cloudFresh = { ...localFresh };
+  const cloudAwakened = completeQuest(localFresh, AWAKENING_QUEST_ID, {
+    note: 'I want to ship Gatebound',
+    decision: 'accepted',
+  });
+
+  assert.equal(getCloudStateSyncAction(localFresh, null), 'backup');
+  assert.equal(getCloudStateSyncAction(createEmptyState(), cloudFresh), 'restore');
+  assert.equal(getCloudStateSyncAction(localFresh, cloudFresh), 'none');
+  assert.equal(getCloudStateSyncAction(localFresh, cloudAwakened), 'restore');
+  assert.equal(getCloudStateSyncAction(cloudAwakened, localFresh), 'backup');
+});
+
+test('normalizeSavedState repairs stale cloud quest skill and memory shapes', () => {
+  const state = activeState();
+  const defaultReroll = state.skills.find((skill) => skill.key === 'REROLL');
+
+  const restored = normalizeSavedState({
+    ...state,
+    quests: [
+      {
+        id: 'legacy-quest-1',
+        title: 'Legacy quest',
+        description: null,
+        stat_key: 'INT',
+        difficulty: 'normal',
+        xp_reward: 9999,
+        stake: -5,
+        verification_requirements: ['Short proof note'],
+        ai_reasoning: 'Legacy reason',
+      } as never,
+    ],
+    skills: [
+      {
+        key: 'REROLL',
+        name: 'Old reroll',
+        level: 3,
+        unlocked: true,
+        type: 'passive',
+        mpCost: 999,
+        cooldownHours: 999,
+        cooldownUntil: Date.now() + 1000,
+        desc: 'Old stale copy',
+      } as never,
+      {
+        key: 'BROKEN_AI_SKILL',
+        name: 'Broken AI Skill',
+      } as never,
+    ],
+    aiMemory: {
+      completedHours: null,
+      preferredProofTypes: null,
+      motivatingTone: 'invalid',
+      strongestStat: 'BAD',
+    } as never,
+  });
+
+  assert.equal(restored.quests.length, 1);
+  assert.equal(restored.quests[0].status, 'pending');
+  assert.equal(restored.quests[0].statKey, 'INT');
+  assert.equal(restored.quests[0].proofDecision, 'not_submitted');
+  assert.equal(restored.quests[0].xpReward, 140);
+  assert.equal(restored.quests[0].stake, 1);
+  assert.ok(Number.isFinite(restored.quests[0].dueAt));
+
+  const reroll = restored.skills.find((skill) => skill.key === 'REROLL');
+  assert.equal(reroll?.unlocked, true);
+  assert.equal(reroll?.level, 3);
+  assert.equal(reroll?.type, defaultReroll?.type);
+  assert.equal(reroll?.mpCost, defaultReroll?.mpCost);
+  assert.equal(reroll?.cooldownHours, defaultReroll?.cooldownHours);
+  assert.equal(restored.skills.some((skill) => skill.key === 'BROKEN_AI_SKILL'), false);
+  assert.ok(Array.isArray(restored.aiMemory.completedHours));
+  assert.ok(Array.isArray(restored.aiMemory.preferredProofTypes));
 });
 
 test('stat impact copy explains quest skill title and memory effects', () => {
@@ -638,16 +747,35 @@ test('createEmptyState contains beta progression defaults', () => {
   assert.equal(Array.isArray(state.aiMemory.completedHours), true);
 });
 
-test('starter profile allows zero-input cold start quests', () => {
+test('starter profile opens with one awakening trial instead of generic daily quests', () => {
   const profile = createStarterProfile();
-  const state = initializeProfile(profile);
+  const state = createAwakeningState(profile);
 
-  assert.equal(profile.name, 'Unknown Operator');
-  assert.equal(profile.focus, 'build discipline');
+  assert.equal(profile.name, 'Unawakened Candidate');
+  assert.equal(profile.focus, 'first gate undeclared');
   assert.equal(profile.goals.length, 0);
   assert.equal(state.scanComplete, true);
-  assert.equal(state.quests.length > 0, true);
-  assert.ok(state.systemProtocol.hiddenTrial.includes('build discipline'));
+  assert.equal(state.questCycle, 0);
+  assert.equal(state.quests.length, 1);
+  assert.equal(state.quests[0].id, AWAKENING_QUEST_ID);
+  assert.equal(getAwakeningPhase(state), 'awakening');
+  assert.deepEqual(getUnlockedTabs(state), ['Quests', 'Settings']);
+  assert.ok(state.systemProtocol.hiddenTrial.includes('Declare your first gate'));
+});
+
+test('completing the awakening trial declares the first gate and unlocks candidate UI', () => {
+  const state = createAwakeningState(createStarterProfile());
+  const awakened = completeQuest(state, AWAKENING_QUEST_ID, {
+    note: 'I want to build Gatebound daily',
+    decision: 'accepted',
+  });
+
+  assert.equal(awakened.profile?.focus, 'build Gatebound daily');
+  assert.equal(awakened.profile?.name, 'Awakened Candidate');
+  assert.equal(awakened.profile?.goals[0], 'build Gatebound daily');
+  assert.equal(awakened.quests[0].status, 'complete');
+  assert.equal(getAwakeningPhase(awakened), 'candidate');
+  assert.deepEqual(getUnlockedTabs(awakened), ['Status', 'Quests', 'Chat', 'Log', 'Settings']);
 });
 
 test('starter profile condenses pasted scan material into a short focus', () => {

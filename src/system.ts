@@ -423,6 +423,8 @@ export type GameState = {
   lastDirective: SystemDirective | null;
 };
 
+export const AWAKENING_QUEST_ID = 'awakening-trial-declare-gate';
+
 function capLogs(logs: LogEntry[]): LogEntry[] {
   return logs.length > LOG_CAP ? logs.slice(0, LOG_CAP) : logs;
 }
@@ -495,6 +497,68 @@ export function initializeProfile(profile: Profile): GameState {
   };
 }
 
+export function createAwakeningState(profile: Profile): GameState {
+  const base = createEmptyState();
+  const normalizedProfile = normalizeProfile(profile);
+  const stats = cloneStats(baselineStats[normalizedProfile.baseline]);
+  const systemProtocol = {
+    ...createSystemProtocol(normalizedProfile, stats),
+    playerClass: 'Unawakened Candidate',
+    currentArc: 'Awakening Gate',
+    hiddenTrial: 'Declare your first gate with one sentence of proof.',
+    questDoctrine: [
+      'Start with one tiny proof quest.',
+      'Reveal the full daily quest loop only after proof exists.',
+      'Keep the first action simple enough to finish today.',
+    ],
+    skillTreeFocus: [
+      'Skills are locked until The System observes proof.',
+      'Proof quality decides the first path clue.',
+      'Daily quests unlock after the first gate is declared.',
+    ],
+    updatedAt: Date.now(),
+  };
+  const dueAt = calculateCycleDeadline();
+  const quest: Quest = {
+    id: AWAKENING_QUEST_ID,
+    title: 'Awakening Trial',
+    description: 'Write one sentence about the thing you want The System to train you toward.',
+    statKey: 'SNS',
+    xpReward: 50,
+    stake: 1,
+    verify: 'Submit one sentence. Example: I want to build my app, fix my body, study daily, control my time, or stop avoiding work.',
+    penalty: 'No real penalty. The gate simply stays locked.',
+    reasoning: 'Assigned because The System needs one real signal before creating your path.',
+    status: 'pending',
+    difficulty: 'easy',
+    dueAt,
+    proofDecision: 'not_submitted',
+    rewardProfile: {
+      statAllocation: { SNS: 1, INT: 1, VIT: 1 },
+      skillFocus: 'BREAKDOWN',
+      titleSignal: 'first gate declared',
+      rewardStyle: 'focus',
+      reason: 'The first proof reveals the path.',
+    },
+  };
+
+  return recalculateDerivedState({
+    ...base,
+    profile: normalizedProfile,
+    systemProtocol,
+    stats,
+    quests: [quest],
+    scanComplete: true,
+    activeTab: 'Quests',
+    questCycle: 0,
+    lastQuestGenAt: Date.now(),
+    logs: [
+      createLog('SYS', 'AWAKENING TRIAL OPENED. Submit one proof to declare your gate.'),
+      createLog('AI', 'The System will not assign a full quest load until it observes the first signal.'),
+    ],
+  });
+}
+
 export function initializeProfileWithQuests(
   profile: Profile,
   generatedQuests: GeneratedQuestInput[],
@@ -558,7 +622,7 @@ export function regenerateQuests(state: GameState): GameState {
   const closedState = closeOverduePendingQuests(state, timestamp);
   const nextCycle = closedState.questCycle + 1;
   const profile = closedState.profile ?? state.profile;
-  const quests = generateQuests(profile, nextCycle, closedState.stats);
+  const quests = generateQuests(profile, nextCycle, closedState.stats, closedState.questCycle === 0);
 
   return recalculateDerivedState({
     ...closedState,
@@ -598,8 +662,20 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
     quest,
     allocation,
   );
+  const declaredGate = quest.id === AWAKENING_QUEST_ID
+    ? getDeclaredGateFromProof(proof?.note, state.profile?.focus)
+    : null;
+  const nextProfile = declaredGate && state.profile
+    ? {
+        ...state.profile,
+        name: state.profile.name === 'Unawakened Candidate' ? 'Awakened Candidate' : state.profile.name,
+        focus: declaredGate,
+        goals: [declaredGate, ...state.profile.goals.filter((goal) => goal !== declaredGate)].slice(0, 3),
+      }
+    : state.profile;
   const logs = [
     createLog('ACK', `${quest.title} complete. +${xpReward} XP. ${quest.statKey} discipline recorded.`),
+    ...(declaredGate ? [createLog('SYS', `GATE DECLARED: ${declaredGate}. Daily quests are now available.`)] : []),
     createLog('AI', `RESULT ACCEPTED. ${quest.statKey} growth path reinforced. Continue until resistance becomes baseline.`),
     ...(allocation.statPoints > 0 && !usesAiRewardContract ? [createLog('RANK', `LEVEL UP READY. Choose points for level ${nextLevel}.`)] : []),
     ...(rankedUp ? [createLog('RANK', 'Rank up ready.')] : []),
@@ -609,6 +685,11 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
 
   const completedState: GameState = {
     ...state,
+    profile: nextProfile,
+    systemProtocol: nextProfile && declaredGate
+      ? createSystemProtocol(nextProfile, state.stats)
+      : state.systemProtocol,
+    activeTab: declaredGate ? 'Status' : state.activeTab,
     quests: state.quests.map((item) =>
       item.id === questId
         ? applyProofToQuest({ ...item, status: 'complete' }, proof, 'accepted', completedAt)
@@ -639,6 +720,18 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
   const aiAllocatedState = applyAiRewardContractAllocation(completedState, quest, allocation);
 
   return recalculateDerivedState(aiAllocatedState ?? completedState);
+}
+
+function getDeclaredGateFromProof(note: string | undefined, fallback: string | undefined) {
+  const source = note?.trim() || fallback?.trim() || 'first gate declared';
+  const cleaned = source
+    .replace(/^i\s+(want|need|will|am going)\s+to\s+/i, '')
+    .replace(/^my\s+goal\s+is\s+to\s+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const words = cleaned.split(/\s+/).filter(Boolean).slice(0, 8).join(' ');
+
+  return words || 'first gate declared';
 }
 
 function applyAiRewardContractAllocation(
@@ -1177,44 +1270,135 @@ export function normalizeSavedState(state: Partial<GameState>): GameState {
   const activeTab = state.activeTab && validTabs.includes(state.activeTab as TabKey)
     ? (state.activeTab as TabKey)
     : 'Status';
+  const stats = Array.isArray(state.stats) ? mergeStats(state.stats) : empty.stats;
+  const profile = state.profile ? normalizeProfile(state.profile as Profile) : null;
   const merged = {
     ...empty,
     ...state,
-    stats: state.stats ? mergeStats(state.stats) : empty.stats,
-    skills: state.skills ? mergeSkills(state.skills) : empty.skills,
-    titles: state.titles ? mergeTitles(state.titles) : empty.titles,
-    quests: Array.isArray(state.quests) ? state.quests.map(sanitizeSavedQuestText) : empty.quests,
+    stats,
+    skills: Array.isArray(state.skills) ? mergeSkills(state.skills) : empty.skills,
+    titles: Array.isArray(state.titles) ? mergeTitles(state.titles) : empty.titles,
+    quests: Array.isArray(state.quests)
+      ? state.quests.map(normalizeSavedQuest).filter((quest): quest is Quest => quest !== null)
+      : empty.quests,
     activeEffects: {
       ...empty.activeEffects,
       ...state.activeEffects,
     },
     activeTab,
-    profile: state.profile ? normalizeProfile(state.profile as Profile) : null,
-    systemProtocol: normalizeSystemProtocol(state.systemProtocol, state.profile ? normalizeProfile(state.profile as Profile) : null, state.stats ? mergeStats(state.stats) : empty.stats),
+    profile,
+    systemProtocol: normalizeSystemProtocol(state.systemProtocol, profile, stats),
     pendingAllocation: state.pendingAllocation ?? null,
-    aiMemory: {
-      ...empty.aiMemory,
-      ...state.aiMemory,
-    },
+    aiMemory: normalizeAiMemory(state.aiMemory, stats),
   } as GameState;
 
   return recalculateDerivedState(merged);
 }
 
-function sanitizeSavedQuestText(quest: Quest): Quest {
+function normalizeSavedQuest(raw: unknown, index: number): Quest | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+
+  const quest = raw as Partial<Quest> & Record<string, unknown>;
+  const difficulty = normalizeQuestDifficulty(quest.difficulty);
+  const verify = normalizeQuestVerify(quest);
+  const dueAt = normalizeQuestDueAt(quest.dueAt ?? quest.due_at);
+
   return {
-    ...quest,
-    title: replaceHardStarterText(quest.title),
-    description: replaceHardStarterText(quest.description),
-    verify: replaceHardStarterText(quest.verify),
-    penalty: replaceHardStarterText(quest.penalty),
-    reasoning: replaceHardStarterText(quest.reasoning),
-    breakdown: quest.breakdown?.map(replaceHardStarterText),
+    id: normalizeText(quest.id, `restored-quest-${index + 1}`),
+    title: replaceHardStarterText(quest.title, 'Restored quest'),
+    description: replaceHardStarterText(quest.description, 'Complete this quest and submit proof.'),
+    statKey: normalizeStatKey(quest.statKey ?? quest.stat_key),
+    xpReward: clampXp(difficulty, normalizeNumber(quest.xpReward ?? quest.xp_reward, 100)),
+    stake: Math.max(1, Math.min(10, normalizeNumber(quest.stake, 1))),
+    verify: replaceHardStarterText(verify, 'Submit a short proof note.'),
+    penalty: replaceHardStarterText(quest.penalty, 'In-app XP loss, stat decay, and streak interruption.'),
+    reasoning: replaceHardStarterText(quest.reasoning ?? quest.ai_reasoning, 'Restored from account backup.'),
+    status: normalizeQuestStatus(quest.status),
+    difficulty,
+    dueAt,
+    proofDecision: normalizeProofDecision(quest.proofDecision ?? quest.proof_decision),
+    ...(typeof quest.proofNote === 'string' ? { proofNote: quest.proofNote } : {}),
+    ...(Number.isFinite(quest.timerSeconds) ? { timerSeconds: Math.max(0, Math.trunc(Number(quest.timerSeconds))) } : {}),
+    ...(normalizeProofQuality(quest.proofQuality) ? { proofQuality: normalizeProofQuality(quest.proofQuality) } : {}),
+    ...(typeof quest.suggestedNextProof === 'string' ? { suggestedNextProof: quest.suggestedNextProof } : {}),
+    ...(quest.proofSource === 'ai' || quest.proofSource === 'local' ? { proofSource: quest.proofSource } : {}),
+    ...(typeof quest.hasLocalPhoto === 'boolean' ? { hasLocalPhoto: quest.hasLocalPhoto } : {}),
+    ...(Number.isFinite(quest.proofReviewedAt) ? { proofReviewedAt: Number(quest.proofReviewedAt) } : {}),
+    ...(Array.isArray(quest.breakdown)
+      ? { breakdown: quest.breakdown.map((item) => replaceHardStarterText(item)).filter(Boolean).slice(0, 6) }
+      : {}),
+    ...(normalizeAiRewardProfile((quest.rewardProfile ?? quest.reward_profile) as GeneratedQuestInput['reward_profile'])
+      ? { rewardProfile: normalizeAiRewardProfile((quest.rewardProfile ?? quest.reward_profile) as GeneratedQuestInput['reward_profile']) }
+      : {}),
   };
 }
 
-function replaceHardStarterText(text: string) {
-  return text
+function normalizeQuestVerify(quest: Partial<Quest> & Record<string, unknown>) {
+  if (typeof quest.verify === 'string') {
+    return quest.verify;
+  }
+
+  if (Array.isArray(quest.verification_requirements)) {
+    return quest.verification_requirements.filter((item) => typeof item === 'string').join(' / ');
+  }
+
+  return 'Submit a short proof note.';
+}
+
+function normalizeQuestDueAt(input: unknown) {
+  if (typeof input === 'number' && Number.isFinite(input)) {
+    return input;
+  }
+
+  if (typeof input === 'string') {
+    const parsed = Date.parse(input);
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
+  }
+
+  return calculateCycleDeadline();
+}
+
+function normalizeQuestStatus(input: unknown): QuestStatus {
+  return input === 'pending' || input === 'complete' || input === 'failed' ? input : 'pending';
+}
+
+function normalizeQuestDifficulty(input: unknown): QuestDifficulty {
+  return input === 'easy' || input === 'normal' || input === 'hard' || input === 'boss' ? input : 'normal';
+}
+
+function normalizeProofDecision(input: unknown): ProofDecision {
+  return input === 'accepted' || input === 'rejected' || input === 'needs_more_evidence' || input === 'not_submitted'
+    ? input
+    : 'not_submitted';
+}
+
+function normalizeProofQuality(input: unknown): StoredProofQuality | undefined {
+  return input === 'accepted_strong' || input === 'accepted_weak' || input === 'needs_more_detail' || input === 'rejected'
+    ? input
+    : undefined;
+}
+
+function normalizeText(input: unknown, fallback: string) {
+  return typeof input === 'string' && input.trim().length > 0 ? input.trim() : fallback;
+}
+
+function normalizeNumber(input: unknown, fallback: number) {
+  const value = Number(input);
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function normalizeStatKey(input: unknown): StatKey {
+  return input === 'STR' || input === 'AGI' || input === 'VIT' || input === 'INT' || input === 'SNS' || input === 'CHA'
+    ? input
+    : 'INT';
+}
+
+function replaceHardStarterText(input: unknown, fallback = '') {
+  return normalizeText(input, fallback)
     .replace(/observe and calibrate/gi, 'build discipline')
     .replace(/calibration/gi, 'setup')
     .replace(/calibrate/gi, 'learn')
@@ -1336,7 +1520,7 @@ function adjustStat(stats: Stat[], statKey: StatKey, delta: number) {
   );
 }
 
-function generateQuests(profile: Profile, cycle: number, stats: Stat[]): Quest[] {
+function generateQuests(profile: Profile, cycle: number, stats: Stat[], introCycle = false): Quest[] {
   const goals = profile.goals.filter(Boolean);
   const firstGoal = goals[0] ?? profile.focus;
   const secondGoal = goals[1] ?? 'daily discipline';
@@ -1403,8 +1587,31 @@ function generateQuests(profile: Profile, cycle: number, stats: Stat[]): Quest[]
     },
   ];
 
-  const dailyQuests = questBank.slice(0, 4);
-  const includeBossPreview = cycle % 7 === 0;
+  const dailyQuests = introCycle
+    ? [
+        {
+          ...questBank[0],
+          title: 'First Step',
+          description: `Spend 10 minutes moving ${firstGoal} forward. Stop when you have proof.`,
+          xpReward: 70,
+          stake: 1,
+          verify: 'Submit one short note, timer, or photo.',
+          reasoning: `Assigned because ${firstGoal} needs a small first action, not a full daily load.`,
+          difficulty: 'easy' as const,
+        },
+        {
+          ...questBank[2],
+          title: 'Proof Mark',
+          description: `Create one visible proof mark for ${firstGoal}. A note is enough.`,
+          xpReward: 60,
+          stake: 1,
+          verify: 'Submit one proof note. Photo or screenshot optional.',
+          reasoning: 'Assigned because The System learns from proof, not intention.',
+          difficulty: 'easy' as const,
+        },
+      ]
+    : questBank.slice(0, 4);
+  const includeBossPreview = cycle > 1 && cycle % 7 === 0;
   const selected = includeBossPreview ? [...dailyQuests, questBank[4]] : dailyQuests;
 
   return selected.map((quest, index) => ({
@@ -1482,6 +1689,42 @@ function createDefaultMemory(stats: Stat[]): AiMemory {
   };
 }
 
+function normalizeAiMemory(input: unknown, stats: Stat[]): AiMemory {
+  const base = createDefaultMemory(stats);
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return base;
+  }
+
+  const memory = input as Partial<Record<keyof AiMemory, unknown>>;
+  const completedHours = Array.isArray(memory.completedHours)
+    ? memory.completedHours
+        .map((hour) => Number(hour))
+        .filter((hour) => Number.isInteger(hour) && hour >= 0 && hour <= 23)
+        .slice(-30)
+    : base.completedHours;
+
+  return {
+    bestCompletionHour: Number.isInteger(memory.bestCompletionHour) &&
+      Number(memory.bestCompletionHour) >= 0 &&
+      Number(memory.bestCompletionHour) <= 23
+      ? Number(memory.bestCompletionHour)
+      : base.bestCompletionHour,
+    repeatedFailures: normalizeStatKeyList(memory.repeatedFailures),
+    preferredQuestStats: normalizeStatKeyList(memory.preferredQuestStats),
+    avoidedQuestStats: normalizeStatKeyList(memory.avoidedQuestStats),
+    preferredProofTypes: normalizeProofTypeList(memory.preferredProofTypes),
+    motivatingTone: normalizeMotivatingTone(memory.motivatingTone),
+    failureReasons: normalizeFailureReasonList(memory.failureReasons),
+    proofQualityTrend: normalizeProofQualityTrend(memory.proofQualityTrend),
+    strongestStat: normalizeStatKey(memory.strongestStat),
+    weakestStat: normalizeStatKey(memory.weakestStat),
+    blockers: Array.isArray(memory.blockers)
+      ? memory.blockers.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 6)
+      : base.blockers,
+    completedHours,
+  };
+}
+
 function createMemoryFromState(state: GameState): AiMemory {
   const failedQuests = state.quests.filter((quest) => quest.status === 'failed');
   const completedQuests = state.quests.filter((quest) => quest.status === 'complete');
@@ -1516,6 +1759,38 @@ function createMemoryFromState(state: GameState): AiMemory {
     bestCompletionHour: getMostFrequentHour(completedHours),
     completedHours,
   };
+}
+
+function normalizeStatKeyList(input: unknown): StatKey[] {
+  return Array.isArray(input)
+    ? unique(input.filter((item): item is StatKey =>
+        item === 'STR' || item === 'AGI' || item === 'VIT' || item === 'INT' || item === 'SNS' || item === 'CHA',
+      )).slice(0, 4)
+    : [];
+}
+
+function normalizeProofTypeList(input: unknown): ProofType[] {
+  return Array.isArray(input)
+    ? unique(input.filter((item): item is ProofType =>
+        item === 'note' || item === 'photo' || item === 'timer' || item === 'screenshot',
+      )).slice(0, 4)
+    : [];
+}
+
+function normalizeFailureReasonList(input: unknown): FailureReason[] {
+  return Array.isArray(input)
+    ? unique(input.filter((item): item is FailureReason =>
+        item === 'proof_rejected' || item === 'missed_reset' || item === 'quest_too_large' || item === 'boss_gate',
+      )).slice(0, 4)
+    : [];
+}
+
+function normalizeMotivatingTone(input: unknown): MotivatingTone {
+  return input === 'firm' || input === 'steady' || input === 'recovery' || input === 'urgent' ? input : 'firm';
+}
+
+function normalizeProofQualityTrend(input: unknown): AiMemory['proofQualityTrend'] {
+  return input === 'unknown' || input === 'weak' || input === 'steady' || input === 'strong' ? input : 'unknown';
 }
 
 function rankStatKeys(values: StatKey[]) {
@@ -1704,18 +1979,68 @@ function mergeStats(stats: Stat[]) {
   }));
 }
 
-function mergeSkills(skills: Skill[]) {
-  const coreSkills = skillCatalog.map((defaultSkill) => ({
-    ...defaultSkill,
-    ...skills.find((skill) => skill.key === defaultSkill.key),
-  }));
-  const generatedSkills = skills.filter((skill) =>
-    !skillCatalog.some((defaultSkill) => defaultSkill.key === skill.key) &&
-    typeof skill.key === 'string' &&
-    typeof skill.name === 'string',
-  );
+function mergeSkills(skills: Partial<Skill>[]) {
+  const coreSkills = skillCatalog.map((defaultSkill) => {
+    const savedSkill = skills.find((skill) => skill.key === defaultSkill.key);
+    const originAllowsFlavor = savedSkill?.origin === 'ai' || savedSkill?.origin === 'system';
+    const level = Math.max(0, Math.min(defaultSkill.maxLevel, Math.trunc(normalizeNumber(savedSkill?.level, defaultSkill.level))));
+    const cooldownUntil = typeof savedSkill?.cooldownUntil === 'number' && Number.isFinite(savedSkill.cooldownUntil)
+      ? savedSkill.cooldownUntil
+      : null;
+
+    return {
+      ...defaultSkill,
+      level,
+      unlocked: typeof savedSkill?.unlocked === 'boolean' ? savedSkill.unlocked : defaultSkill.unlocked,
+      cooldownUntil,
+      ...(originAllowsFlavor && typeof savedSkill?.name === 'string' ? { name: savedSkill.name } : {}),
+      ...(originAllowsFlavor && typeof savedSkill?.icon === 'string' ? { icon: savedSkill.icon } : {}),
+      ...(originAllowsFlavor && typeof savedSkill?.desc === 'string' ? { desc: savedSkill.desc } : {}),
+      ...(originAllowsFlavor ? { origin: savedSkill.origin } : {}),
+    };
+  });
+  const generatedSkills = skills
+    .filter((skill) => !skillCatalog.some((defaultSkill) => defaultSkill.key === skill.key))
+    .map(normalizeGeneratedSkill)
+    .filter((skill): skill is Skill => skill !== null);
 
   return [...coreSkills, ...generatedSkills];
+}
+
+function normalizeGeneratedSkill(skill: Partial<Skill>): Skill | null {
+  if (
+    typeof skill.key !== 'string' ||
+    typeof skill.name !== 'string' ||
+    (skill.type !== 'active' && skill.type !== 'passive') ||
+    !Number.isFinite(skill.level) ||
+    !Number.isFinite(skill.maxLevel) ||
+    !Number.isFinite(skill.mpCost) ||
+    !Number.isFinite(skill.cooldownHours)
+  ) {
+    return null;
+  }
+
+  const maxLevel = Math.max(1, Math.trunc(Number(skill.maxLevel)));
+  const level = Math.max(0, Math.min(maxLevel, Math.trunc(Number(skill.level))));
+
+  return {
+    key: skill.key,
+    name: skill.name,
+    icon: typeof skill.icon === 'string' ? skill.icon : '✦',
+    level,
+    maxLevel,
+    unlocked: Boolean(skill.unlocked),
+    type: skill.type,
+    mpCost: Math.max(0, Math.trunc(Number(skill.mpCost))),
+    cd: typeof skill.cd === 'string' ? skill.cd : `${Math.max(0, Math.trunc(Number(skill.cooldownHours)))}h`,
+    cooldownHours: Math.max(0, Math.trunc(Number(skill.cooldownHours))),
+    cooldownUntil: typeof skill.cooldownUntil === 'number' && Number.isFinite(skill.cooldownUntil)
+      ? skill.cooldownUntil
+      : null,
+    unlockRequirement: typeof skill.unlockRequirement === 'string' ? skill.unlockRequirement : 'System reward.',
+    desc: typeof skill.desc === 'string' ? skill.desc : 'A restored System skill.',
+    origin: skill.origin === 'ai' || skill.origin === 'system' || skill.origin === 'core' ? skill.origin : 'system',
+  };
 }
 
 function mergeTitles(titles: Title[]) {

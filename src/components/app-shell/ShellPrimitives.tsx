@@ -75,6 +75,8 @@ export function SystemButton({
     <Pressable
       onPress={onPress}
       disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label.toUpperCase()}
       style={({ pressed }) => [
         styles.primaryButton,
         compact && styles.compactButton,
@@ -108,6 +110,8 @@ export function DangerButton({
     <Pressable
       onPress={onPress}
       disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label.toUpperCase()}
       style={({ pressed }) => [
         styles.dangerButton,
         disabled && styles.disabledButton,

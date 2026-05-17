@@ -31,8 +31,8 @@ export function createStarterProfile(scanMaterial = ''): Profile {
   const material = scanMaterial.trim();
 
   return normalizeProfile({
-    name: 'Unknown Operator',
-    focus: material ? summarizeScanMaterialFocus(material) : 'build discipline',
+    name: 'Unawakened Candidate',
+    focus: material ? summarizeScanMaterialFocus(material) : 'first gate undeclared',
     goals: [],
     systemPersona: 'TACTICIAN',
     baseline: 'intermediate',
@@ -153,13 +153,13 @@ function summarizeScanMaterialFocus(material: string) {
     .trim();
   const words = cleaned.split(/\s+/).filter(Boolean).slice(0, 5).join(' ');
 
-  return clampText(words || 'build discipline', 'build discipline', 48).toLowerCase();
+  return clampText(words || 'first gate undeclared', 'first gate undeclared', 48).toLowerCase();
 }
 
 function normalizeFocus(focus?: string) {
-  if (!focus) return 'build discipline';
+  if (!focus) return 'first gate undeclared';
   const cleaned = focus.replace(/\s+/g, ' ').trim();
-  return /^observe and calibrate$/i.test(cleaned) ? 'build discipline' : cleaned;
+  return /^observe and calibrate$/i.test(cleaned) ? 'first gate undeclared' : cleaned;
 }
 
 function simplifyProtocolText(text: string) {

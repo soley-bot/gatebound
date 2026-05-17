@@ -15,6 +15,7 @@ import {
   normalizeProfile,
   skillCatalog,
 } from './system';
+import { canBackupCloudState } from './cloudState';
 import { requireSupabase } from './supabase';
 
 type EdgeFunctionResult<T> = {
@@ -306,6 +307,10 @@ export async function updateProfile(profile: Profile) {
 }
 
 export async function backupLocalState(state: GameState) {
+  if (!canBackupCloudState(state)) {
+    return { error: 'Local state is empty. Start or restore a profile before backing up.' };
+  }
+
   const client = requireSupabase();
   const { data: userData, error: userError } = await client.auth.getUser();
 

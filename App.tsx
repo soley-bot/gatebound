@@ -28,8 +28,6 @@ import {
 
 import { styles } from './src/appStyles';
 import {
-  generateSystemProtocol,
-  generateDailyQuests,
   requestPasswordReset,
   resendConfirmation,
   saveProfile,
@@ -57,6 +55,7 @@ import {
 } from './src/components/app-shell/ShellPrimitives';
 import { SystemBackground } from './src/components/app-shell/SystemBackground';
 import { LevelUpModal } from './src/components/modals/LevelUpModal';
+import { CloudRestorePrompt } from './src/components/modals/CloudRestorePrompt';
 import { QuestDetailModal } from './src/components/modals/QuestDetailModal';
 import { PenaltyModal, SystemDirectiveModal } from './src/components/modals/SystemModals';
 import { ShareCardModal } from './src/components/share/ShareCardModal';
@@ -87,7 +86,11 @@ import {
 } from './src/rewardFlavor';
 import { buildBossGatePayload } from './src/bossGate';
 import { buildDailyQuestPlanningPayload } from './src/questPlanning';
-import { shouldRestoreCloudState } from './src/cloudState';
+import {
+  getCloudStateFingerprint,
+  getCloudStateSyncAction,
+} from './src/cloudState';
+import { getUnlockedTabs } from './src/awakeningProgression';
 import { buildSystemEvolutionPayload } from './src/systemEvolution';
 import {
   AllocationInput,
@@ -114,6 +117,7 @@ import {
   calculateLevel,
   completeQuest,
   createEmptyState,
+  createAwakeningState,
   createLog,
   createQuestFromGeneratedInput,
   createStarterProfile,
@@ -121,8 +125,6 @@ import {
   getRecoveredMp,
   getSystemEvolutionCandidates,
   getSystemPersona,
-  initializeProfile,
-  initializeProfileWithQuests,
   normalizeSystemProtocol,
   normalizeSavedState,
   recordProofReview,
@@ -137,7 +139,12 @@ import {
 } from './src/system';
 import { SkillConfirmModal, type SkillRuntime } from './src/screens/skills/SkillModals';
 
-const tabs: TabKey[] = ['Status', 'Quests', 'Skills', 'Chat', 'Log', 'Settings'];
+type PendingCloudRestore = {
+  state: GameState;
+  uploadedAt: string | null;
+  localSummary: string[];
+  cloudSummary: string[];
+};
 
 const routeTitles: Record<TabKey, string> = {
   Status: 'STATUS',
@@ -155,7 +162,12 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(!isSupabaseConfigured);
   const [systemNotice, setSystemNotice] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
-  const restoredSessionIds = useRef<Set<string>>(new Set());
+  const [pendingCloudRestore, setPendingCloudRestore] = useState<PendingCloudRestore | null>(null);
+  const reconciledSessionIds = useRef<Set<string>>(new Set());
+  const cloudReconcileInFlight = useRef(false);
+  const cloudBackupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastCloudBackupFingerprint = useRef<string | null>(null);
+  const latestGameRef = useRef(game);
   const [fontsLoaded] = useFonts({
     ChakraPetch_400Regular,
     ChakraPetch_500Medium,
@@ -216,6 +228,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    latestGameRef.current = game;
+  }, [game]);
+
+  useEffect(() => {
     if (isHydrated) {
       saveState(game);
     }
@@ -226,10 +242,49 @@ export default function App() {
       return;
     }
 
-    void restoreCloudStateIfEmpty(session);
+    void reconcileCloudStateForSession(session);
   }, [isHydrated, session?.user.id]);
 
+  useEffect(() => {
+    if (!isHydrated || !session || !game.scanComplete || !game.profile || cloudReconcileInFlight.current || pendingCloudRestore) {
+      return undefined;
+    }
+
+    const fingerprint = getCloudStateFingerprint(game);
+
+    if (fingerprint === lastCloudBackupFingerprint.current) {
+      return undefined;
+    }
+
+    if (cloudBackupTimer.current) {
+      clearTimeout(cloudBackupTimer.current);
+    }
+
+    cloudBackupTimer.current = setTimeout(() => {
+      if (cloudReconcileInFlight.current) {
+        return;
+      }
+
+      void syncLocalStateBackup(game).then((result) => {
+        if (result.error) {
+          console.warn('[sync] automatic cloud backup failed:', result.error);
+          return;
+        }
+
+        lastCloudBackupFingerprint.current = fingerprint;
+      });
+    }, 1800);
+
+    return () => {
+      if (cloudBackupTimer.current) {
+        clearTimeout(cloudBackupTimer.current);
+        cloudBackupTimer.current = null;
+      }
+    };
+  }, [game, isHydrated, pendingCloudRestore, session?.user.id]);
+
   async function resetPrototype() {
+    clearCloudSyncSessionState();
     await clearSavedState();
     setGame(createEmptyState());
   }
@@ -243,29 +298,18 @@ export default function App() {
         const profileResult = await saveProfile(profile);
 
         if (profileResult.error) {
-          throw new Error(profileResult.error);
+          setSystemNotice(`LOCAL AWAKENING READY / cloud profile save failed: ${profileResult.error}`);
+        } else {
+          setSystemNotice('AWAKENING TRIAL READY / cloud link active.');
         }
-
-        const protocolResult = await generateSystemProtocol();
-        const generatedProtocol = protocolResult.data?.protocol
-          ? normalizeSystemProtocol(protocolResult.data.protocol, profile)
-          : undefined;
-        const questResult = await generateDailyQuests();
-
-        if (questResult.error || !questResult.data?.quests?.length) {
-          throw new Error(questResult.error ?? 'The System returned no quests.');
-        }
-
-        setGame(initializeProfileWithQuests(profile, questResult.data.quests, generatedProtocol));
-        setSystemNotice(`AI System ready / quests created by ${questResult.data.ai_model ?? 'model'}.`);
-        return;
+      } else {
+        setSystemNotice(null);
       }
 
-      setGame(initializeProfile(profile));
-      setSystemNotice(null);
+      setGame(createAwakeningState(profile));
     } catch (error) {
-      setGame(initializeProfile(profile));
-      setSystemNotice(null);
+      setGame(createAwakeningState(profile));
+      setSystemNotice(error instanceof Error ? `LOCAL AWAKENING READY / ${error.message}` : null);
     } finally {
       setIsGenerating(false);
     }
@@ -285,6 +329,7 @@ export default function App() {
     }
 
     await clearSavedState();
+    clearCloudSyncSessionState();
     setSession(null);
     setGame(createEmptyState());
   }
@@ -310,6 +355,7 @@ export default function App() {
 
     const result = await syncLocalStateBackup(game);
     if (!result.error) {
+      lastCloudBackupFingerprint.current = getCloudStateFingerprint(game);
       setSystemNotice(`LOCAL STATE UPLOADED / ${new Date().toLocaleTimeString()}`);
       setGame((state) => ({
         ...state,
@@ -329,37 +375,113 @@ export default function App() {
     }
 
     const restoreMessage = result.data.session
-      ? await restoreCloudStateIfEmpty(result.data.session)
+      ? await reconcileCloudStateForSession(result.data.session)
       : null;
 
     return { error: null, message: restoreMessage ?? 'CLOUD LINK ACTIVE' };
   }
 
-  async function restoreCloudStateIfEmpty(activeSession: Session) {
-    if (restoredSessionIds.current.has(activeSession.user.id)) {
+  async function reconcileCloudStateForSession(activeSession: Session) {
+    if (reconciledSessionIds.current.has(activeSession.user.id)) {
       return null;
     }
 
-    restoredSessionIds.current.add(activeSession.user.id);
+    reconciledSessionIds.current.add(activeSession.user.id);
+    cloudReconcileInFlight.current = true;
+    let keepReconciled = false;
 
-    const result = await syncCloudStateRestore();
-    if (result.error || !result.state) {
+    try {
+      const result = await syncCloudStateRestore();
+      const restoredState = result.state ? normalizeSavedState(result.state) : null;
+      const action = getCloudStateSyncAction(latestGameRef.current, restoredState);
+
+      if (action === 'restore' && restoredState) {
+        const message = 'CLOUD BACKUP FOUND / choose restore or keep this device.';
+        setPendingCloudRestore({
+          state: restoredState,
+          uploadedAt: result.uploadedAt,
+          localSummary: summarizeGameStateForPrompt(latestGameRef.current),
+          cloudSummary: summarizeGameStateForPrompt(restoredState),
+        });
+        setSystemNotice(message);
+        keepReconciled = true;
+        return message;
+      }
+
+      if (action === 'backup') {
+        const localState = latestGameRef.current;
+        const backupResult = await syncLocalStateBackup(localState);
+
+        if (backupResult.error) {
+          const message = `CLOUD SYNC WARNING / ${backupResult.error}`;
+          setSystemNotice(message);
+          return message;
+        }
+
+        lastCloudBackupFingerprint.current = getCloudStateFingerprint(localState);
+        const message = 'LOCAL STATE SYNCED TO CLOUD';
+        setSystemNotice(message);
+        keepReconciled = true;
+        return message;
+      }
+
+      if (result.error) {
+        console.warn('[sync] cloud restore skipped:', result.error);
+        return null;
+      }
+
+      keepReconciled = true;
       return null;
+    } finally {
+      if (!keepReconciled) {
+        reconciledSessionIds.current.delete(activeSession.user.id);
+      }
+      cloudReconcileInFlight.current = false;
     }
+  }
 
-    const restoredState = normalizeSavedState(result.state);
-
-    if (!shouldRestoreCloudState(game, restoredState)) {
-      return null;
+  function clearCloudSyncSessionState() {
+    reconciledSessionIds.current.clear();
+    lastCloudBackupFingerprint.current = null;
+    setPendingCloudRestore(null);
+    if (cloudBackupTimer.current) {
+      clearTimeout(cloudBackupTimer.current);
+      cloudBackupTimer.current = null;
     }
+  }
 
+  async function handleRestoreCloudBackup() {
+    if (!pendingCloudRestore) return;
+
+    const restoredState = pendingCloudRestore.state;
+    latestGameRef.current = restoredState;
     setGame(restoredState);
     await saveState(restoredState);
+    lastCloudBackupFingerprint.current = getCloudStateFingerprint(restoredState);
 
-    const uploadedAt = result.uploadedAt ? new Date(result.uploadedAt).toLocaleString() : 'latest backup';
-    const message = `CLOUD STATE RESTORED / ${uploadedAt}`;
-    setSystemNotice(message);
-    return message;
+    const uploadedAt = pendingCloudRestore.uploadedAt ? new Date(pendingCloudRestore.uploadedAt).toLocaleString() : 'latest backup';
+    setPendingCloudRestore(null);
+    setSystemNotice(`CLOUD STATE RESTORED / ${uploadedAt}`);
+  }
+
+  function handleKeepLocalBackup() {
+    lastCloudBackupFingerprint.current = getCloudStateFingerprint(latestGameRef.current);
+    setPendingCloudRestore(null);
+    setSystemNotice('THIS DEVICE KEPT / cloud backup unchanged until next progress.');
+  }
+
+  async function handleBackupLocalOverCloud() {
+    const localState = latestGameRef.current;
+    const backupResult = await syncLocalStateBackup(localState);
+
+    if (backupResult.error) {
+      setSystemNotice(`CLOUD SYNC WARNING / ${backupResult.error}`);
+      return;
+    }
+
+    lastCloudBackupFingerprint.current = getCloudStateFingerprint(localState);
+    setPendingCloudRestore(null);
+    setSystemNotice('THIS DEVICE BACKED UP TO CLOUD');
   }
 
   async function handleCloudSignUp(email: string, password: string) {
@@ -506,10 +628,34 @@ export default function App() {
               onMarkBootShown={() => setGame((state) => ({ ...state, bootShown: true }))}
             />
           )}
+          {pendingCloudRestore ? (
+            <CloudRestorePrompt
+              uploadedAt={pendingCloudRestore.uploadedAt ?? 'latest backup'}
+              localSummary={pendingCloudRestore.localSummary}
+              cloudSummary={pendingCloudRestore.cloudSummary}
+              onRestore={handleRestoreCloudBackup}
+              onKeepLocal={handleKeepLocalBackup}
+              onBackupLocal={handleBackupLocalOverCloud}
+              onClose={handleKeepLocalBackup}
+            />
+          ) : null}
         </View>
       </SafeAreaView>
     </LinearGradient>
   );
+}
+
+function summarizeGameStateForPrompt(state: GameState) {
+  const completed = state.quests.filter((quest) => quest.status === 'complete').length;
+  const pending = state.quests.filter((quest) => quest.status === 'pending').length;
+  const focus = state.profile?.focus ?? 'No gate declared';
+
+  return [
+    `Gate: ${focus}`,
+    `Lv. ${state.level} / ${state.rank}-Rank / ${state.xp} XP`,
+    `Quests: ${completed} complete, ${pending} open`,
+    `Skills: ${state.skills.filter((skill) => skill.unlocked).length} unlocked`,
+  ];
 }
 
 function QuickScanScreen({
@@ -568,31 +714,31 @@ function QuickScanScreen({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
-        <SystemHeader eyebrow="GATE SIGNAL FOUND" title="Awakening Contract" subtitle="Gatebound starts simple. The System learns from your proof, chat, completed quests, and failed quests." />
+        <SystemHeader eyebrow="GATE SIGNAL FOUND" title="Awakening Contract" subtitle="Start with one proof. The System will reveal the rest after it has a real signal." />
 
         <Panel>
           <Text style={styles.panelTitle}>CANDIDATE / UNREGISTERED</Text>
           <Text style={styles.bodyText}>
-            You can start without filling in a profile. The first quests are simple, then the app learns from what you do.
+            No full setup. No daily load yet. Declare one gate, submit one proof, then the app starts learning what to unlock.
           </Text>
 
           <View style={styles.directiveBlock}>
             <Text style={styles.directiveLine}>&gt; THE SYSTEM IS OBSERVING</Text>
-            <Text style={styles.directiveLine}>&gt; FIRST GATE / BASIC QUESTS</Text>
-            <Text style={styles.directiveLine}>&gt; LEARNS / GOALS, QUESTS, PRESSURE, VOICE</Text>
+            <Text style={styles.directiveLine}>&gt; FIRST GATE / LOCKED</Text>
+            <Text style={styles.directiveLine}>&gt; UI / AWAKENS WITH PROOF</Text>
           </View>
 
           <Field
             label="Optional notes"
             value={scanMaterial}
             onChangeText={setScanMaterial}
-            placeholder="Paste notes, goals, or leave blank"
+            placeholder="Optional: I want to build my app / fix my sleep / study daily"
             multiline
           />
 
           {notice ? <Text style={styles.authMessage}>{notice}</Text> : null}
           <SystemButton
-            label={isGenerating ? 'Creating starter quests...' : 'Begin awakening'}
+            label={isGenerating ? 'Opening gate...' : 'Begin awakening'}
             onPress={beginStarterScan}
             disabled={isGenerating}
           />
@@ -609,7 +755,7 @@ function QuickScanScreen({
             <Panel>
               <Text style={styles.panelTitle}>MANUAL SETUP</Text>
               <Text style={styles.bodyText}>
-                Optional. Use this if you want to tell the app more before starting.
+                Optional. This names the candidate early, but the first trial still stays tiny.
               </Text>
 
               <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Dara" />
@@ -746,6 +892,7 @@ function MainApp({
   const [floatingText, setFloatingText] = useState<string | null>(null);
   const [chatKeyboardOpen, setChatKeyboardOpen] = useState(false);
   const unlockedTitleKeysRef = useRef(game.titles.filter((title) => title.unlocked).map((title) => title.key));
+  const visibleTabs = getUnlockedTabs(game);
   const nextPendingDueAt = game.quests
     .filter((quest) => quest.status === 'pending')
     .reduce<number | null>((min, quest) => (min === null ? quest.dueAt : Math.min(min, quest.dueAt)), null);
@@ -771,6 +918,12 @@ function MainApp({
       setChatKeyboardOpen(false);
     }
   }, [game.activeTab]);
+
+  useEffect(() => {
+    if (!visibleTabs.includes(game.activeTab)) {
+      onSetTab(visibleTabs[0] ?? 'Quests');
+    }
+  }, [game.activeTab, onSetTab, visibleTabs.join('|')]);
 
   useEffect(() => {
     const previousKeys = unlockedTitleKeysRef.current;
@@ -993,7 +1146,7 @@ function MainApp({
 
       {!chatKeyboardOpen ? (
         <View style={styles.bottomTabs}>
-          {tabs.map((tab) => {
+          {visibleTabs.map((tab) => {
             const selected = game.activeTab === tab;
 
             return (

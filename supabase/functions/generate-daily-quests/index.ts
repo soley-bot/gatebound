@@ -84,6 +84,98 @@ function normalizeClientPayload(input: unknown) {
   return input;
 }
 
+function asRecord(input: unknown): Record<string, unknown> {
+  return input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+}
+
+function asArray(input: unknown): unknown[] {
+  return Array.isArray(input) ? input : [];
+}
+
+function numberValue(input: unknown, fallback = 0) {
+  const value = Number(input);
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function hasNonEmptyArray(input: unknown) {
+  return Array.isArray(input) && input.length > 0;
+}
+
+function includesOnboardingSignal(input: unknown) {
+  const text = JSON.stringify(input ?? '').toLowerCase();
+  return [
+    'awakening',
+    'first-run',
+    'first run',
+    'first launch',
+    'starter',
+    'begin awakening',
+    'zero-input',
+    'zero input',
+    'new user',
+  ].some((signal) => text.includes(signal));
+}
+
+function hasUsefulMemory(input: unknown) {
+  const memory = asRecord(input);
+  return (
+    hasNonEmptyArray(memory.repeatedFailures) ||
+    hasNonEmptyArray(memory.preferredQuestStats) ||
+    hasNonEmptyArray(memory.avoidedQuestStats) ||
+    hasNonEmptyArray(memory.preferredProofTypes) ||
+    hasNonEmptyArray(memory.failureReasons) ||
+    hasNonEmptyArray(memory.blockers) ||
+    memory.bestCompletionHour !== null && memory.bestCompletionHour !== undefined ||
+    typeof memory.proofQualityTrend === 'string' && memory.proofQualityTrend !== 'unknown'
+  );
+}
+
+function getPayloadSnapshot(payload: unknown) {
+  return asRecord(asRecord(payload).snapshot);
+}
+
+function shouldUseAwakeningQuestPlan(profile: Record<string, unknown>, payload: unknown) {
+  const snapshot = getPayloadSnapshot(payload);
+  const profileSnapshot = asRecord(snapshot.profile);
+  const streaks = asRecord(snapshot.streaks);
+  const memory = asRecord(snapshot.memory);
+  const profileQuests = asArray(profile.quests);
+  const activeQuests = asArray(snapshot.active_quests);
+  const completedQuestCount = profileQuests.filter((quest) => asRecord(quest).status === 'complete').length;
+  const hasQuestHistory = completedQuestCount > 0 || activeQuests.length > 0;
+  const noProgressYet = (
+    numberValue(profile.completed_cycles) === 0 &&
+    numberValue(profile.level, 1) <= 1 &&
+    numberValue(profile.xp) === 0 &&
+    numberValue(profile.daily_streak) === 0 &&
+    numberValue(profile.proof_streak) === 0 &&
+    numberValue(streaks.daily) === 0 &&
+    numberValue(streaks.proof) === 0
+  );
+  const lowPressureStarter = profile.baseline === 'beginner' || profile.pressure_level === 'low' || profileSnapshot.pressure === 'low';
+  const lowHistory = !hasQuestHistory && !hasUsefulMemory(memory);
+
+  return includesOnboardingSignal(payload) || (lowHistory && (noProgressYet || lowPressureStarter));
+}
+
+function buildQuestPlanInstructions(useAwakeningPlan: boolean) {
+  if (useAwakeningPlan) {
+    return [
+      'This is an awakening/low-history quest cycle. Keep schema shape the same, but make the work tiny.',
+      'Return exactly 4 quests: 2 easy micro-action quests, 1 easy setup or reflection quest, and 1 clearly optional easy stretch quest.',
+      'Do not generate hard or boss quests in awakening mode. Use normal only if the payload contains a concrete goal that can be done in 15 minutes or less.',
+      'Each awakening quest should take 5 to 15 minutes, have one clear action, and require only one proof item.',
+      'Do not assign four full chores, long cleaning sessions, full workouts, study marathons, or multi-step life admin.',
+      'The optional stretch quest should feel safe to skip and should say optional in the title or description.',
+      'System log should frame this as first signal gathering, not a full daily load.',
+    ].join(' ');
+  }
+
+  return 'Generate 3 normal daily quests and 1 optional hard quest tied to the current path.';
+}
+
 function clampText(input: unknown, fallback: string, maxLength: number) {
   const text = typeof input === 'string' ? input.trim() : '';
   return (text || fallback).slice(0, maxLength);
@@ -201,6 +293,7 @@ Deno.serve(async (req) => {
       type: 'quest_cycle_requested',
       summary: 'Generate the next compact daily quest set from the active System setup.',
     });
+    const useAwakeningPlan = shouldUseAwakeningQuestPlan(profile, payload);
     const generated = await callAiJson({
       model: defaults.questModel,
       instructions: [
@@ -208,14 +301,14 @@ Deno.serve(async (req) => {
         'Use only the compact System payload. Do not ask for raw logs or full history.',
         'Follow the user-specific System setup: class, current path, hidden trial, rank path, proof rules, voice, and compact memory.',
         'Use memory to explain why each quest exists: best completion time, repeated failed stat, preferred quest stat, blocker, and proof trend when available.',
-        'Generate 3 normal daily quests and 1 optional hard quest tied to the current path.',
+        buildQuestPlanInstructions(useAwakeningPlan),
         'Every ai_reasoning must be one short phone-readable reason beginning with Assigned because.',
         'Use simple English for quest titles, descriptions, proof instructions, reasons, and logs. Avoid hard words like calibration, protocol, artifact, directive, transmission, operator, and objective.',
         'Use note, optional photo, and optional timer proof only.',
         'No shame, medical diagnosis, dangerous fitness advice, money penalties, device locks, or extreme punishments.',
         'Respect XP ranges: easy 40-70, normal 80-140, hard 150-240, boss 300-600.',
         'For every quest, return reward_profile. The System may choose reward_profile fields only inside this strict contract: stat_allocation has STR, AGI, VIT, INT, SNS, CHA integers from 0 to 2 and must total exactly 3 as a level-up allocation profile; skill_focus is one of REROLL, SHIELD, OVERDRIVE, TIME_EXTEND, BREAKDOWN; title_signal is a short phone-readable phrase; reward_style is one of balanced, power, guard, rush, focus, social; reason is one short phone-readable reason.',
-        'The System cannot change XP rules, rank, penalties, cooldowns, deadlines, skill costs, skill unlock requirements, title unlock requirements, stat totals, quest completion, or proof acceptance. Those mechanics are controlled only by deterministic app code.',
+        'Return xp_reward and reward_profile only as AI suggestions within the schema; deterministic app code clamps XP and owns deadlines, rewards, rank, penalties, cooldowns, skill costs, skill unlock requirements, title unlock requirements, stat totals, quest completion, and proof acceptance.',
       ].join(' '),
       input: payload,
       schema: questSchema,
