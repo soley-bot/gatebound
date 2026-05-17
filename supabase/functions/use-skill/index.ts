@@ -50,11 +50,27 @@ Deno.serve(async (req: Request) => {
   }
 
   if (skillKey === 'TIME_EXTEND') {
-    await service
+    const { data: pendingQuests, error: pendingQuestError } = await service
       .from('quests')
-      .update({ due_at: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString() })
+      .select('id, due_at')
       .eq('user_id', auth.user.id)
       .eq('status', 'pending');
+
+    if (pendingQuestError) return jsonResponse({ error: pendingQuestError.message }, 400);
+
+    for (const quest of pendingQuests ?? []) {
+      const dueAt = new Date(quest.due_at).getTime();
+      const nextDueAt = Number.isFinite(dueAt)
+        ? new Date(dueAt + 2 * 60 * 60 * 1000).toISOString()
+        : new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+
+      await service
+        .from('quests')
+        .update({ due_at: nextDueAt })
+        .eq('user_id', auth.user.id)
+        .eq('id', quest.id)
+        .eq('status', 'pending');
+    }
   }
 
   if (skillKey === 'BREAKDOWN' && questId) {

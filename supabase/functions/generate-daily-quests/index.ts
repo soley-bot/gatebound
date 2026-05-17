@@ -57,15 +57,12 @@ function clampQuest(quest: Record<string, unknown>) {
   };
 }
 
-function nextResetAt() {
-  const reset = new Date();
-  reset.setUTCHours(4, 0, 0, 0);
+function nextCycleDeadline(dailyMinutes: unknown) {
+  const minutes = Number.isFinite(Number(dailyMinutes))
+    ? Math.max(15, Math.min(1440, Math.round(Number(dailyMinutes))))
+    : 1440;
 
-  if (Date.now() >= reset.getTime()) {
-    reset.setUTCDate(reset.getUTCDate() + 1);
-  }
-
-  return reset;
+  return new Date(Date.now() + minutes * 60 * 1000);
 }
 
 Deno.serve(async (req) => {
@@ -115,7 +112,7 @@ Deno.serve(async (req) => {
 
     const quests = (generated.quests as Array<Record<string, unknown>>).map(clampQuest);
     const service = createServiceClient();
-    const resetAt = nextResetAt();
+    const resetAt = nextCycleDeadline(profile.daily_minutes);
     const cycleDate = resetAt.toISOString().slice(0, 10);
 
     const { data: cycle, error: cycleError } = await service

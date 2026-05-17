@@ -32,7 +32,7 @@ export function StatusOverviewScreen({
   const activeArc = context.protocol.currentArc || `${profile?.focus ?? 'Observation'} Path`;
   const hiddenTrial = context.protocol.hiddenTrial || 'Complete one visible proof before the next daily reset.';
   const nextObjective = activeQuest?.title ?? (game.quests.length ? 'Wait for the next quest reset' : 'Start your first quests');
-  const resetLabel = `${String(game.dailyResetHour).padStart(2, '0')}:00`;
+  const cycleLabel = activeQuest ? formatDueLabel(activeQuest.dueAt) : '24H';
   const memory = getSystemMemorySummary(game);
   const classSignal = getClassEvolutionSignal(game);
 
@@ -95,7 +95,7 @@ export function StatusOverviewScreen({
         <Panel compact>
           <View style={styles.identityHeader}>
             <BracketLabel>CURRENT / MISSION</BracketLabel>
-            <Text style={styles.idText}>RESET / {resetLabel}</Text>
+            <Text style={styles.idText}>DUE / {cycleLabel}</Text>
           </View>
           <Text style={styles.statusArcLabel} numberOfLines={1}>{activeArc}</Text>
           <Text style={styles.statusDirectiveTitle} numberOfLines={2} adjustsFontSizeToFit>{nextObjective}</Text>
@@ -150,6 +150,13 @@ function MemoryChip({ label, value }: { label: string; value: string }) {
       <Text style={styles.memoryChipValue} numberOfLines={2}>{value}</Text>
     </View>
   );
+}
+
+function formatDueLabel(timestamp: number) {
+  return new Date(timestamp).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 function RankDiamond({ rank }: { rank: string }) {

@@ -494,8 +494,6 @@ export function createQuestFromGeneratedInput(
   index: number,
   fallbackDueAt = calculateCycleDeadline(),
 ): Quest {
-  const parsedDueAt = quest.due_at ? Date.parse(quest.due_at) : Number.NaN;
-
   return {
     id: quest.id ?? `ai-cycle-${cycle}-quest-${index + 1}`,
     title: quest.title,
@@ -508,7 +506,7 @@ export function createQuestFromGeneratedInput(
     reasoning: quest.ai_reasoning,
     status: 'pending',
     difficulty: quest.difficulty,
-    dueAt: Number.isFinite(parsedDueAt) ? parsedDueAt : fallbackDueAt,
+    dueAt: fallbackDueAt,
     proofDecision: 'not_submitted',
   };
 }
@@ -706,7 +704,7 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
     lastPenalty,
     logs: [
       createLog('ERR', `DAILY RESET CONSEQUENCE: ${pendingQuests.length} unfinished quest(s) failed. -${appliedPenaltyXp} XP.`),
-      createLog('AI', 'Daily reset closed at 04:00. Penalties have been applied.'),
+      createLog('AI', 'Daily cycle closed. Penalties have been applied.'),
       ...state.logs,
     ],
   });
@@ -1106,7 +1104,7 @@ function createRerollQuest(previous: Quest, cycle: number): Quest {
     difficulty: 'normal',
     proofDecision: 'not_submitted',
     breakdown: undefined,
-    dueAt: calculateCycleDeadline(),
+    dueAt: previous.dueAt,
   };
 }
 

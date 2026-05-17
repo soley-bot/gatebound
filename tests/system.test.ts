@@ -5,6 +5,7 @@ import {
   applySystemRewardFlavor,
   allocateLevelUp,
   buildSystemContext,
+  calculateCycleDeadline,
   completeQuest,
   createEmptyState,
   createStarterProfile,
@@ -899,42 +900,50 @@ test('normalizeSystemProtocol clamps oversized AI protocol fields', () => {
   assert.equal(protocol.tokenBudget.totalMaxBytes, 5200);
 });
 
-test('initializeProfileWithQuests accepts AI generated quest payloads', () => {
-  const state = initializeProfileWithQuests(
-    {
-      name: 'Dara',
-      focus: 'ship cloud quests',
-      goals: ['finish auth'],
-      systemPersona: 'MENTOR',
-      baseline: 'advanced',
-      pressureLevel: 'standard',
-      dailyMinutes: 60,
-      proofStyle: 'note',
-    },
-    [
-      {
-        id: 'db-quest-123',
-        title: 'Cloud Link',
-        description: 'Connect the app to the backend.',
-        stat_key: 'INT',
-        difficulty: 'normal',
-        xp_reward: 120,
-        stake: 3,
-        verification_requirements: ['note', 'timer'],
-        ai_reasoning: 'Backend integration is the current bottleneck.',
-        due_at: '2026-05-16T21:00:00.000Z',
-      },
-    ],
-  );
+test('initializeProfileWithQuests accepts AI quest text while local code owns the 24 hour deadline', () => {
+  const originalNow = Date.now;
+  const startedAt = new Date('2026-05-17T20:00:00+07:00').getTime();
+  Date.now = () => startedAt;
 
-  assert.equal(state.scanComplete, true);
-  assert.equal(state.quests.length, 1);
-  assert.equal(state.quests[0].id, 'db-quest-123');
-  assert.equal(state.quests[0].title, 'Cloud Link');
-  assert.equal(state.quests[0].statKey, 'INT');
-  assert.equal(state.quests[0].xpReward, 120);
-  assert.equal(state.quests[0].dueAt, new Date('2026-05-16T21:00:00.000Z').getTime());
-  assert.equal(state.logs[0].text.includes('AI quests created'), true);
+  try {
+    const state = initializeProfileWithQuests(
+      {
+        name: 'Dara',
+        focus: 'ship cloud quests',
+        goals: ['finish auth'],
+        systemPersona: 'MENTOR',
+        baseline: 'advanced',
+        pressureLevel: 'standard',
+        dailyMinutes: 1440,
+        proofStyle: 'note',
+      },
+      [
+        {
+          id: 'db-quest-123',
+          title: 'Cloud Link',
+          description: 'Connect the app to the backend.',
+          stat_key: 'INT',
+          difficulty: 'normal',
+          xp_reward: 120,
+          stake: 3,
+          verification_requirements: ['note', 'timer'],
+          ai_reasoning: 'Backend integration is the current bottleneck.',
+          due_at: '2026-05-16T21:00:00.000Z',
+        },
+      ],
+    );
+
+    assert.equal(state.scanComplete, true);
+    assert.equal(state.quests.length, 1);
+    assert.equal(state.quests[0].id, 'db-quest-123');
+    assert.equal(state.quests[0].title, 'Cloud Link');
+    assert.equal(state.quests[0].statKey, 'INT');
+    assert.equal(state.quests[0].xpReward, 120);
+    assert.equal(state.quests[0].dueAt, startedAt + 24 * 60 * 60 * 1000);
+    assert.equal(state.logs[0].text.includes('AI quests created'), true);
+  } finally {
+    Date.now = originalNow;
+  }
 });
 
 test('shouldRunDailyReset waits for the quest due time before firing', () => {
@@ -945,4 +954,40 @@ test('shouldRunDailyReset waits for the quest due time before firing', () => {
   assert.equal(shouldRunDailyReset(now, futureDueAt, null), false);
   assert.equal(shouldRunDailyReset(now, pastDueAt, null), true);
   assert.equal(shouldRunDailyReset(now, pastDueAt, now), false);
+});
+
+test('calculateCycleDeadline creates a full 24 hour quest window by default', () => {
+  const startedAt = new Date('2026-05-17T20:00:00+07:00').getTime();
+  const deadline = calculateCycleDeadline(startedAt);
+
+  assert.equal(deadline - startedAt, 24 * 60 * 60 * 1000);
+});
+
+test('regenerateQuests gives new local quests a full 24 hour window', () => {
+  const originalNow = Date.now;
+  const startedAt = new Date('2026-05-17T20:00:00+07:00').getTime();
+  Date.now = () => startedAt;
+
+  try {
+    const next = regenerateQuests(activeState());
+
+    assert.equal(next.quests.every((quest) => quest.dueAt - startedAt === 24 * 60 * 60 * 1000), true);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test('REROLL preserves the current quest cycle deadline', () => {
+  const state = {
+    ...activeState(),
+    skills: activeState().skills.map((skill) =>
+      skill.key === 'REROLL' ? { ...skill, unlocked: true, level: 1 } : skill,
+    ),
+  };
+  const quest = state.quests[0];
+  const rerolled = useSkill(state, 'REROLL', quest.id, 1000);
+  const nextQuest = rerolled.quests.find((item) => item.id.startsWith(`${quest.id}-reroll-`));
+
+  assert.ok(nextQuest);
+  assert.equal(nextQuest?.dueAt, quest.dueAt);
 });

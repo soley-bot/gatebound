@@ -23,7 +23,7 @@ export function QuestsScreen({
   const earliestDue = game.quests
     .filter((quest) => quest.status === 'pending')
     .reduce<number | null>((min, quest) => (min === null ? quest.dueAt : Math.min(min, quest.dueAt)), null);
-  const deadline = earliestDue ?? calculateCycleDeadline(Date.now(), game.dailyResetHour);
+  const deadline = earliestDue ?? calculateCycleDeadline(Date.now(), game.profile?.dailyMinutes);
   const countdown = useCountdown(deadline, !allComplete);
   const timerTitle = allComplete ? 'DAILY CLEAR' : countdown.expired ? 'DAILY RESET PASSED' : 'DAILY RESET IN';
   const timerValue = allComplete ? 'DONE' : countdown.formatted;

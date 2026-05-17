@@ -70,7 +70,7 @@ Deno.serve(async (req: Request) => {
     {
       user_id: auth.user.id,
       log_type: 'AI',
-      text: 'Daily reset closed at 04:00. Penalties have been applied.',
+      text: 'Daily cycle closed. Penalties have been applied.',
       source: 'backend',
     },
   ]);

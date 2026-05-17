@@ -14,16 +14,12 @@ export function calculateLevel(xp: number) {
   return Math.floor(xp / 200) + 1;
 }
 
-export function calculateCycleDeadline(timestamp = Date.now(), resetHour = 4) {
-  const date = new Date(timestamp);
-  const deadline = new Date(date);
-  deadline.setHours(resetHour, 0, 0, 0);
+export function calculateCycleDeadline(timestamp = Date.now(), cycleMinutes = 1440) {
+  const safeCycleMinutes = Number.isFinite(cycleMinutes)
+    ? Math.max(15, Math.min(1440, Math.round(cycleMinutes)))
+    : 1440;
 
-  if (timestamp >= deadline.getTime()) {
-    deadline.setDate(deadline.getDate() + 1);
-  }
-
-  return deadline.getTime();
+  return timestamp + safeCycleMinutes * 60 * 1000;
 }
 
 export function calculateRank(state: Pick<GameState, 'level' | 'completedCycles' | 'bossStreak'>) {
