@@ -14,6 +14,7 @@ import {
   useRemoteSkill,
   AiAllowedUser,
   GeneratedQuestResponse,
+  loadCloudState,
 } from './backend';
 import { isSupabaseConfigured, supabase } from './supabase';
 import { AllocationInput, BossGateFlavor, GameState, SkillKey, SystemDirective, SystemEventType, SystemEvolutionFlavor, SystemRewardFlavor } from './system';
@@ -64,6 +65,20 @@ export async function syncLocalStateBackup(state: GameState): Promise<{ error: s
     const message = err instanceof Error ? err.message : 'Cloud backup failed.';
     console.warn('[sync] syncLocalStateBackup failed:', err);
     return { error: message };
+  }
+}
+
+export async function syncCloudStateRestore(): Promise<{ state: GameState | null; uploadedAt: string | null; error: string | null }> {
+  if (!isSupabaseConfigured) {
+    return { state: null, uploadedAt: null, error: 'Supabase is not configured.' };
+  }
+
+  try {
+    return await loadCloudState();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Cloud restore failed.';
+    console.warn('[sync] syncCloudStateRestore failed:', err);
+    return { state: null, uploadedAt: null, error: message };
   }
 }
 

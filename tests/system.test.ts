@@ -46,6 +46,7 @@ import { getSettingsAccess } from '../src/settingsAccess';
 import { getStatImpact } from '../src/statImpact';
 import { shouldRunDailyReset } from '../src/hooks/useDailyResetCheck';
 import { buildPhoneCapabilityAiContext, getPhoneCapabilityModel } from '../src/phoneCapabilities';
+import { shouldRestoreCloudState } from '../src/cloudState';
 
 const assert = {
   equal(actual: unknown, expected: unknown) {
@@ -130,6 +131,15 @@ test('settings access exposes full controls only for developer accounts', () => 
   assert.equal(getSettingsAccess('jesterheng@gmail.com').isDeveloperMode, true);
   assert.equal(getSettingsAccess('player@example.com').mode, 'player');
   assert.equal(getSettingsAccess(null).mode, 'local');
+});
+
+test('cloud restore fills an empty local state without overwriting local progress', () => {
+  const empty = createEmptyState();
+  const remote = activeState();
+
+  assert.equal(shouldRestoreCloudState(empty, remote), true);
+  assert.equal(shouldRestoreCloudState(remote, empty), false);
+  assert.equal(shouldRestoreCloudState(remote, { ...remote, level: remote.level + 1 }), false);
 });
 
 test('stat impact copy explains quest skill title and memory effects', () => {

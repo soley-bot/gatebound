@@ -41,6 +41,7 @@ import { clearSavedState, loadSavedState, saveState } from './src/storage';
 import { isSupabaseConfigured, supabase } from './src/supabase';
 import {
   syncLocalStateBackup,
+  syncCloudStateRestore,
   syncBossGateFlavor,
   syncRegenerateQuests,
   syncSystemDirective,
@@ -86,6 +87,7 @@ import {
 } from './src/rewardFlavor';
 import { buildBossGatePayload } from './src/bossGate';
 import { buildDailyQuestPlanningPayload } from './src/questPlanning';
+import { shouldRestoreCloudState } from './src/cloudState';
 import { buildSystemEvolutionPayload } from './src/systemEvolution';
 import {
   AllocationInput,
@@ -153,6 +155,7 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(!isSupabaseConfigured);
   const [systemNotice, setSystemNotice] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const restoredSessionIds = useRef<Set<string>>(new Set());
   const [fontsLoaded] = useFonts({
     ChakraPetch_400Regular,
     ChakraPetch_500Medium,
@@ -218,6 +221,14 @@ export default function App() {
     }
   }, [game, isHydrated]);
 
+  useEffect(() => {
+    if (!isHydrated || !session) {
+      return;
+    }
+
+    void restoreCloudStateIfEmpty(session);
+  }, [isHydrated, session?.user.id]);
+
   async function resetPrototype() {
     await clearSavedState();
     setGame(createEmptyState());
@@ -261,6 +272,14 @@ export default function App() {
   }
 
   async function handleSignOut() {
+    if (isSupabaseConfigured && session && game.scanComplete) {
+      const backupResult = await syncLocalStateBackup(game);
+      if (backupResult.error) {
+        setSystemNotice(`SIGN OUT BLOCKED / backup failed: ${backupResult.error}`);
+        return;
+      }
+    }
+
     if (isSupabaseConfigured) {
       await signOut();
     }
@@ -308,7 +327,39 @@ export default function App() {
     if (result.error) {
       return { error: result.error.message };
     }
-    return { error: null, message: 'CLOUD LINK ACTIVE' };
+
+    const restoreMessage = result.data.session
+      ? await restoreCloudStateIfEmpty(result.data.session)
+      : null;
+
+    return { error: null, message: restoreMessage ?? 'CLOUD LINK ACTIVE' };
+  }
+
+  async function restoreCloudStateIfEmpty(activeSession: Session) {
+    if (restoredSessionIds.current.has(activeSession.user.id)) {
+      return null;
+    }
+
+    restoredSessionIds.current.add(activeSession.user.id);
+
+    const result = await syncCloudStateRestore();
+    if (result.error || !result.state) {
+      return null;
+    }
+
+    const restoredState = normalizeSavedState(result.state);
+
+    if (!shouldRestoreCloudState(game, restoredState)) {
+      return null;
+    }
+
+    setGame(restoredState);
+    await saveState(restoredState);
+
+    const uploadedAt = result.uploadedAt ? new Date(result.uploadedAt).toLocaleString() : 'latest backup';
+    const message = `CLOUD STATE RESTORED / ${uploadedAt}`;
+    setSystemNotice(message);
+    return message;
   }
 
   async function handleCloudSignUp(email: string, password: string) {

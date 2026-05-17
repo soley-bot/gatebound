@@ -331,6 +331,35 @@ export async function backupLocalState(state: GameState) {
   return { error: error?.message ?? null };
 }
 
+export async function loadCloudState(): Promise<{ state: GameState | null; uploadedAt: string | null; error: string | null }> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+
+  if (userError || !userData.user) {
+    return { state: null, uploadedAt: null, error: userError?.message ?? 'Not signed in.' };
+  }
+
+  const { data, error } = await client
+    .from('profiles')
+    .select('system_state, system_state_uploaded_at')
+    .eq('user_id', userData.user.id)
+    .maybeSingle();
+
+  if (error) {
+    return { state: null, uploadedAt: null, error: error.message };
+  }
+
+  const state = data?.system_state && typeof data.system_state === 'object'
+    ? data.system_state as GameState
+    : null;
+
+  return {
+    state,
+    uploadedAt: data?.system_state_uploaded_at ?? null,
+    error: null,
+  };
+}
+
 export async function uploadProofPhoto(localUri: string, questId: string) {
   const client = requireSupabase();
   const { data: userData, error: userError } = await client.auth.getUser();
