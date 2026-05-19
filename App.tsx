@@ -1268,11 +1268,16 @@ function MainApp({
         <LevelUpModal
           game={game}
           onAllocate={(allocation) => {
-            onAllocateLevelUp(allocation);
-            setLevelUp(false);
-            triggerSystemDirective('level_up', {
-              summary: `Level ${game.level} allocation confirmed by the user.`,
-            }, buildShareCardData(game, 'level_up'));
+            try {
+              onAllocateLevelUp(allocation);
+              setLevelUp(false);
+              triggerSystemDirective('level_up', {
+                summary: `Level ${game.level} allocation confirmed by the user.`,
+              }, buildShareCardData(game, 'level_up'));
+            } catch (error) {
+              setFloatingText(error instanceof Error ? error.message : 'ALLOCATION DENIED');
+              setTimeout(() => setFloatingText(null), 1800);
+            }
           }}
         />
       ) : null}

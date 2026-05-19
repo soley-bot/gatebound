@@ -6,6 +6,7 @@ import {
   applySystemRewardFlavor,
   allocateLevelUp,
   buildSystemContext,
+  canAllocateSkillPoint,
   calculateCycleDeadline,
   calculateLevel,
   completeQuest,
@@ -555,6 +556,57 @@ test('allocateLevelUp rejects unknown stat keys before spending points', () => {
   assert.throws(() =>
     allocateLevelUp(state, {
       stats: { STR: 2, UNKNOWN: 1 } as any,
+    }),
+  );
+});
+
+test('level-up skill choices exclude maxed system reward skills', () => {
+  const base = activeState();
+  const rewardSkill = {
+    ...base.skills[0],
+    key: 'SYS_SKILL_STAT_ECHO',
+    name: 'STAT ECHO',
+    unlocked: true,
+    level: 1,
+    maxLevel: 1,
+    type: 'passive' as const,
+    mpCost: 0,
+    cd: 'PASSIVE',
+    cooldownHours: 0,
+    unlockRequirement: 'System reward drop.',
+  };
+  const state = {
+    ...base,
+    skills: [...base.skills, rewardSkill],
+  };
+
+  assert.equal(canAllocateSkillPoint(rewardSkill), false);
+  assert.equal(state.skills.filter(canAllocateSkillPoint).some((skill) => skill.key === rewardSkill.key), false);
+});
+
+test('allocateLevelUp rejects maxed selected skills before spending points', () => {
+  const state = {
+    ...activeState(),
+    unallocatedStatPoints: 0,
+    unallocatedSkillPoints: 1,
+    pendingAllocation: {
+      id: 'alloc-maxed-skill',
+      level: 3,
+      statPoints: 0,
+      skillPoints: 1,
+      completed: false,
+    },
+    skills: activeState().skills.map((skill) =>
+      skill.key === 'BREAKDOWN'
+        ? { ...skill, unlocked: true, level: skill.maxLevel }
+        : skill,
+    ),
+  };
+
+  assert.throws(() =>
+    allocateLevelUp(state, {
+      stats: {},
+      skillKeys: ['BREAKDOWN'],
     }),
   );
 });

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { styles } from '../../appStyles';
 import { Panel, SystemButton, Overlay } from '../app-shell/ShellPrimitives';
 import { FlickerText, PanelIn, SystemIcon, getSkillIconName } from '../system';
-import type { AllocationInput, GameState, SkillKey, StatKey } from '../../system';
+import { canAllocateSkillPoint, type AllocationInput, type GameState, type SkillKey, type StatKey } from '../../system';
 
 export function LevelUpModal({
   game,
@@ -18,8 +18,10 @@ export function LevelUpModal({
   const requiredSkillPoints = pending?.skillPoints ?? 0;
   const [statPlan, setStatPlan] = useState<Partial<Record<StatKey, number>>>({});
   const [skillKeys, setSkillKeys] = useState<SkillKey[]>([]);
+  const skillOptions = game.skills.filter(canAllocateSkillPoint);
+  const selectedSkillKeys = skillKeys.filter((skillKey) => skillOptions.some((skill) => skill.key === skillKey));
   const spentStats = Object.values(statPlan).reduce((sum, value) => sum + (value ?? 0), 0);
-  const canConfirm = spentStats === requiredStatPoints && skillKeys.length === requiredSkillPoints;
+  const canConfirm = spentStats === requiredStatPoints && selectedSkillKeys.length === requiredSkillPoints;
 
   function adjustPlan(statKey: StatKey, delta: number) {
     setStatPlan((current) => {
@@ -91,7 +93,10 @@ export function LevelUpModal({
           {requiredSkillPoints > 0 ? (
             <Panel>
               <Text style={styles.verifyHeading}>CHOOSE SKILL UPGRADES</Text>
-              {game.skills.map((skill) => {
+              {skillOptions.length === 0 ? (
+                <Text style={styles.skillDesc}>No eligible skill upgrades remain.</Text>
+              ) : null}
+              {skillOptions.map((skill) => {
                 const isSelected = skillKeys.includes(skill.key);
 
                 return (
@@ -118,12 +123,12 @@ export function LevelUpModal({
           <View style={styles.levelModalFooterStatus}>
             <Text style={styles.unallocatedLabel}>POINTS USED</Text>
             <Text style={styles.unallocatedValue}>
-              {spentStats}/{requiredStatPoints} STAT{requiredSkillPoints > 0 ? ` / ${skillKeys.length}/${requiredSkillPoints} SKILL` : ''}
+              {spentStats}/{requiredStatPoints} STAT{requiredSkillPoints > 0 ? ` / ${selectedSkillKeys.length}/${requiredSkillPoints} SKILL` : ''}
             </Text>
           </View>
           <SystemButton
             label={canConfirm ? 'Confirm level up' : 'Use required points'}
-            onPress={() => onAllocate({ stats: statPlan, skillKeys })}
+            onPress={() => onAllocate({ stats: statPlan, skillKeys: selectedSkillKeys })}
             disabled={!canConfirm}
             flush
           />
