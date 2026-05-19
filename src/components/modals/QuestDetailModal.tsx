@@ -76,7 +76,12 @@ export function QuestDetailModal({
                 />
               </ScrollView>
             ) : (
-              <View style={styles.modalStaticContent}>
+              <ScrollView
+                style={styles.modalScroll}
+                contentContainerStyle={[styles.modalStaticContent, styles.modalScrollContent]}
+                showsVerticalScrollIndicator={false}
+                nestedScrollEnabled
+              >
                 <StripeDivider />
                 <Text style={styles.questGateStamp}>QUEST FOUND</Text>
                 <Text style={styles.modalTitle}>{quest.title}</Text>
@@ -111,7 +116,7 @@ export function QuestDetailModal({
                   <RewardCell label="RISK" value={String(quest.stake)} color="#FF5C72" />
                   <RewardCell label="DIFFICULTY" value={quest.difficulty.toUpperCase()} color="#C4B5FD" />
                 </View>
-              </View>
+              </ScrollView>
             )}
             {!showProof ? (
               <View style={styles.modalFooter}>
