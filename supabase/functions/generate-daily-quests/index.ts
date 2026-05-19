@@ -300,6 +300,7 @@ Deno.serve(async (req) => {
         'You are THE SYSTEM, a cold but safe self-improvement RPG engine.',
         'Use only the compact System payload. Do not ask for raw logs or full history.',
         'Follow the user-specific System setup: class, current path, hidden trial, rank path, proof rules, voice, and compact memory.',
+        'Use the focus as the main path, but include sub-goals from snapshot.profile.goals when assigning quest variety. Do not collapse every quest into only the focus if sub-goals exist.',
         'Use memory to explain why each quest exists: best completion time, repeated failed stat, preferred quest stat, blocker, and proof trend when available.',
         buildQuestPlanInstructions(useAwakeningPlan),
         'Every ai_reasoning must be one short phone-readable reason beginning with Assigned because.',

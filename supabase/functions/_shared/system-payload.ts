@@ -16,10 +16,20 @@ type PayloadEvent = {
 };
 
 export function buildCompactSystemPayload(task: PayloadTask, context: Record<string, unknown>, event?: PayloadEvent) {
-  const protocol = normalizeProtocol(context);
-  const quests = Array.isArray(context.quests) ? context.quests as Array<Record<string, unknown>> : [];
-  const stats = Array.isArray(context.user_stats) ? context.user_stats as Array<Record<string, unknown>> : [];
-  const memories = Array.isArray(context.ai_memories) ? context.ai_memories[0] as Record<string, unknown> | undefined : undefined;
+  const state = normalizeSystemStateContext(context.system_state);
+  const profile = state?.profile ?? {};
+  const protocol = normalizeProtocol({
+    ...context,
+    system_protocol: state?.systemProtocol ?? context.system_protocol,
+    system_persona: profile.systemPersona ?? context.system_persona,
+    focus: profile.focus ?? context.focus,
+    proof_style: profile.proofStyle ?? context.proof_style,
+  });
+  const quests = state?.quests ?? (Array.isArray(context.quests) ? context.quests as Array<Record<string, unknown>> : []);
+  const stats = state?.stats ?? (Array.isArray(context.user_stats) ? context.user_stats as Array<Record<string, unknown>> : []);
+  const memories = state?.memory
+    ?? (Array.isArray(context.ai_memories) ? context.ai_memories[0] as Record<string, unknown> | undefined : undefined);
+  const dailyMinutes = numberOrFallback(profile.dailyMinutes, numberOrFallback(context.daily_minutes, 1440));
 
   const payload = {
     protocol_version: 1,
@@ -30,25 +40,25 @@ export function buildCompactSystemPayload(task: PayloadTask, context: Record<str
     },
     system_protocol: protocol,
     snapshot: {
-      rank: context.rank ?? 'E',
-      level: context.level ?? 1,
-      hp: context.hp ?? 100,
-      mp: context.mp ?? 100,
-      xp: context.xp ?? 0,
+      rank: state?.rank ?? context.rank ?? 'E',
+      level: state?.level ?? context.level ?? 1,
+      hp: state?.hp ?? context.hp ?? 100,
+      mp: state?.mp ?? context.mp ?? 100,
+      xp: state?.xp ?? context.xp ?? 0,
       streaks: {
-        daily: context.daily_streak ?? 0,
-        proof: context.proof_streak ?? 0,
-        boss: context.boss_streak ?? 0,
+        daily: state?.dailyStreak ?? context.daily_streak ?? 0,
+        proof: state?.proofStreak ?? context.proof_streak ?? 0,
+        boss: state?.bossStreak ?? context.boss_streak ?? 0,
       },
       profile: {
-        focus: clampText(context.focus, 'build discipline', 90),
-        goals: clampList(context.goals, [], 3, 90),
-        pressure: context.pressure_level ?? 'standard',
-        proof: context.proof_style ?? 'mixed',
-        dailyCycleHours: 24,
+        focus: clampText(profile.focus ?? context.focus, 'build discipline', 90),
+        goals: clampList(profile.goals ?? context.goals, [], 3, 90),
+        pressure: profile.pressureLevel ?? context.pressure_level ?? 'standard',
+        proof: profile.proofStyle ?? context.proof_style ?? 'mixed',
+        dailyCycleHours: Math.max(1, Math.min(24, Math.round(dailyMinutes / 60))),
       },
       stats: stats.slice(0, 6).map((stat) => ({
-        key: stat.stat_key,
+        key: stat.stat_key ?? stat.key,
         value: stat.value,
       })),
       active_quests: quests
@@ -57,9 +67,11 @@ export function buildCompactSystemPayload(task: PayloadTask, context: Record<str
         .map((quest) => ({
           id: quest.id,
           title: clampText(quest.title, 'Quest', 80),
-          stat: quest.stat_key,
+          stat: quest.stat_key ?? quest.statKey,
           difficulty: quest.difficulty,
-          proof: clampList(quest.verification_requirements, [], 3, 60),
+          proof: typeof quest.verify === 'string'
+            ? [clampText(quest.verify, 'Submit proof.', 60)]
+            : clampList(quest.verification_requirements, [], 3, 60),
         })),
       memory: {
         repeatedFailures: clampList(memories?.repeated_failures, [], 3, 60),
@@ -79,6 +91,38 @@ export function buildCompactSystemPayload(task: PayloadTask, context: Record<str
   };
 
   return trimPayload(payload);
+}
+
+function normalizeSystemStateContext(input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const state = input as Record<string, unknown>;
+  const profile = state.profile && typeof state.profile === 'object' && !Array.isArray(state.profile)
+    ? state.profile as Record<string, unknown>
+    : {};
+  const memory = state.aiMemory && typeof state.aiMemory === 'object' && !Array.isArray(state.aiMemory)
+    ? state.aiMemory as Record<string, unknown>
+    : null;
+
+  return {
+    profile,
+    systemProtocol: state.systemProtocol,
+    quests: Array.isArray(state.quests) ? state.quests as Array<Record<string, unknown>> : [],
+    stats: Array.isArray(state.stats) ? state.stats as Array<Record<string, unknown>> : [],
+    memory: memory ? {
+      repeated_failures: memory.repeatedFailures,
+      preferred_quest_stats: memory.preferredQuestStats,
+      proof_quality_trend: memory.proofQualityTrend,
+      blockers: memory.blockers,
+    } : undefined,
+    rank: state.rank,
+    level: state.level,
+    hp: state.hp,
+    mp: state.mp,
+    xp: state.xp,
+    dailyStreak: state.dailyStreak,
+    proofStreak: state.proofStreak,
+    bossStreak: state.bossStreak,
+  };
 }
 
 export function normalizeClientSystemPayload(input: unknown, expectedTask?: PayloadTask) {
@@ -316,6 +360,11 @@ function clampNumber(value: unknown, fallback: number, min: number, max: number)
   const number = Number(value);
   if (!Number.isFinite(number)) return fallback;
   return Math.max(min, Math.min(max, Math.round(number)));
+}
+
+function numberOrFallback(value: unknown, fallback: number) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
 }
 
 function clampArray(value: unknown, maxItems: number) {

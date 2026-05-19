@@ -182,7 +182,7 @@ export function AccountPanel({
           </View>
           {!isDeveloperMode ? (
             <Text style={styles.body}>
-              This account is in player mode. Dev backup, reset, and remote System controls are hidden in this beta.
+              This account is in player mode. Progress uses cloud state while signed in.
             </Text>
           ) : null}
           <View style={styles.authActionRow}>
@@ -852,10 +852,10 @@ export function AboutPanel({ isSupabaseConfigured }: { isSupabaseConfigured: boo
       <Text style={styles.aboutLine}>The System is the in-world guide inside Gatebound.</Text>
       <Text style={styles.aboutLine}>App version 1.0.0</Text>
       <Text style={styles.aboutLine}>
-        {`Mode: ${isSupabaseConfigured ? 'Local-first with cloud backup' : 'Local-only'}`}
+        {`Mode: ${isSupabaseConfigured ? 'Local when signed out / cloud when signed in' : 'Local-only'}`}
       </Text>
       <Text style={styles.aboutLine}>
-        Progress stays on this phone until you sign in and sync.
+        Sign-in conflicts ask which progress source to keep.
       </Text>
     </Panel>
   );

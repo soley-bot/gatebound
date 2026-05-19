@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { GameState } from './system';
 
 const storageKey = 'the-system.prototype-state.v1';
+const remoteCacheStorageKeyPrefix = 'gatebound.remote-state-cache.v1.';
 const reminderPreferenceKey = 'gatebound.reminder-preference.v1';
 
 export type ReminderPreference = {
@@ -17,8 +18,8 @@ export const defaultReminderPreference: ReminderPreference = {
   minute: 0,
 };
 
-export async function loadSavedState() {
-  const raw = await AsyncStorage.getItem(storageKey);
+async function loadStateFromKey(key: string) {
+  const raw = await AsyncStorage.getItem(key);
 
   if (!raw) {
     return null;
@@ -27,9 +28,17 @@ export async function loadSavedState() {
   try {
     return JSON.parse(raw) as GameState;
   } catch {
-    await AsyncStorage.removeItem(storageKey);
+    await AsyncStorage.removeItem(key);
     return null;
   }
+}
+
+function remoteCacheStorageKey(userId: string) {
+  return `${remoteCacheStorageKeyPrefix}${userId}`;
+}
+
+export async function loadSavedState() {
+  return loadStateFromKey(storageKey);
 }
 
 export async function saveState(state: GameState) {
@@ -38,6 +47,18 @@ export async function saveState(state: GameState) {
 
 export async function clearSavedState() {
   await AsyncStorage.removeItem(storageKey);
+}
+
+export async function loadRemoteStateCache(userId: string) {
+  return loadStateFromKey(remoteCacheStorageKey(userId));
+}
+
+export async function saveRemoteStateCache(userId: string, state: GameState) {
+  await AsyncStorage.setItem(remoteCacheStorageKey(userId), JSON.stringify(state));
+}
+
+export async function clearRemoteStateCache(userId: string) {
+  await AsyncStorage.removeItem(remoteCacheStorageKey(userId));
 }
 
 export async function loadReminderPreference(): Promise<ReminderPreference> {

@@ -35,7 +35,14 @@ import {
   signOut,
   signUpWithEmail,
 } from './src/backend';
-import { clearSavedState, loadSavedState, saveState } from './src/storage';
+import {
+  clearRemoteStateCache,
+  clearSavedState,
+  loadRemoteStateCache,
+  loadSavedState,
+  saveRemoteStateCache,
+  saveState,
+} from './src/storage';
 import { isSupabaseConfigured, supabase } from './src/supabase';
 import {
   syncLocalStateBackup,
@@ -149,6 +156,8 @@ type PendingCloudRestore = {
   cloudSummary: string[];
 };
 
+type HydratedStateSource = 'anonymous' | 'remote_cache' | 'empty';
+
 const routeTitles: Record<TabKey, string> = {
   Status: 'STATUS',
   Quests: 'QUESTS',
@@ -172,6 +181,8 @@ export default function App() {
   const lastCloudBackupFingerprint = useRef<string | null>(null);
   const cloudBackupSafety = useRef<CloudBackupSafety>('allow');
   const latestGameRef = useRef(game);
+  const hydratedStateSource = useRef<HydratedStateSource>('empty');
+  const initialHydrationStarted = useRef(false);
   const [fontsLoaded] = useFonts({
     ChakraPetch_400Regular,
     ChakraPetch_500Medium,
@@ -212,15 +223,27 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!authChecked || initialHydrationStarted.current) {
+      return undefined;
+    }
+
+    initialHydrationStarted.current = true;
     let isMounted = true;
 
-    loadSavedState().then((savedState) => {
+    const loadInitialState = session?.user.id
+      ? loadRemoteStateCache(session.user.id)
+      : loadSavedState();
+
+    loadInitialState.then((savedState) => {
       if (!isMounted) {
         return;
       }
 
       if (savedState) {
         setGame(normalizeSavedState(savedState));
+        hydratedStateSource.current = session?.user.id ? 'remote_cache' : 'anonymous';
+      } else {
+        hydratedStateSource.current = 'empty';
       }
 
       setIsHydrated(true);
@@ -229,7 +252,7 @@ export default function App() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [authChecked, session?.user.id]);
 
   useEffect(() => {
     latestGameRef.current = game;
@@ -237,9 +260,13 @@ export default function App() {
 
   useEffect(() => {
     if (isHydrated) {
-      saveState(game);
+      if (session?.user.id) {
+        void saveRemoteStateCache(session.user.id, game);
+      } else {
+        void saveState(game);
+      }
     }
-  }, [game, isHydrated]);
+  }, [game, isHydrated, session?.user.id]);
 
   useEffect(() => {
     if (!isHydrated || !session) {
@@ -278,6 +305,7 @@ export default function App() {
       void syncLocalStateBackup(game).then((result) => {
         if (result.error) {
           console.warn('[sync] automatic cloud backup failed:', result.error);
+          setSystemNotice(`CLOUD SAVE WARNING / ${result.error}`);
           return;
         }
 
@@ -295,7 +323,12 @@ export default function App() {
 
   async function resetPrototype() {
     clearCloudSyncSessionState();
-    await clearSavedState();
+    if (session?.user.id) {
+      await clearRemoteStateCache(session.user.id);
+    } else {
+      await clearSavedState();
+    }
+    hydratedStateSource.current = 'empty';
     setGame(createEmptyState());
   }
 
@@ -316,9 +349,15 @@ export default function App() {
         setSystemNotice(null);
       }
 
-      setGame(createAwakeningState(profile));
+      const nextState = createAwakeningState(profile);
+      latestGameRef.current = nextState;
+      setGame(nextState);
+      void persistSignedInState(nextState);
     } catch (error) {
-      setGame(createAwakeningState(profile));
+      const nextState = createAwakeningState(profile);
+      latestGameRef.current = nextState;
+      setGame(nextState);
+      void persistSignedInState(nextState);
       setSystemNotice(error instanceof Error ? `LOCAL AWAKENING READY / ${error.message}` : null);
     } finally {
       setIsGenerating(false);
@@ -343,18 +382,21 @@ export default function App() {
       await signOut();
     }
 
-    await clearSavedState();
+    if (session?.user.id) {
+      await clearRemoteStateCache(session.user.id);
+    }
     clearCloudSyncSessionState();
+    hydratedStateSource.current = 'empty';
     setSession(null);
     setGame(createEmptyState());
   }
 
   async function handleUpdateProfile(profile: Profile) {
-    setGame((state) => state.profile ? {
+    commitGameState((state) => state.profile ? {
       ...state,
       profile,
       systemProtocol: normalizeSystemProtocol(state.systemProtocol, profile, state.stats),
-      logs: [createLog('USER', 'Profile saved on this device. Cloud backup will sync when account access allows it.'), ...state.logs],
+      logs: [createLog('USER', session ? 'Profile saved to the active cloud state.' : 'Profile saved on this device.'), ...state.logs],
     } : state);
     return { error: null };
   }
@@ -409,17 +451,42 @@ export default function App() {
     try {
       const result = await syncCloudStateRestore();
       const restoredState = result.state ? normalizeSavedState(result.state) : null;
-      const action = getCloudStateSyncAction(latestGameRef.current, restoredState);
+      const localState = latestGameRef.current;
+      const localIsAnonymousProgress = hydratedStateSource.current === 'anonymous' && canImplicitlyBackupCloudState(localState);
+      const action = getCloudStateSyncAction(localState, restoredState);
 
-      if ((action === 'restore' || action === 'prompt') && restoredState) {
-        const message = action === 'restore'
-          ? 'CLOUD BACKUP FOUND / choose restore or keep this device.'
-          : 'CLOUD CONFLICT FOUND / choose which progress to keep.';
+      if (restoredState && !localIsAnonymousProgress) {
+        latestGameRef.current = restoredState;
+        setGame(restoredState);
+        await saveRemoteStateCache(activeSession.user.id, restoredState);
+        hydratedStateSource.current = 'remote_cache';
+        lastCloudBackupFingerprint.current = getCloudStateFingerprint(restoredState);
+        const message = action === 'none' ? null : 'CLOUD PROGRESS LOADED';
+        if (message) setSystemNotice(message);
+        keepReconciled = true;
+        return message;
+      }
+
+      if (action === 'restore' && restoredState) {
+        latestGameRef.current = restoredState;
+        setGame(restoredState);
+        await saveRemoteStateCache(activeSession.user.id, restoredState);
+        hydratedStateSource.current = 'remote_cache';
+        lastCloudBackupFingerprint.current = getCloudStateFingerprint(restoredState);
+        await clearSavedState();
+        const message = 'CLOUD PROGRESS LOADED';
+        setSystemNotice(message);
+        keepReconciled = true;
+        return message;
+      }
+
+      if (action === 'prompt' && restoredState) {
+        const message = 'CLOUD CONFLICT FOUND / choose which progress to keep.';
         setPendingCloudRestore({
-          mode: action === 'restore' ? 'restore' : 'conflict',
+          mode: 'conflict',
           state: restoredState,
           uploadedAt: result.uploadedAt,
-          localSummary: summarizeGameStateForPrompt(latestGameRef.current),
+          localSummary: summarizeGameStateForPrompt(localState),
           cloudSummary: summarizeGameStateForPrompt(restoredState),
         });
         setSystemNotice(message);
@@ -427,8 +494,7 @@ export default function App() {
         return message;
       }
 
-      if (action === 'backup') {
-        const localState = latestGameRef.current;
+      if (action === 'adopt_local') {
         const backupResult = await syncLocalStateBackup(localState);
 
         if (backupResult.error) {
@@ -438,7 +504,10 @@ export default function App() {
         }
 
         lastCloudBackupFingerprint.current = getCloudStateFingerprint(localState);
-        const message = 'LOCAL STATE SYNCED TO CLOUD';
+        await saveRemoteStateCache(activeSession.user.id, localState);
+        await clearSavedState();
+        hydratedStateSource.current = 'remote_cache';
+        const message = 'THIS DEVICE PROGRESS ADOPTED BY CLOUD';
         setSystemNotice(message);
         keepReconciled = true;
         return message;
@@ -470,26 +539,47 @@ export default function App() {
     }
   }
 
+  function commitGameState(createNext: (state: GameState) => GameState) {
+    const next = createNext(latestGameRef.current);
+    latestGameRef.current = next;
+    setGame(next);
+    void persistSignedInState(next);
+    return next;
+  }
+
+  async function persistSignedInState(state: GameState) {
+    if (!session || pendingCloudRestore || cloudReconcileInFlight.current || !canImplicitlyBackupCloudState(state, cloudBackupSafety.current)) {
+      return;
+    }
+
+    const fingerprint = getCloudStateFingerprint(state);
+    const result = await syncLocalStateBackup(state);
+    if (result.error) {
+      console.warn('[sync] cloud state persist failed:', result.error);
+      setSystemNotice(`CLOUD SAVE WARNING / ${result.error}`);
+      return;
+    }
+
+    lastCloudBackupFingerprint.current = fingerprint;
+  }
+
   async function handleRestoreCloudBackup() {
     if (!pendingCloudRestore) return;
 
     const restoredState = pendingCloudRestore.state;
     latestGameRef.current = restoredState;
     setGame(restoredState);
-    await saveState(restoredState);
+    if (session?.user.id) {
+      await saveRemoteStateCache(session.user.id, restoredState);
+    }
+    await clearSavedState();
     lastCloudBackupFingerprint.current = getCloudStateFingerprint(restoredState);
     cloudBackupSafety.current = 'allow';
+    hydratedStateSource.current = 'remote_cache';
 
     const uploadedAt = pendingCloudRestore.uploadedAt ? new Date(pendingCloudRestore.uploadedAt).toLocaleString() : 'latest backup';
     setPendingCloudRestore(null);
-    setSystemNotice(`CLOUD STATE RESTORED / ${uploadedAt}`);
-  }
-
-  function handleKeepLocalBackup() {
-    lastCloudBackupFingerprint.current = getCloudStateFingerprint(latestGameRef.current);
-    cloudBackupSafety.current = 'block_after_keep_local';
-    setPendingCloudRestore(null);
-    setSystemNotice('THIS DEVICE KEPT / cloud backup unchanged until you choose Back up this device.');
+    setSystemNotice(`CLOUD PROGRESS CONTINUED / ${uploadedAt}`);
   }
 
   async function handleBackupLocalOverCloud() {
@@ -502,9 +592,14 @@ export default function App() {
     }
 
     lastCloudBackupFingerprint.current = getCloudStateFingerprint(localState);
+    if (session?.user.id) {
+      await saveRemoteStateCache(session.user.id, localState);
+    }
+    await clearSavedState();
     cloudBackupSafety.current = 'allow';
+    hydratedStateSource.current = 'remote_cache';
     setPendingCloudRestore(null);
-    setSystemNotice('THIS DEVICE BACKED UP TO CLOUD');
+    setSystemNotice('THIS DEVICE PROGRESS ADOPTED BY CLOUD');
   }
 
   async function handleCloudSignUp(email: string, password: string) {
@@ -531,7 +626,7 @@ export default function App() {
 
     void syncBossGateFlavor({ ...request, payload }).then((flavor) => {
       if (flavor) {
-        setGame((state) => applyBossGateFlavor(state, flavor));
+        commitGameState((state) => applyBossGateFlavor(state, flavor));
       }
     });
   }
@@ -539,15 +634,13 @@ export default function App() {
   function setRegeneratedQuests(
     createNext: (state: GameState) => GameState,
   ) {
-    let projectedState: GameState | null = null;
-    let bossRequests: BossGateFlavorCandidate[] = [];
+    const previousState = latestGameRef.current;
+    const projectedState = createNext(previousState);
+    const bossRequests = getBossGateFlavorCandidates(previousState, projectedState);
 
-    setGame((state) => {
-      const next = createNext(state);
-      projectedState = next;
-      bossRequests = getBossGateFlavorCandidates(state, next);
-      return next;
-    });
+    latestGameRef.current = projectedState;
+    setGame(projectedState);
+    void persistSignedInState(projectedState);
 
     setTimeout(() => {
       const nextState = projectedState;
@@ -566,7 +659,7 @@ export default function App() {
         if (result && result.quests && result.quests.length > 0) {
           setRegeneratedQuests((state) => {
             const next = regenerateQuests(state);
-            const dueAt = calculateCycleDeadline();
+            const dueAt = calculateCycleDeadline(Date.now(), next.profile?.dailyMinutes);
             const generatedQuests = result.quests.map((quest, index): Quest =>
               createQuestFromGeneratedInput(quest, next.questCycle, index, dueAt),
             );
@@ -617,28 +710,28 @@ export default function App() {
               isGenerating={isGenerating}
               onSetTab={(tab) => setGame((state) => updateActiveTab(state, tab))}
               onCompleteQuest={(questId, proof) => {
-                setGame((state) => completeQuest(state, questId, proof));
+                commitGameState((state) => completeQuest(state, questId, proof));
               }}
               onRecordProofReview={(questId, proof) => {
-                setGame((state) => recordProofReview(state, questId, proof));
+                commitGameState((state) => recordProofReview(state, questId, proof));
               }}
               onAllocateLevelUp={(allocation) => {
-                setGame((state) => allocateLevelUp(state, allocation));
+                commitGameState((state) => allocateLevelUp(state, allocation));
               }}
               onUseSkill={(skillKey, questId) => {
-                setGame((state) => useSkill(state, skillKey, questId));
+                commitGameState((state) => useSkill(state, skillKey, questId));
               }}
               onDailyReset={() => {
-                setGame((state) => runDailyReset(state));
+                commitGameState((state) => runDailyReset(state));
               }}
               onApplyDirective={(directive) => {
-                setGame((state) => applySystemDirective(state, directive));
+                commitGameState((state) => applySystemDirective(state, directive));
               }}
               onApplyEvolutionFlavor={(flavor) => {
-                setGame((state) => applySystemEvolutionFlavor(state, flavor));
+                commitGameState((state) => applySystemEvolutionFlavor(state, flavor));
               }}
               onApplyRewardFlavor={(flavor) => {
-                setGame((state) => applySystemRewardFlavor(state, flavor));
+                commitGameState((state) => applySystemRewardFlavor(state, flavor));
               }}
               onRegenerateQuests={handleRegenerateQuests}
               onReset={resetPrototype}
@@ -648,7 +741,7 @@ export default function App() {
               onCloudSignIn={handleCloudSignIn}
               onCloudSignUp={handleCloudSignUp}
               onRequestPasswordReset={handleRequestPasswordReset}
-              onMarkBootShown={() => setGame((state) => ({ ...state, bootShown: true }))}
+              onMarkBootShown={() => commitGameState((state) => ({ ...state, bootShown: true }))}
             />
           )}
           {pendingCloudRestore ? (
@@ -658,9 +751,9 @@ export default function App() {
               localSummary={pendingCloudRestore.localSummary}
               cloudSummary={pendingCloudRestore.cloudSummary}
               onRestore={handleRestoreCloudBackup}
-              onKeepLocal={handleKeepLocalBackup}
               onBackupLocal={handleBackupLocalOverCloud}
-              onClose={handleKeepLocalBackup}
+              onClose={() => undefined}
+              required
             />
           ) : null}
         </View>

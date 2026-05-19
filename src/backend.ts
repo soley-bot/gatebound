@@ -325,15 +325,158 @@ export async function backupLocalState(state: GameState) {
     return { error: profileError.message };
   }
 
+  const uploadedAt = new Date().toISOString();
   const { error } = await client
     .from('profiles')
     .update({
+      display_name: profile.name,
+      focus: profile.focus,
+      goals: profile.goals,
+      system_persona: profile.systemPersona,
+      baseline: profile.baseline,
+      pressure_level: profile.pressureLevel,
+      daily_minutes: profile.dailyMinutes,
+      proof_style: profile.proofStyle,
+      system_protocol: state.systemProtocol,
+      daily_reset_hour: state.dailyResetHour,
+      level: state.level,
+      rank: state.rank,
+      xp: state.xp,
+      hp: state.hp,
+      mp: state.mp,
+      unallocated_stat_points: state.unallocatedStatPoints,
+      unallocated_skill_points: state.unallocatedSkillPoints,
+      daily_streak: state.dailyStreak,
+      proof_streak: state.proofStreak,
+      boss_streak: state.bossStreak,
+      completed_cycles: state.completedCycles,
+      failed_quest_count: state.failedQuestCount,
+      respec_credits: state.respecCredits,
+      active_effects: state.activeEffects,
       system_state: state,
-      system_state_uploaded_at: new Date().toISOString(),
+      system_state_uploaded_at: uploadedAt,
+      updated_at: uploadedAt,
     })
     .eq('user_id', userData.user.id);
 
-  return { error: error?.message ?? null };
+  if (error) {
+    return { error: error.message };
+  }
+
+  const { error: statsError } = await client.from('user_stats').upsert(
+    state.stats.map((stat) => ({
+      user_id: userData.user.id,
+      stat_key: stat.key,
+      value: stat.value,
+      updated_at: uploadedAt,
+    })),
+    { onConflict: 'user_id,stat_key' },
+  );
+
+  if (statsError) {
+    return { error: statsError.message };
+  }
+
+  const knownSkillKeys = new Set(skillCatalog.map((skill) => skill.key));
+  const { error: skillsError } = await client.from('user_skills').upsert(
+    state.skills
+      .filter((skill) => knownSkillKeys.has(skill.key))
+      .map((skill) => ({
+        user_id: userData.user.id,
+        skill_key: skill.key,
+        level: skill.level,
+        unlocked: skill.unlocked,
+        cooldown_until: skill.cooldownUntil ? new Date(skill.cooldownUntil).toISOString() : null,
+        updated_at: uploadedAt,
+      })),
+    { onConflict: 'user_id,skill_key' },
+  );
+
+  if (skillsError) {
+    return { error: skillsError.message };
+  }
+
+  const { error: memoryError } = await client.from('ai_memories').upsert({
+    user_id: userData.user.id,
+    best_completion_hour: state.aiMemory.bestCompletionHour,
+    repeated_failures: state.aiMemory.repeatedFailures,
+    preferred_quest_stats: state.aiMemory.preferredQuestStats,
+    proof_quality_trend: state.aiMemory.proofQualityTrend,
+    strongest_stat: state.aiMemory.strongestStat,
+    weakest_stat: state.aiMemory.weakestStat,
+    blockers: state.aiMemory.blockers,
+    updated_at: uploadedAt,
+  });
+
+  if (memoryError) {
+    return { error: memoryError.message };
+  }
+
+  const projectionError = await syncQuestProjection(userData.user.id, state, uploadedAt);
+
+  return { error: projectionError };
+}
+
+async function syncQuestProjection(userId: string, state: GameState, uploadedAt: string) {
+  const client = requireSupabase();
+  const cycleIds = new Set<string>();
+
+  for (const quest of state.quests.filter((item) => isRemoteQuestId(item.id))) {
+    const reviewedAt = quest.proofReviewedAt ? new Date(quest.proofReviewedAt).toISOString() : uploadedAt;
+    const { data, error } = await client
+      .from('quests')
+      .update({
+        status: quest.status,
+        proof_decision: quest.proofDecision,
+        completed_at: quest.status === 'complete' ? reviewedAt : null,
+        failed_at: quest.status === 'failed' ? reviewedAt : null,
+      })
+      .eq('id', quest.id)
+      .eq('user_id', userId)
+      .select('cycle_id')
+      .maybeSingle();
+
+    if (error) {
+      return error.message;
+    }
+
+    if (data?.cycle_id) {
+      cycleIds.add(String(data.cycle_id));
+    }
+  }
+
+  for (const cycleId of cycleIds) {
+    const { count, error: countError } = await client
+      .from('quests')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('cycle_id', cycleId)
+      .eq('status', 'pending');
+
+    if (countError) {
+      return countError.message;
+    }
+
+    const closed = (count ?? 0) === 0;
+    const { error } = await client
+      .from('quest_cycles')
+      .update({
+        status: closed ? 'closed' : 'active',
+        closed_at: closed ? uploadedAt : null,
+      })
+      .eq('id', cycleId)
+      .eq('user_id', userId);
+
+    if (error) {
+      return error.message;
+    }
+  }
+
+  return null;
+}
+
+function isRemoteQuestId(id: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
 }
 
 export async function loadCloudState(): Promise<{ state: GameState | null; uploadedAt: string | null; error: string | null }> {

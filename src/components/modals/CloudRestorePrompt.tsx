@@ -12,9 +12,9 @@ export type CloudRestorePromptProps = {
   localSummary: SummaryValue;
   cloudSummary: SummaryValue;
   onRestore: () => void;
-  onKeepLocal: () => void;
   onBackupLocal: () => void;
   onClose: () => void;
+  required?: boolean;
 };
 
 export function CloudRestorePrompt({
@@ -23,14 +23,14 @@ export function CloudRestorePrompt({
   localSummary,
   cloudSummary,
   onRestore,
-  onKeepLocal,
   onBackupLocal,
   onClose,
+  required = false,
 }: CloudRestorePromptProps) {
   const isConflict = mode === 'conflict';
 
   return (
-    <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.9)">
+    <Overlay onClose={required ? () => undefined : onClose} dimColor="rgba(0, 10, 25, 0.9)">
       <PanelIn style={styles.modal}>
         <View style={styles.header}>
           <View style={styles.iconFrame}>
@@ -42,9 +42,11 @@ export function CloudRestorePrompt({
               {isConflict ? 'Choose progress source' : 'Restore saved progress?'}
             </Text>
           </View>
-          <Pressable onPress={onClose} style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}>
-            <Text style={styles.closeButtonText}>X</Text>
-          </Pressable>
+          {!required ? (
+            <Pressable onPress={onClose} style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}>
+              <Text style={styles.closeButtonText}>X</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         <Panel compact>
@@ -59,10 +61,9 @@ export function CloudRestorePrompt({
         </Panel>
 
         <View style={styles.actions}>
-          <SystemButton label="Restore cloud" onPress={onRestore} flush />
+          <SystemButton label={isConflict ? 'Continue cloud progress' : 'Continue cloud'} onPress={onRestore} flush />
           <View style={styles.secondaryActions}>
-            <ActionButton label="Keep this device" onPress={onKeepLocal} />
-            <ActionButton label="Back up this device" onPress={onBackupLocal} />
+            <ActionButton label="Use this device progress" onPress={onBackupLocal} />
           </View>
         </View>
       </PanelIn>

@@ -522,7 +522,7 @@ export function createAwakeningState(profile: Profile): GameState {
     ],
     updatedAt: Date.now(),
   };
-  const dueAt = calculateCycleDeadline();
+  const dueAt = calculateCycleDeadline(Date.now(), normalizedProfile.dailyMinutes);
   const quest: Quest = {
     id: AWAKENING_QUEST_ID,
     title: 'Awakening Trial',
@@ -574,7 +574,7 @@ export function initializeProfileWithQuests(
   const systemProtocol = generatedProtocol
     ? normalizeSystemProtocol(generatedProtocol, normalizedProfile, stats)
     : createSystemProtocol(normalizedProfile, stats);
-  const dueAt = calculateCycleDeadline();
+  const dueAt = calculateCycleDeadline(Date.now(), normalizedProfile.dailyMinutes);
   const quests = generatedQuests.map((quest, index) => createQuestFromGeneratedInput(quest, 1, index, dueAt));
 
   return recalculateDerivedState({
@@ -1401,7 +1401,7 @@ function generateQuests(
   introCycle = false,
   memory?: AiMemory,
 ): Quest[] {
-  const dueAt = calculateCycleDeadline();
+  const dueAt = calculateCycleDeadline(Date.now(), profile.dailyMinutes);
 
   return buildLocalQuestDrafts({
     profile,

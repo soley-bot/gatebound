@@ -186,14 +186,14 @@ test('cloud sync handles awakening progress without overwriting stronger state s
     decision: 'accepted',
   });
 
-  assert.equal(getCloudStateSyncAction(localFresh, null), 'backup');
+  assert.equal(getCloudStateSyncAction(localFresh, null), 'adopt_local');
   assert.equal(getCloudStateSyncAction(createEmptyState(), cloudFresh), 'restore');
   assert.equal(getCloudStateSyncAction(localFresh, cloudFresh), 'none');
   assert.equal(getCloudStateSyncAction(localFresh, cloudAwakened), 'prompt');
   assert.equal(getCloudStateSyncAction(cloudAwakened, localFresh), 'prompt');
 });
 
-test('keep this device blocks implicit cloud backup until the user explicitly backs up', () => {
+test('cloud backup safety can block implicit cloud saves until explicit adoption', () => {
   const local = activeState();
 
   assert.equal(canImplicitlyBackupCloudState(local, 'allow'), true);
@@ -958,6 +958,8 @@ test('daily quest planning payload uses local memory and simple why context', ()
   assert.equal(payload.snapshot.memory.failureReasons[0], 'missed_reset');
   assert.equal(payload.snapshot.memory.blockers[0], 'energy tasks after work');
   assert.ok(payload.event?.summary.includes('why'));
+  assert.ok(payload.event?.summary.includes('ship AI quests'));
+  assert.ok(payload.event?.summary.includes('train every day'));
   assert.ok(payload.event?.summary.includes('timer, note'));
   assert.ok(payload.event?.summary.includes('missed_reset'));
 });
@@ -1594,7 +1596,7 @@ test('calculateCycleDeadline creates a full 24 hour quest window by default', ()
   assert.equal(deadline - startedAt, 24 * 60 * 60 * 1000);
 });
 
-test('regenerateQuests gives new local quests a full 24 hour window', () => {
+test('regenerateQuests gives new local quests the profile cycle window', () => {
   const originalNow = Date.now;
   const startedAt = new Date('2026-05-17T20:00:00+07:00').getTime();
   Date.now = () => startedAt;
@@ -1602,7 +1604,7 @@ test('regenerateQuests gives new local quests a full 24 hour window', () => {
   try {
     const next = regenerateQuests(activeState());
 
-    assert.equal(next.quests.every((quest) => quest.dueAt - startedAt === 24 * 60 * 60 * 1000), true);
+    assert.equal(next.quests.every((quest) => quest.dueAt - startedAt === activeState().profile!.dailyMinutes * 60 * 1000), true);
   } finally {
     Date.now = originalNow;
   }
@@ -1647,7 +1649,7 @@ test('local quest library varies early cycles while staying deterministic', () =
     assert.ok(proofText.includes('timer'));
     assert.ok(proofText.includes('photo'));
     assert.ok(proofText.includes('screenshot'));
-    assert.equal(allEarlyQuests.every((quest) => quest.dueAt - startedAt === 24 * 60 * 60 * 1000), true);
+    assert.equal(allEarlyQuests.every((quest) => quest.dueAt - startedAt === base.profile!.dailyMinutes * 60 * 1000), true);
     assert.equal(allEarlyQuests.some((quest) => quest.difficulty === 'boss'), false);
     assert.equal(bossCycle.filter((quest) => quest.difficulty === 'boss').length, 1);
   } finally {

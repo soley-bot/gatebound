@@ -1,6 +1,6 @@
 import type { GameState } from './system';
 
-export type CloudStateSyncAction = 'restore' | 'backup' | 'prompt' | 'none';
+export type CloudStateSyncAction = 'restore' | 'adopt_local' | 'prompt' | 'none';
 export type CloudBackupSafety = 'allow' | 'block_after_keep_local';
 
 export function shouldRestoreCloudState(localState: GameState, cloudState: GameState | null) {
@@ -20,7 +20,7 @@ export function getCloudStateSyncAction(
   cloudState: GameState | null,
 ): CloudStateSyncAction {
   if (!cloudState?.scanComplete || !cloudState.profile) {
-    return localState.scanComplete && localState.profile ? 'backup' : 'none';
+    return localState.scanComplete && localState.profile ? 'adopt_local' : 'none';
   }
 
   if (!localState.scanComplete || !localState.profile) {

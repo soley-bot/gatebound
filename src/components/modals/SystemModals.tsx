@@ -70,14 +70,14 @@ export function PenaltyModal({ details, onClose }: { details: GameState['lastPen
         <Text style={styles.penaltySubtitle}>{subtitle}</Text>
 
         <Panel tone="failed">
-          <TypedLine text="ENFORCEMENT INITIATED. CONSEQUENCES APPLIED:" style={styles.penaltyIntro} />
+          <TypedLine text="CONSEQUENCES APPLIED. RECOVERY PATH OPEN:" style={styles.penaltyIntro} />
           <PenaltyRow label="XP LOSS" detail={xpDetail} />
           <PenaltyRow label="STAT DECAY" detail={statDetail} />
           <PenaltyRow label="STREAK INTERRUPT" detail="DAILY / PROOF STREAK RESET" />
           <PenaltyRow label="IN-APP ONLY" detail="NO MONEY OR DEVICE LOCK IN V1" />
         </Panel>
 
-        <Text style={styles.penaltyFinal}>DO NOT DISAPPOINT THE SYSTEM AGAIN.</Text>
+        <Text style={styles.penaltyFinal}>Recover with one smaller proof.</Text>
         <DangerButton label="Accept penalty" onPress={onClose} />
       </ShakeView>
     </Overlay>

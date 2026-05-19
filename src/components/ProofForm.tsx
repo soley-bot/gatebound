@@ -331,7 +331,7 @@ export default function ProofForm({
             />
             <Text style={styles.helper}>
               {hasPrefilledRetry ? 'Last proof note prefilled. Edit the weak part, then retry. ' : ''}
-              {note.trim().length}/10 MIN
+              {note.trim().length}/10 characters
             </Text>
           </View>
 
@@ -396,7 +396,7 @@ export default function ProofForm({
         <View style={styles.fallbackBlock}>
           <Text style={styles.fallbackTitle}>System check unavailable</Text>
           <Text style={styles.fallbackCopy}>{error ?? 'The proof was saved on this phone. Try again or complete locally.'}</Text>
-          <Text style={styles.fallbackCopy}>Complete locally grants the quest reward without remote System review.</Text>
+          <Text style={styles.fallbackCopy}>Complete locally grants the quest reward on this device with weak local proof, without remote System review.</Text>
           <View style={styles.fallbackActions}>
             <Pressable
               onPress={handleRetryAiCheck}
