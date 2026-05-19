@@ -89,6 +89,8 @@ export function ArtifactDetailModal({
   const canActivate = skill.unlocked && runtime.ready;
   const mysteryName = skill.unlocked ? `${skill.name} / LV.${skill.level}` : '??? SKILL';
   const branch = getSkillBranchFlavor(skill);
+  const actionLabel = canActivate ? 'Use skill' : 'Close';
+  const actionPress = canActivate ? onActivate ?? onClose : onClose;
 
   return (
     <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.9)">
@@ -114,9 +116,8 @@ export function ArtifactDetailModal({
           <DirectiveModalRow label="UNLOCK" detail={skill.unlocked ? 'Unlocked.' : getSkillUnlockClue(game, skill.key)} />
         </Panel>
         <SystemButton
-          label={canActivate ? 'Use skill' : 'Skill unavailable'}
-          onPress={onActivate ?? onClose}
-          disabled={!canActivate}
+          label={actionLabel}
+          onPress={actionPress}
         />
       </PanelIn>
     </Overlay>
