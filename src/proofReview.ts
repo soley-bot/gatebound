@@ -8,6 +8,8 @@ export type ProofReview = {
   system_log: string;
   quality: ProofQuality;
   suggested_next_proof: string;
+  proof_submission_id?: string;
+  attempt_number?: number;
   error?: string;
 };
 
@@ -30,6 +32,8 @@ export function normalizeProofReview(input: Partial<ProofReview> | null | undefi
       getFallbackSuggestion(quality),
       140,
     ),
+    proof_submission_id: typeof input?.proof_submission_id === 'string' ? input.proof_submission_id : undefined,
+    attempt_number: Number.isFinite(input?.attempt_number) ? Math.max(1, Math.trunc(Number(input?.attempt_number))) : undefined,
     error: input?.error,
   };
 }

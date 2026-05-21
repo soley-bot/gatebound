@@ -1,7 +1,7 @@
 # Gatebound System Roadmap
 
-Last updated: 2026-05-17
-Current checkpoint: `7adff9f feat: deepen local mode and harden sync`
+Last updated: 2026-05-21
+Current checkpoint: adaptive proof implementation in progress
 Latest APK workflow run: `25988608216` passed and uploaded `gatebound-release-apk`.
 
 ## Product Intent
@@ -30,7 +30,8 @@ That means the user should feel like The System is alive, smart, and personal. U
 - Apply daily reset consequences for unfinished quests.
 - Stop the daily timer when all daily quests are complete.
 - Keep progress local-first on the phone, with manual cloud back-up and cloud restore prompts after sign-in.
-- Avoid completing quests or granting XP when proof is rejected or needs more evidence.
+- Avoid completing quests or granting XP unless proof is accepted and linked to an AI proof record or deterministic local-rule check.
+- Convert System proof instructions into an adaptive checklist so easy quests stay light and hard/high-stake quests require clearer proof.
 
 ### AI Features
 
@@ -41,6 +42,7 @@ That means the user should feel like The System is alive, smart, and personal. U
   - accepted but weak proof
   - needs more detail
   - rejected
+- AI proof reviews now return/stash proof attempt metadata so the database can show retries and final accepted proof links.
 - AI chat can answer normally while staying in The System personality.
 - AI chat can return safe local action suggestions.
 - AI can generate System directives after major events:
@@ -68,6 +70,7 @@ That means the user should feel like The System is alive, smart, and personal. U
 ### Phone Features
 
 - Optional photo proof through camera/media picker.
+- Proof UI shows required, recommended, and optional proof items before submission.
 - Optional local notification reminder.
 - Opening flow can request optional camera, photo, and reminder access without blocking the first quest.
 - Settings includes permission recovery for camera, photos, and alerts if the user declines at first launch.
@@ -117,6 +120,8 @@ These parts must stay deterministic and testable. AI should not directly control
 - Skill cooldowns.
 - Skill activation rules.
 - Quest completion state.
+- Adaptive proof checklist rules.
+- Accepted proof record requirement for remote quest completion.
 - Quest failure state.
 - Daily reset timing.
 - Daily reset penalties.

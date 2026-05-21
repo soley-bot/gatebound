@@ -22,10 +22,10 @@ import { canBackupCloudState } from './cloudState';
 import { normalizeSystemDirective } from './systemDirector';
 import { normalizeProofReview, type ProofReview } from './proofReview';
 
-export async function syncCompleteQuest(questId: string): Promise<void> {
+export async function syncCompleteQuest(questId: string, proofSubmissionId?: string): Promise<void> {
   if (!isSupabaseConfigured) return;
   try {
-    await completeRemoteQuest(questId);
+    await completeRemoteQuest(questId, proofSubmissionId);
   } catch (err) {
     console.warn('[sync] syncCompleteQuest failed:', err);
   }
@@ -88,13 +88,16 @@ export async function syncReviewProof(input: {
   quest_id: string;
   note: string;
   photo_path?: string;
+  photo_metadata?: unknown;
   timer_seconds?: number;
+  client_proof_rules?: unknown;
   quest?: {
     id: string;
     title: string;
     description: string;
     stat_key: string;
     difficulty: string;
+    stake?: number;
     verification_requirements: string[];
   };
   payload?: unknown;

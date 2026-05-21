@@ -1,5 +1,7 @@
 import {
   SkillKey,
+  GameState,
+  QuestCompletionProof,
   AWAKENING_QUEST_ID,
   applySystemEvolutionFlavor,
   applyBossGateFlavor,
@@ -50,6 +52,7 @@ import { getSettingsAccess } from '../src/settingsAccess';
 import { getStatImpact } from '../src/statImpact';
 import { shouldRunDailyReset } from '../src/hooks/useDailyResetCheck';
 import { buildPhoneCapabilityAiContext, getPhoneCapabilityModel } from '../src/phoneCapabilities';
+import { buildProofChecklist } from '../src/proofRequirements';
 import {
   canBackupCloudState,
   canImplicitlyBackupCloudState,
@@ -107,6 +110,22 @@ function activeState() {
   });
 }
 
+function acceptedProof(overrides: Partial<QuestCompletionProof> = {}): QuestCompletionProof {
+  return {
+    decision: 'accepted',
+    note: 'Completed the quest with clear proof.',
+    quality: 'accepted_strong',
+    suggestedNextProof: 'Keep using this proof style.',
+    reviewSource: 'local_rule',
+    hasLocalPhoto: false,
+    ...overrides,
+  };
+}
+
+function completeWithProof(state: GameState, questId: string, proof: Partial<QuestCompletionProof> = {}) {
+  return completeQuest(state, questId, acceptedProof(proof));
+}
+
 function test(name: string, fn: () => void) {
   try {
     fn();
@@ -119,12 +138,12 @@ function test(name: string, fn: () => void) {
 
 test('completeQuest creates mandatory level-up allocation rewards', () => {
   const state = activeState();
-  const completed = completeQuest(state, state.quests[0].id);
+  const completed = completeWithProof(state, state.quests[0].id);
 
   assert.equal(completed.level, 1);
   assert.equal(completed.unallocatedStatPoints, 0);
 
-  const leveled = completeQuest(
+  const leveled = completeWithProof(
     {
       ...state,
       xp: 260,
@@ -159,7 +178,7 @@ test('cloud restore fills an empty local state without overwriting local progres
 
 test('cloud sync prompts for non-empty differing account state instead of choosing by progress score', () => {
   const starter = activeState();
-  const questComplete = completeQuest(starter, starter.quests[0].id);
+  const questComplete = completeWithProof(starter, starter.quests[0].id);
   const skillAllocated = allocateLevelUp({
     ...questComplete,
     level: 3,
@@ -190,6 +209,7 @@ test('cloud sync handles awakening progress without overwriting stronger state s
   const cloudAwakened = completeQuest(localFresh, AWAKENING_QUEST_ID, {
     note: 'I want to ship Gatebound',
     decision: 'accepted',
+    reviewSource: 'local_rule',
   });
 
   assert.equal(getCloudStateSyncAction(localFresh, null), 'adopt_local');
@@ -285,7 +305,7 @@ test('stat impact copy explains quest skill title and memory effects', () => {
 
 test('system memory summary learns from completed proof without private text', () => {
   const state = activeState();
-  const completed = completeQuest(state, state.quests[0].id);
+  const completed = completeWithProof(state, state.quests[0].id);
   const summary = getSystemMemorySummary(completed);
 
   assert.ok(summary.bestCompletionTime.length > 0);
@@ -307,7 +327,7 @@ test('memory learns compact quest preferences and failure patterns without proof
         : quest,
     ),
   };
-  const completed = completeQuest(state, state.quests[1].id);
+  const completed = completeWithProof(state, state.quests[1].id);
   const failed = failQuest(completed, completed.quests[0].id);
   const memoryJson = JSON.stringify(failed.aiMemory).toLowerCase();
 
@@ -337,7 +357,7 @@ test('share cards hide private proof and goal text by default', () => {
 
 test('level 3 grants a skill point as well as stat points', () => {
   const state = activeState();
-  const leveled = completeQuest(
+  const leveled = completeWithProof(
     {
       ...state,
       xp: 660,
@@ -355,7 +375,7 @@ test('level 3 grants a skill point as well as stat points', () => {
 
 test('AI reward profile remains flavor and cannot spend level-up points', () => {
   const state = activeState();
-  const leveled = completeQuest(
+  const leveled = completeWithProof(
     {
       ...state,
       xp: 660,
@@ -392,7 +412,7 @@ test('AI reward profile remains flavor and cannot spend level-up points', () => 
 
 test('invalid AI reward contract falls back to manual allocation', () => {
   const state = activeState();
-  const leveled = completeQuest(
+  const leveled = completeWithProof(
     {
       ...state,
       xp: 660,
@@ -723,7 +743,7 @@ test('completeQuest does not grant daily clear when another quest already failed
     ],
   };
 
-  const completed = completeQuest(state, 'last-pending');
+  const completed = completeWithProof(state, 'last-pending');
 
   assert.equal(completed.dailyStreak, 2);
   assert.equal(completed.completedCycles, 3);
@@ -840,6 +860,7 @@ test('completing the awakening trial declares the first gate and unlocks candida
   const awakened = completeQuest(state, AWAKENING_QUEST_ID, {
     note: 'I want to build Gatebound daily',
     decision: 'accepted',
+    reviewSource: 'local_rule',
   });
 
   assert.equal(awakened.profile?.focus, 'build Gatebound daily');
@@ -860,6 +881,7 @@ test('awakening proof creates the first gate without overwriting an existing pro
   const awakened = completeQuest(state, AWAKENING_QUEST_ID, {
     note: 'I want to ship Gatebound every day',
     decision: 'accepted',
+    reviewSource: 'local_rule',
   });
 
   assert.equal(awakened.profile?.focus, 'boundless improvement');
@@ -1041,6 +1063,39 @@ test('proof review normalizes quality and next proof guidance', () => {
   assert.ok(fallback.suggested_next_proof.length > 0);
 });
 
+test('adaptive proof checklist keeps simple quests light and hard quests stronger', () => {
+  const outline = buildProofChecklist({
+    title: 'Outline Your Next TikTok',
+    difficulty: 'normal',
+    stake: 2,
+    verificationRequirements: ['Note (your outline)', 'Optional Timer (for 20 min)'],
+  }, {
+    note: 'Hook, visual idea, and caption angle.',
+  });
+  const post = buildProofChecklist({
+    title: 'Post One TikTok Video',
+    difficulty: 'hard',
+    stake: 10,
+    verificationRequirements: ['optional photo: A screenshot of the posted video screen.', 'note: The video title and time posted.'],
+  }, {
+    note: 'Posted the video and recorded the title.',
+  });
+  const postWithPhoto = buildProofChecklist({
+    title: 'Post One TikTok Video',
+    difficulty: 'hard',
+    stake: 10,
+    verificationRequirements: ['optional photo: A screenshot of the posted video screen.', 'note: The video title and time posted.'],
+  }, {
+    note: 'Posted the video and recorded the title.',
+    hasPhoto: true,
+  });
+
+  assert.equal(outline.canSubmit, true);
+  assert.equal(post.canSubmit, false);
+  assert.ok(post.missingRequired.some((item) => item.toLowerCase().includes('photo')));
+  assert.equal(postWithPhoto.canSubmit, true);
+});
+
 test('recordProofReview stores non-accepted proof without completing quest', () => {
   const state = activeState();
   const reviewed = recordProofReview(state, state.quests[0].id, {
@@ -1098,6 +1153,45 @@ test('completeQuest routes rejected proof through review without completion', ()
   assert.equal(reviewed.logs.some((log) => log.text.includes('complete. +')), false);
 });
 
+test('completeQuest requires accepted proof before awarding rewards', () => {
+  const state = activeState();
+  const reviewed = completeQuest(state, state.quests[0].id);
+
+  assert.equal(reviewed.quests[0].status, 'pending');
+  assert.equal(reviewed.quests[0].proofDecision, 'needs_more_evidence');
+  assert.equal(reviewed.xp, state.xp);
+  assert.equal(reviewed.proofStreak, state.proofStreak);
+});
+
+test('remote quest completion requires an accepted proof submission id', () => {
+  const state = activeState();
+  const remoteQuestId = '11111111-1111-4111-8111-111111111111';
+  const remoteState = {
+    ...state,
+    quests: [{ ...state.quests[0], id: remoteQuestId }],
+  };
+  const missingProofId = completeQuest(remoteState, remoteQuestId, {
+    decision: 'accepted',
+    note: 'Proof accepted by AI but no linked record came back.',
+    quality: 'accepted_strong',
+    reviewSource: 'ai',
+  });
+  const completed = completeQuest(remoteState, remoteQuestId, {
+    decision: 'accepted',
+    note: 'Proof accepted by AI with linked record.',
+    quality: 'accepted_strong',
+    reviewSource: 'ai',
+    proofSubmissionId: '22222222-2222-4222-8222-222222222222',
+    attemptNumber: 2,
+  });
+
+  assert.equal(missingProofId.quests[0].status, 'pending');
+  assert.equal(missingProofId.quests[0].proofDecision, 'needs_more_evidence');
+  assert.equal(completed.quests[0].status, 'complete');
+  assert.equal(completed.quests[0].proofSubmissionId, '22222222-2222-4222-8222-222222222222');
+  assert.equal(completed.quests[0].proofAttemptCount, 2);
+});
+
 test('completeQuest stores accepted proof metadata for local memory', () => {
   const state = activeState();
   const completed = completeQuest(state, state.quests[0].id, {
@@ -1106,7 +1200,7 @@ test('completeQuest stores accepted proof metadata for local memory', () => {
     timerSeconds: 1500,
     quality: 'accepted_weak',
     suggestedNextProof: 'Use AI review next time.',
-    reviewSource: 'local',
+    reviewSource: 'local_rule',
     hasLocalPhoto: true,
   });
 
@@ -1115,7 +1209,7 @@ test('completeQuest stores accepted proof metadata for local memory', () => {
   assert.equal(completed.quests[0].proofNote, 'Finished the concrete task and captured local proof.');
   assert.equal(completed.quests[0].timerSeconds, 1500);
   assert.equal(completed.quests[0].proofQuality, 'accepted_weak');
-  assert.equal(completed.quests[0].proofSource, 'local');
+  assert.equal(completed.quests[0].proofSource, 'local_rule');
   assert.equal(completed.quests[0].hasLocalPhoto, true);
 });
 
@@ -1368,7 +1462,7 @@ test('new title unlocks are detected after deterministic progression', () => {
     ...activeState(),
     proofStreak: 9,
   };
-  const completed = completeQuest(state, state.quests[0].id);
+  const completed = completeWithProof(state, state.quests[0].id);
   const unlocked = getNewlyUnlockedTitles(state, completed);
 
   assert.ok(unlocked.some((title) => title.key === 'PROOF_BEARER'));
@@ -1379,7 +1473,7 @@ test('AI reward flavor can rename system drops without changing mechanics', () =
     ...activeState(),
     proofStreak: 1,
   };
-  const completed = completeQuest(state, state.quests[0].id);
+  const completed = completeWithProof(state, state.quests[0].id);
   const reward = completed.titles.find((title) => title.key === 'SYS_TITLE_FIRST_PROOF');
 
   assert.ok(reward);
@@ -1425,7 +1519,7 @@ test('class evolution signal appears after deterministic foundation proof', () =
     level: 3,
     proofStreak: 2,
   };
-  const completed = completeQuest(state, state.quests[0].id);
+  const completed = completeWithProof(state, state.quests[0].id);
   const classSignal = completed.titles.find((title) => title.key === 'SYS_CLASS_FOUNDATION');
   const candidates = getSystemEvolutionCandidates(state, completed);
 
@@ -1441,7 +1535,7 @@ test('AI class evolution can rename class path without changing mechanics', () =
     level: 3,
     proofStreak: 2,
   };
-  const completed = completeQuest(state, state.quests[0].id);
+  const completed = completeWithProof(state, state.quests[0].id);
   const evolved = applySystemEvolutionFlavor(completed, {
     kind: 'class',
     key: 'SYS_CLASS_FOUNDATION',
@@ -1763,7 +1857,7 @@ test('daily clear advancement is limited to one clear per 24 hour window', () =>
         index === 0 ? quest : { ...quest, status: 'complete' as const },
       ),
     };
-    const firstClear = completeQuest(firstReady, firstReady.quests[0].id);
+    const firstClear = completeWithProof(firstReady, firstReady.quests[0].id);
     const farmCycle = regenerateQuests(firstClear);
     const farmReady = {
       ...farmCycle,
@@ -1771,7 +1865,7 @@ test('daily clear advancement is limited to one clear per 24 hour window', () =>
         index === 0 ? quest : { ...quest, status: 'complete' as const },
       ),
     };
-    const farmedClear = completeQuest(farmReady, farmReady.quests[0].id);
+    const farmedClear = completeWithProof(farmReady, farmReady.quests[0].id);
 
     assert.equal(firstClear.completedCycles, 1);
     assert.equal(firstClear.dailyStreak, 1);
@@ -1786,7 +1880,7 @@ test('daily clear advancement is limited to one clear per 24 hour window', () =>
         index === 0 ? quest : { ...quest, status: 'complete' as const },
       ),
     };
-    const nextClear = completeQuest(nextReady, nextReady.quests[0].id);
+    const nextClear = completeWithProof(nextReady, nextReady.quests[0].id);
 
     assert.equal(nextClear.completedCycles, firstClear.completedCycles + 1);
     assert.equal(nextClear.dailyStreak, firstClear.dailyStreak + 1);
@@ -1982,14 +2076,14 @@ test('early progression requires more than two normal quests to reach level 2', 
   assert.equal(calculateLevel(320), 2);
 
   const base = activeState();
-  const twoQuestState = completeQuest(completeQuest(base, base.quests[0].id), base.quests[1].id);
+  const twoQuestState = completeWithProof(completeWithProof(base, base.quests[0].id), base.quests[1].id);
 
   assert.equal(twoQuestState.level, 1);
 });
 
 test('a full starter cycle reaches level 2 but not level 3', () => {
   const base = activeState();
-  const completed = base.quests.reduce((state, quest) => completeQuest(state, quest.id), base);
+  const completed = base.quests.reduce((state, quest) => completeWithProof(state, quest.id), base);
 
   assert.equal(completed.level, 2);
   assert.equal(completed.pendingAllocation?.level, 2);
@@ -1997,7 +2091,7 @@ test('a full starter cycle reaches level 2 but not level 3', () => {
 
 test('System reward skills are passive and cannot be activated without handlers', () => {
   const base = activeState();
-  const rewarded = completeQuest(completeQuest(base, base.quests[0].id), base.quests[1].id);
+  const rewarded = completeWithProof(completeWithProof(base, base.quests[0].id), base.quests[1].id);
   const systemSkill = rewarded.skills.find((skill) => skill.key === 'SYS_SKILL_PROOF_SENSE');
 
   assert.ok(systemSkill);

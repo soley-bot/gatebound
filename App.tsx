@@ -979,6 +979,9 @@ function toQuestCompletionProof(review?: ProofFormResult): QuestCompletionProof 
     quality: review.quality,
     suggestedNextProof: review.suggested_next_proof,
     reviewSource: review.review_source,
+    proofSubmissionId: review.proof_submission_id,
+    attemptNumber: review.attempt_number,
+    photoPath: review.photo?.storage_path,
     hasLocalPhoto: review.has_local_photo,
   };
 }

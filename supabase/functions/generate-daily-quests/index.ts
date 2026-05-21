@@ -305,7 +305,7 @@ Deno.serve(async (req) => {
         buildQuestPlanInstructions(useAwakeningPlan),
         'Every ai_reasoning must be one short phone-readable reason beginning with Assigned because.',
         'Use simple English for quest titles, descriptions, proof instructions, reasons, and logs. Avoid hard words like calibration, protocol, artifact, directive, transmission, operator, and objective.',
-        'Use note, optional photo, and optional timer proof only.',
+        'Use note, photo/screenshot, and timer proof only. Phrase proof instructions with clear strength words: required, recommended, or optional. Hard or high-stake quests should usually require a note plus a timer or photo/screenshot signal.',
         'No shame, medical diagnosis, dangerous fitness advice, money penalties, device locks, or extreme punishments.',
         'Respect XP ranges: easy 40-70, normal 80-140, hard 150-240. Boss quests are generated only by deterministic app code; never return boss difficulty from this function.',
         'For every quest, return reward_profile. The System may choose reward_profile fields only inside this strict flavor contract: stat_allocation has STR, AGI, VIT, INT, SNS, CHA integers from 0 to 2 and should total 3 as a recommended growth profile; skill_focus is one of REROLL, SHIELD, OVERDRIVE, TIME_EXTEND, BREAKDOWN; title_signal is a short phone-readable phrase; reward_style is one of balanced, power, guard, rush, focus, social; reason is one short phone-readable reason.',

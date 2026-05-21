@@ -232,13 +232,16 @@ export function reviewProof(input: {
   quest_id: string;
   note: string;
   photo_path?: string;
+  photo_metadata?: unknown;
   timer_seconds?: number;
+  client_proof_rules?: unknown;
   quest?: {
     id: string;
     title: string;
     description: string;
     stat_key: string;
     difficulty: string;
+    stake?: number;
     verification_requirements: string[];
   };
   payload?: unknown;
@@ -258,8 +261,8 @@ export function manageAiAllowlist(input: {
   return invokeFunction<AiAllowlistResponse>('admin-ai-allowlist', input);
 }
 
-export function completeRemoteQuest(questId: string) {
-  return invokeFunction('complete-quest', { quest_id: questId });
+export function completeRemoteQuest(questId: string, proofSubmissionId?: string) {
+  return invokeFunction('complete-quest', { quest_id: questId, proof_submission_id: proofSubmissionId });
 }
 
 export function allocateRemoteLevelUp(allocation: AllocationInput) {
@@ -428,6 +431,10 @@ async function syncQuestProjection(userId: string, state: GameState, uploadedAt:
       .update({
         status: quest.status,
         proof_decision: quest.proofDecision,
+        proof_quality: quest.proofQuality ?? null,
+        proof_source: quest.proofSource ?? null,
+        accepted_proof_submission_id: quest.proofSubmissionId ?? null,
+        proof_attempt_count: quest.proofAttemptCount ?? null,
         completed_at: quest.status === 'complete' ? reviewedAt : null,
         failed_at: quest.status === 'failed' ? reviewedAt : null,
       })
@@ -470,6 +477,21 @@ async function syncQuestProjection(userId: string, state: GameState, uploadedAt:
     if (error) {
       return error.message;
     }
+  }
+
+  const staleCycleQuery = client
+    .from('quest_cycles')
+    .update({ status: 'closed', closed_at: uploadedAt })
+    .eq('user_id', userId)
+    .eq('status', 'active')
+    .lt('reset_at', uploadedAt);
+
+  const { error: staleCycleError } = cycleIds.size > 0
+    ? await staleCycleQuery.not('id', 'in', `(${Array.from(cycleIds).join(',')})`)
+    : await staleCycleQuery;
+
+  if (staleCycleError) {
+    return staleCycleError.message;
   }
 
   return null;

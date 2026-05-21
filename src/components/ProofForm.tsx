@@ -6,6 +6,7 @@ import { successHaptic, tapHaptic, warningHaptic } from '../deviceFeedback';
 import { ProofActionRow } from './proof/ProofActionRow';
 import { loadPicker, type Picker } from './proof/picker';
 import { getProofQualityLabel, type ProofQuality } from '../proofReview';
+import { buildProofChecklist, normalizeRequirementText, type ProofChecklistItem } from '../proofRequirements';
 
 type Decision = 'accepted' | 'rejected' | 'needs_more_evidence';
 type ProofQuestPayload = {
@@ -14,7 +15,10 @@ type ProofQuestPayload = {
   description: string;
   stat_key: string;
   difficulty: string;
+  stake?: number;
   verification_requirements: string[];
+  proof_decision?: 'accepted' | 'rejected' | 'needs_more_evidence' | 'not_submitted';
+  proof_quality?: ProofQuality;
 };
 
 type Props = {
@@ -53,7 +57,9 @@ export type ProofFormResult = {
   timer_seconds?: number;
   has_local_photo: boolean;
   photo?: ProofPhotoMetadata;
-  review_source: 'ai' | 'local';
+  proof_submission_id?: string;
+  attempt_number?: number;
+  review_source: 'ai' | 'local' | 'local_rule';
 };
 
 export default function ProofForm({
@@ -78,8 +84,23 @@ export default function ProofForm({
   const [acknowledged, setAcknowledged] = useState(false);
   const submitInFlightRef = useRef(false);
   const acknowledgedRef = useRef(false);
-  const proofRequirements = getProofRequirements(verificationRequirements, quest);
-  const proofGuide = getProofGuide(proofRequirements);
+  const proofRequirements = normalizeRequirementText(quest?.verification_requirements?.length
+    ? quest.verification_requirements
+    : verificationRequirements.split(/\n|;|\u2022|\//));
+  const currentTimerSeconds = getTimerSeconds(timerMinutes);
+  const proofChecklist = buildProofChecklist({
+    title: questTitle,
+    description: quest?.description,
+    difficulty: quest?.difficulty,
+    stake: quest?.stake,
+    verificationRequirements: proofRequirements,
+    previousDecision: quest?.proof_decision,
+    previousQuality: quest?.proof_quality,
+  }, {
+    note,
+    timerSeconds: currentTimerSeconds,
+    hasPhoto: Boolean(photo),
+  });
   const hasPrefilledRetry = Boolean(initialNote?.trim()) || Number.isFinite(initialTimerSeconds);
 
   useEffect(() => {
@@ -88,7 +109,7 @@ export default function ProofForm({
   }, [questId, initialNote, initialTimerSeconds]);
 
   const canEdit = phase === 'idle' || phase === 'fallback';
-  const canSubmit = note.trim().length >= 10 && canEdit && !submitInFlightRef.current;
+  const canSubmit = proofChecklist.canSubmit && canEdit && !submitInFlightRef.current;
 
   async function handlePickPhoto() {
     if (!picker) return;
@@ -171,8 +192,7 @@ export default function ProofForm({
       }
     }
     setPhase('submitting');
-    const minutes = timerMinutes.trim().length > 0 ? Number(timerMinutes) : undefined;
-    const timerSeconds = Number.isFinite(minutes as number) ? Math.max(0, Math.round((minutes as number) * 60)) : undefined;
+    const timerSeconds = currentTimerSeconds;
     const proofNote = note.trim();
     const proofPhoto = buildPhotoResult(photo, photoPath, uploadWarning);
     let response: {
@@ -181,6 +201,8 @@ export default function ProofForm({
       system_log: string;
       quality?: ProofQuality;
       suggested_next_proof?: string;
+      proof_submission_id?: string;
+      attempt_number?: number;
       error?: string;
     } | null = null;
     try {
@@ -188,7 +210,18 @@ export default function ProofForm({
         quest_id: questId,
         note: proofNote,
         photo_path: photoPath,
+        photo_metadata: proofPhoto,
         timer_seconds: timerSeconds,
+        client_proof_rules: {
+          strictness_label: proofChecklist.strictnessLabel,
+          required_missing: proofChecklist.missingRequired,
+          checklist: proofChecklist.items.map((item) => ({
+            key: item.key,
+            label: item.label,
+            level: item.level,
+            satisfied: item.satisfied,
+          })),
+        },
         quest,
         payload,
       });
@@ -212,6 +245,8 @@ export default function ProofForm({
       timer_seconds: timerSeconds,
       has_local_photo: Boolean(proofPhoto),
       photo: proofPhoto,
+      proof_submission_id: response.proof_submission_id,
+      attempt_number: response.attempt_number,
       review_source: 'ai',
     });
     setPhase('done');
@@ -221,21 +256,25 @@ export default function ProofForm({
 
   function handleLocalAccept() {
     if (result || submitInFlightRef.current) return;
+    if (!proofChecklist.canSubmit) {
+      setError(proofChecklist.missingRequired[0] ?? 'Add the required proof before local review.');
+      warningHaptic();
+      return;
+    }
     submitInFlightRef.current = true;
     Keyboard.dismiss();
     tapHaptic();
-    const minutes = timerMinutes.trim().length > 0 ? Number(timerMinutes) : undefined;
-    const timerSeconds = Number.isFinite(minutes as number) ? Math.max(0, Math.round((minutes as number) * 60)) : undefined;
     const fallback = {
       decision: 'accepted' as Decision,
-      reasoning: 'Completed locally. Reward granted without remote System review.',
+      reasoning: 'Local proof rules passed. Reward can be granted, but System review will still be stronger.',
       quality: 'accepted_weak' as ProofQuality,
-      suggested_next_proof: 'Use System proof check later for stronger review feedback.',
+      suggested_next_proof: 'Use System proof check later for stronger feedback and cleaner proof memory.',
       note: note.trim(),
-      timer_seconds: timerSeconds,
+      timer_seconds: currentTimerSeconds,
       has_local_photo: Boolean(photo),
       photo: buildPhotoResult(photo, undefined, photoUploadError ?? undefined),
-      review_source: 'local' as const,
+      attempt_number: 1,
+      review_source: 'local_rule' as const,
     };
     setResult(fallback);
     setPhase('done');
@@ -298,7 +337,7 @@ export default function ProofForm({
       <Text style={styles.bracketLabel}>[ SUBMIT / PROOF ]</Text>
       <Text style={styles.panelTitle}>{questTitle}</Text>
       <View style={styles.requirementsBox}>
-        <Text style={styles.requirementsTitle}>PROOF NEEDED BEFORE SUBMIT</Text>
+        <Text style={styles.requirementsTitle}>PROOF NEEDED / {proofChecklist.strictnessLabel.toUpperCase()}</Text>
         {proofRequirements.map((requirement, index) => (
           <Text key={`${requirement}-${index}`} style={styles.requirements}>
             {requirement}
@@ -306,11 +345,20 @@ export default function ProofForm({
         ))}
       </View>
 
+      <View style={styles.checklistBox}>
+        {proofChecklist.items.map((item) => (
+          <ProofChecklistRow key={item.key} item={item} />
+        ))}
+      </View>
+      {!proofChecklist.canSubmit && canEdit ? (
+        <Text style={styles.missingProofText}>{proofChecklist.missingRequired[0]}</Text>
+      ) : null}
+
       {!result ? (
         <>
           <View style={styles.templateBox}>
-            <Text style={styles.templateTitle}>{proofGuide.title}</Text>
-            {proofGuide.lines.map((line) => (
+            <Text style={styles.templateTitle}>{proofChecklist.guideTitle}</Text>
+            {proofChecklist.guideLines.map((line) => (
               <Text key={line} style={styles.templateLine}>
                 {line}
               </Text>
@@ -331,12 +379,12 @@ export default function ProofForm({
             />
             <Text style={styles.helper}>
               {hasPrefilledRetry ? 'Last proof note prefilled. Edit the weak part, then retry. ' : ''}
-              {note.trim().length}/10 characters
+              {note.trim().length}/{proofChecklist.noteMinimumChars} characters
             </Text>
           </View>
 
           <View style={styles.field}>
-            <Text style={styles.fieldLabel}>Time spent (minutes, optional)</Text>
+            <Text style={styles.fieldLabel}>Time spent (minutes)</Text>
             <TextInput
               value={timerMinutes}
               onChangeText={(v) => setTimerMinutes(sanitizeMinutesInput(v))}
@@ -346,7 +394,7 @@ export default function ProofForm({
               placeholderTextColor="rgba(186, 230, 253, 0.36)"
               style={styles.input}
             />
-            <Text style={styles.helper}>Optional. Minutes are converted to seconds for review.</Text>
+            <Text style={styles.helper}>Add minutes when the checklist asks for timer proof.</Text>
           </View>
 
           <View style={styles.field}>
@@ -395,8 +443,8 @@ export default function ProofForm({
       {phase === 'fallback' && !result ? (
         <View style={styles.fallbackBlock}>
           <Text style={styles.fallbackTitle}>System check unavailable</Text>
-          <Text style={styles.fallbackCopy}>{error ?? 'The proof was saved on this phone. Try again or complete locally.'}</Text>
-          <Text style={styles.fallbackCopy}>Complete locally grants the quest reward on this device with weak local proof, without remote System review.</Text>
+          <Text style={styles.fallbackCopy}>{error ?? 'The proof was saved on this phone. Try System again or use local proof rules.'}</Text>
+          <Text style={styles.fallbackCopy}>Local rules only pass when the checklist is complete, and the result is marked weak until System review works.</Text>
           <View style={styles.fallbackActions}>
             <Pressable
               onPress={handleRetryAiCheck}
@@ -410,7 +458,7 @@ export default function ProofForm({
               disabled={submitInFlightRef.current}
               style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
             >
-              <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>COMPLETE LOCALLY</Text>
+              <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>LOCAL RULE CHECK</Text>
             </Pressable>
           </View>
         </View>
@@ -457,14 +505,30 @@ export default function ProofForm({
   );
 }
 
+function ProofChecklistRow({ item }: { item: ProofChecklistItem }) {
+  const status = item.satisfied ? 'OK' : item.level === 'required' ? 'REQ' : item.level === 'recommended' ? 'REC' : 'OPT';
+
+  return (
+    <View style={[styles.checklistRow, item.satisfied && styles.checklistRowDone]}>
+      <View style={[styles.checklistBadge, item.satisfied && styles.checklistBadgeDone]}>
+        <Text style={[styles.checklistBadgeText, item.satisfied && styles.checklistBadgeTextDone]}>{status}</Text>
+      </View>
+      <View style={styles.checklistCopy}>
+        <Text style={styles.checklistLabel}>{item.label}</Text>
+        <Text style={styles.checklistDetail}>{item.detail}</Text>
+      </View>
+    </View>
+  );
+}
+
 function formatProofError(error?: string) {
-  if (!error) return 'System check failed. You can try again or complete locally.';
-  if (/sign in/i.test(error)) return 'Sign in in Settings to use System check. You can still complete locally.';
+  if (!error) return 'System check failed. You can try again or use local proof rules.';
+  if (/sign in/i.test(error)) return 'Sign in in Settings to use System check. Local proof rules can still check the required items.';
   if (/quota|credits?|prepaid|AI_PROVIDER/i.test(error)) {
-    return 'System credits are exhausted. You can try again later or complete locally now for the quest reward.';
+    return 'System credits are exhausted. Try later or use local proof rules if the checklist is complete.';
   }
-  if (/limit/i.test(error)) return 'Daily System check limit reached. You can still complete locally.';
-  if (/network|fetch|timeout/i.test(error)) return 'Network issue. Try System again or complete locally.';
+  if (/limit/i.test(error)) return 'Daily System check limit reached. Local proof rules can still check the required items.';
+  if (/network|fetch|timeout/i.test(error)) return 'Network issue. Try System again or use local proof rules.';
   return error.length > 120 ? `${error.slice(0, 117).trim()}...` : error;
 }
 
@@ -516,39 +580,16 @@ function getFallbackSuggestion(quality: ProofQuality) {
   return 'Retry with a clearer note, timer, or photo proof.';
 }
 
-function getProofRequirements(verificationRequirements: string, quest?: ProofQuestPayload) {
-  const rawRequirements = quest?.verification_requirements?.length
-    ? quest.verification_requirements
-    : verificationRequirements.split(/\n|;|\u2022/);
-  const cleaned = rawRequirements.map((requirement) => requirement.trim()).filter(Boolean);
-  return cleaned.length > 0 ? cleaned : ['Add a short note, optional photo, and optional time spent before submitting.'];
-}
-
-function getProofGuide(requirements: string[]) {
-  const joined = requirements.join(' ').toLowerCase();
-  if (/\b(timer|focus|work blocks?)\b/.test(joined)) {
-    return {
-      title: 'FOCUS PROOF TEMPLATE',
-      lines: ['Start / end: when the block happened', 'Task: what you focused on', 'Distraction control: what you turned off or avoided'],
-    };
-  }
-  if (/\b(tasks?|times?|time blocks?)\b/.test(joined)) {
-    return {
-      title: 'HELPER TEMPLATE',
-      lines: ['Task: what you did', 'Time: when or how long it took', 'Why realistic: what proves this fits the quest'],
-    };
-  }
-  return {
-    title: 'PROOF HELP',
-    lines: ['Note: explain what you completed', 'Photo: attach one if it makes the proof clearer', 'Time: add minutes if duration matters'],
-  };
-}
-
 function sanitizeMinutesInput(value: string) {
   const cleaned = value.replace(/[^0-9.]/g, '');
   const parts = cleaned.split('.');
   if (parts.length <= 1) return cleaned;
   return `${parts[0]}.${parts.slice(1).join('')}`;
+}
+
+function getTimerSeconds(value: string) {
+  const minutes = value.trim().length > 0 ? Number(value) : undefined;
+  return Number.isFinite(minutes as number) ? Math.max(0, Math.round((minutes as number) * 60)) : undefined;
 }
 
 function formatInitialTimerMinutes(timerSeconds?: number) {
@@ -597,6 +638,67 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.2,
+  },
+  checklistBox: {
+    gap: 6,
+  },
+  checklistRow: {
+    flexDirection: 'row',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.18)',
+    backgroundColor: 'rgba(7, 24, 48, 0.5)',
+    padding: 8,
+    alignItems: 'flex-start',
+  },
+  checklistRowDone: {
+    borderColor: 'rgba(91, 255, 160, 0.32)',
+    backgroundColor: 'rgba(20, 83, 45, 0.18)',
+  },
+  checklistBadge: {
+    minWidth: 34,
+    minHeight: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.5)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  checklistBadgeDone: {
+    borderColor: 'rgba(91, 255, 160, 0.58)',
+    backgroundColor: 'rgba(91, 255, 160, 0.12)',
+  },
+  checklistBadgeText: {
+    color: '#FDE68A',
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 9,
+    letterSpacing: 0.8,
+  },
+  checklistBadgeTextDone: {
+    color: '#5BFFA0',
+  },
+  checklistCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  checklistLabel: {
+    color: '#DBF3FF',
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 11,
+    letterSpacing: 1,
+  },
+  checklistDetail: {
+    color: 'rgba(219, 243, 255, 0.62)',
+    fontFamily: 'JetBrainsMono_400Regular',
+    fontSize: 10,
+    lineHeight: 15,
+  },
+  missingProofText: {
+    color: '#FBBF24',
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 10,
+    letterSpacing: 1,
+    lineHeight: 15,
   },
   templateBox: {
     borderWidth: 1,

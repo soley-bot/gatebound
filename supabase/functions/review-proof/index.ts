@@ -113,6 +113,7 @@ async function handleReviewProof(req: Request) {
     'You are THE SYSTEM proof reviewer.',
     'Use the compact System payload and current quest proof only. Do not request full history.',
     'Judge only whether the submitted note/photo/timer proof reasonably supports the quest.',
+    'Use client_proof_rules as deterministic UI context: if required items are marked missing, do not accept proof.',
     'Classify proof quality: accepted_strong for clear proof, accepted_weak for acceptable but thin proof, needs_more_detail when the user should add detail, rejected when it does not match.',
     'Return suggested_next_proof as one short practical improvement for next time.',
     'Use simple English in reasoning and system_log. Prefer proof over evidence.',
@@ -133,6 +134,8 @@ async function handleReviewProof(req: Request) {
       note: typeof body.note === 'string' ? body.note.slice(0, 1200) : '',
       timer_seconds: body.timer_seconds ?? null,
       photo_attached: attachments.length > 0,
+      photo_metadata: normalizePhotoMetadata(body.photo_metadata),
+      client_proof_rules: normalizeClientProofRules(body.client_proof_rules),
     },
   };
   let aiModel = defaults.proofModel;
@@ -190,8 +193,18 @@ async function handleReviewProof(req: Request) {
     }
   }
 
+  let proofSubmissionId: string | undefined;
+  let attemptNumber: number | undefined;
+
   if (isRemoteQuestId && remoteQuestResult.data) {
-    await service.from('proof_submissions').insert({
+    const { count } = await service
+      .from('proof_submissions')
+      .select('id', { count: 'exact', head: true })
+      .eq('quest_id', body.quest_id)
+      .eq('user_id', auth.user.id);
+    attemptNumber = (count ?? 0) + 1;
+    const photoMetadata = normalizePhotoMetadata(body.photo_metadata);
+    const { data: proofSubmission, error: proofInsertError } = await service.from('proof_submissions').insert({
       user_id: auth.user.id,
       quest_id: body.quest_id,
       note: body.note ?? '',
@@ -199,7 +212,24 @@ async function handleReviewProof(req: Request) {
       timer_seconds: body.timer_seconds ?? null,
       ai_decision: review.decision,
       ai_reasoning: review.reasoning,
-    });
+      quality: review.quality,
+      suggested_next_proof: review.suggested_next_proof,
+      review_source: 'ai',
+      review_model: aiModel,
+      attempt_number: attemptNumber,
+      photo_source: photoMetadata.source ?? null,
+      photo_picked_at: photoMetadata.picked_at ? new Date(photoMetadata.picked_at).toISOString() : null,
+      photo_width: photoMetadata.width ?? null,
+      photo_height: photoMetadata.height ?? null,
+      photo_mime_type: photoMetadata.mime_type ?? null,
+      photo_file_size: photoMetadata.file_size ?? null,
+      client_proof_rules: normalizeClientProofRules(body.client_proof_rules),
+    }).select('id').single();
+
+    if (proofInsertError) {
+      return jsonResponse({ error: proofInsertError.message }, 400);
+    }
+    proofSubmissionId = proofSubmission?.id;
   } else if (profile) {
     await service.from('system_logs').insert({
       user_id: auth.user.id,
@@ -209,7 +239,14 @@ async function handleReviewProof(req: Request) {
     });
   }
 
-  return jsonResponse({ ...review, ai_provider: defaults.provider, ai_model: aiModel });
+  return jsonResponse({
+    ...review,
+    proof_submission_id: proofSubmissionId,
+    attempt_number: attemptNumber,
+    review_source: 'ai',
+    ai_provider: defaults.provider,
+    ai_model: aiModel,
+  });
 }
 
 function normalizeLocalQuest(input: unknown) {
@@ -232,8 +269,29 @@ function normalizeLocalQuest(input: unknown) {
     description,
     stat_key: statKey,
     difficulty,
+    stake: typeof quest.stake === 'number' ? quest.stake : undefined,
     verification_requirements: verification,
   };
+}
+
+function normalizePhotoMetadata(input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const value = input as Record<string, unknown>;
+  return {
+    source: value.source === 'camera' || value.source === 'library' ? value.source : undefined,
+    picked_at: typeof value.picked_at === 'number' && Number.isFinite(value.picked_at) ? value.picked_at : undefined,
+    width: typeof value.width === 'number' && Number.isFinite(value.width) ? Math.trunc(value.width) : undefined,
+    height: typeof value.height === 'number' && Number.isFinite(value.height) ? Math.trunc(value.height) : undefined,
+    mime_type: typeof value.mime_type === 'string' ? clampText(value.mime_type, '', 80) : undefined,
+    file_size: typeof value.file_size === 'number' && Number.isFinite(value.file_size) ? Math.trunc(value.file_size) : undefined,
+  };
+}
+
+function normalizeClientProofRules(input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const encoded = JSON.stringify(input);
+  if (encoded.length > 3000) return { truncated: true };
+  return input;
 }
 
 function createMinimalProfileContext(userId: string, quest: ReturnType<typeof normalizeLocalQuest>) {

@@ -78,6 +78,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   if (questError) return jsonResponse({ error: questError.message }, 400);
 
+  const proofSubmissionId = typeof body.proof_submission_id === 'string' ? body.proof_submission_id : '';
+  if (!proofSubmissionId) {
+    return jsonResponse({ error: 'Accepted proof is required before the quest reward can be granted.' }, 400);
+  }
+
+  const { data: proofSubmission, error: proofSubmissionError } = await service
+    .from('proof_submissions')
+    .select('id, ai_decision, quality')
+    .eq('id', proofSubmissionId)
+    .eq('quest_id', body.quest_id)
+    .eq('user_id', auth.user.id)
+    .single();
+
+  if (proofSubmissionError) return jsonResponse({ error: proofSubmissionError.message }, 400);
+  if (proofSubmission.ai_decision !== 'accepted') {
+    return jsonResponse({ error: 'Proof must be accepted before the quest reward can be granted.' }, 400);
+  }
+
   const { data: profile, error: profileError } = await service
     .from('profiles')
     .select('*')
@@ -116,6 +134,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     .update({
       status: 'complete',
       proof_decision: 'accepted',
+      proof_quality: proofSubmission.quality ?? null,
+      proof_source: 'ai',
+      accepted_proof_submission_id: proofSubmission.id,
       completed_at: new Date().toISOString(),
     })
     .eq('id', quest.id)

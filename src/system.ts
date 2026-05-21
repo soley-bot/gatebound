@@ -142,7 +142,10 @@ export type Quest = {
   timerSeconds?: number;
   proofQuality?: StoredProofQuality;
   suggestedNextProof?: string;
-  proofSource?: 'ai' | 'local';
+  proofSource?: 'ai' | 'local' | 'local_rule' | 'legacy';
+  proofSubmissionId?: string;
+  proofAttemptCount?: number;
+  proofPhotoPath?: string;
   hasLocalPhoto?: boolean;
   proofReviewedAt?: number;
   breakdown?: string[];
@@ -163,7 +166,10 @@ export type QuestCompletionProof = {
   timerSeconds?: number;
   quality?: StoredProofQuality;
   suggestedNextProof?: string;
-  reviewSource?: 'ai' | 'local';
+  reviewSource?: 'ai' | 'local' | 'local_rule' | 'legacy';
+  proofSubmissionId?: string;
+  attemptNumber?: number;
+  photoPath?: string;
   hasLocalPhoto?: boolean;
   reviewedAt?: number;
 };
@@ -671,6 +677,19 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
     return recordProofReview(state, questId, proof);
   }
 
+  if (!hasAcceptedProofForCompletion(quest.id, proof)) {
+    return recordProofReview(state, questId, {
+      ...proof,
+      decision: 'needs_more_evidence',
+      quality: proof?.quality ?? 'needs_more_detail',
+      suggestedNextProof: isRemoteQuestId(quest.id)
+        ? 'System review must return an accepted proof record before reward can be granted.'
+        : 'Submit accepted proof before claiming the reward.',
+      reviewSource: proof?.reviewSource,
+      hasLocalPhoto: proof?.hasLocalPhoto,
+    });
+  }
+
   const completedAt = Date.now();
   const titleMultiplier = hasTitle(state, 'THE_PERSISTENT') ? 1.05 : 1;
   const overdriveMultiplier = state.activeEffects.overdriveCharges > 0 ? 1.5 : 1;
@@ -759,6 +778,17 @@ function shouldAdoptDeclaredGateAsFocus(focus: string | undefined) {
   return !normalized || normalized === 'first gate undeclared' || normalized === 'no gate declared';
 }
 
+function hasAcceptedProofForCompletion(questId: string, proof?: QuestCompletionProof) {
+  if (proof?.decision !== 'accepted') return false;
+  if (proof.reviewSource === 'local_rule') return true;
+  if (proof.proofSubmissionId) return true;
+  return !isRemoteQuestId(questId) && proof.reviewSource === 'ai';
+}
+
+function isRemoteQuestId(id: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+}
+
 export function recordProofReview(
   state: GameState,
   questId: string,
@@ -805,6 +835,9 @@ function applyProofToQuest(
     proofQuality: proof.quality ?? quest.proofQuality,
     suggestedNextProof: proof.suggestedNextProof?.trim() || quest.suggestedNextProof,
     proofSource: proof.reviewSource ?? quest.proofSource,
+    proofSubmissionId: proof.proofSubmissionId ?? quest.proofSubmissionId,
+    proofAttemptCount: proof.attemptNumber ?? quest.proofAttemptCount,
+    proofPhotoPath: proof.photoPath?.trim() || quest.proofPhotoPath,
     hasLocalPhoto: proof.hasLocalPhoto ?? quest.hasLocalPhoto,
     proofReviewedAt: proof.reviewedAt ?? timestamp,
   };
@@ -1165,7 +1198,10 @@ function normalizeSavedQuest(raw: unknown, index: number): Quest | null {
     ...(Number.isFinite(quest.timerSeconds) ? { timerSeconds: Math.max(0, Math.trunc(Number(quest.timerSeconds))) } : {}),
     ...(normalizeProofQuality(quest.proofQuality) ? { proofQuality: normalizeProofQuality(quest.proofQuality) } : {}),
     ...(typeof quest.suggestedNextProof === 'string' ? { suggestedNextProof: quest.suggestedNextProof } : {}),
-    ...(quest.proofSource === 'ai' || quest.proofSource === 'local' ? { proofSource: quest.proofSource } : {}),
+    ...(quest.proofSource === 'ai' || quest.proofSource === 'local' || quest.proofSource === 'local_rule' || quest.proofSource === 'legacy' ? { proofSource: quest.proofSource } : {}),
+    ...(typeof quest.proofSubmissionId === 'string' ? { proofSubmissionId: quest.proofSubmissionId } : {}),
+    ...(Number.isFinite(quest.proofAttemptCount) ? { proofAttemptCount: Math.max(0, Math.trunc(Number(quest.proofAttemptCount))) } : {}),
+    ...(typeof quest.proofPhotoPath === 'string' ? { proofPhotoPath: quest.proofPhotoPath } : {}),
     ...(typeof quest.hasLocalPhoto === 'boolean' ? { hasLocalPhoto: quest.hasLocalPhoto } : {}),
     ...(Number.isFinite(quest.proofReviewedAt) ? { proofReviewedAt: Number(quest.proofReviewedAt) } : {}),
     ...(Array.isArray(quest.breakdown)

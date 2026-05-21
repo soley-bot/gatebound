@@ -59,7 +59,10 @@ export function QuestDetailModal({
                     description: quest.description,
                     stat_key: quest.statKey,
                     difficulty: quest.difficulty,
+                    stake: quest.stake,
                     verification_requirements: [quest.verify],
+                    proof_decision: quest.proofDecision,
+                    proof_quality: quest.proofQuality,
                   }}
                   payload={proofPayload}
                   initialNote={proofNeedsWork ? quest.proofNote : undefined}
