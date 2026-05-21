@@ -57,6 +57,11 @@ import {
   shouldRestoreCloudState,
 } from '../src/cloudState';
 import { getAwakeningPhase, getUnlockedTabs } from '../src/awakeningProgression';
+import {
+  getLatestGateOpenAt,
+  getNextGateOpenAt,
+  shouldAutoGenerateQuestCycle,
+} from '../src/gateRollover';
 
 const assert = {
   equal(actual: unknown, expected: unknown) {
@@ -1662,6 +1667,27 @@ test('regenerateQuests gives new local quests the profile cycle window', () => {
   }
 });
 
+test('regenerateQuests can anchor an auto cycle to the gate open time', () => {
+  const originalNow = Date.now;
+  const gateOpenAt = new Date('2026-05-19T08:30:00+07:00').getTime();
+  const openedLaterAt = new Date('2026-05-19T10:00:00+07:00').getTime();
+  Date.now = () => openedLaterAt;
+
+  try {
+    const base = activeState();
+    const completed = {
+      ...base,
+      quests: base.quests.map((quest) => ({ ...quest, status: 'complete' as const })),
+    };
+    const next = regenerateQuests(completed, gateOpenAt);
+
+    assert.equal(next.lastQuestGenAt, gateOpenAt);
+    assert.equal(next.quests.every((quest) => quest.dueAt - gateOpenAt === base.profile!.dailyMinutes * 60 * 1000), true);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
 test('local quest library varies early cycles while staying deterministic', () => {
   const originalNow = Date.now;
   const startedAt = new Date('2026-05-17T20:00:00+07:00').getTime();
@@ -1792,6 +1818,74 @@ test('regenerateQuests applies overdue quest penalties before replacing quests',
   } finally {
     Date.now = originalNow;
   }
+});
+
+test('latest gate open follows the saved local gate time', () => {
+  const gate = { hour: 8, minute: 30 };
+  const beforeGate = new Date('2026-05-19T08:29:00+07:00').getTime();
+  const afterGate = new Date('2026-05-19T08:31:00+07:00').getTime();
+
+  assert.equal(
+    getLatestGateOpenAt(beforeGate, gate),
+    new Date('2026-05-18T08:30:00+07:00').getTime(),
+  );
+  assert.equal(
+    getLatestGateOpenAt(afterGate, gate),
+    new Date('2026-05-19T08:30:00+07:00').getTime(),
+  );
+});
+
+test('next gate open follows the saved local gate time', () => {
+  const gate = { hour: 8, minute: 30 };
+  const beforeGate = new Date('2026-05-19T08:29:00+07:00').getTime();
+  const afterGate = new Date('2026-05-19T08:31:00+07:00').getTime();
+
+  assert.equal(
+    getNextGateOpenAt(beforeGate, gate),
+    new Date('2026-05-19T08:30:00+07:00').getTime(),
+  );
+  assert.equal(
+    getNextGateOpenAt(afterGate, gate),
+    new Date('2026-05-20T08:30:00+07:00').getTime(),
+  );
+});
+
+test('completed quest cycles auto-generate only after the next gate open time', () => {
+  const gate = { hour: 8, minute: 30 };
+  const previousGateOpenAt = new Date('2026-05-18T08:30:00+07:00').getTime();
+  const nextGateOpenAt = new Date('2026-05-19T08:30:00+07:00').getTime();
+  const completed = {
+    ...activeState(),
+    lastQuestGenAt: previousGateOpenAt,
+    quests: activeState().quests.map((quest) => ({ ...quest, status: 'complete' as const })),
+  };
+
+  assert.equal(shouldAutoGenerateQuestCycle(completed, gate, nextGateOpenAt - 1), false);
+  assert.equal(shouldAutoGenerateQuestCycle(completed, gate, nextGateOpenAt), true);
+});
+
+test('gate-open auto generation does not replace pending quests', () => {
+  const gate = { hour: 8, minute: 30 };
+  const previousGateOpenAt = new Date('2026-05-18T08:30:00+07:00').getTime();
+  const nextGateOpenAt = new Date('2026-05-19T08:30:00+07:00').getTime();
+  const state = {
+    ...activeState(),
+    lastQuestGenAt: previousGateOpenAt,
+  };
+
+  assert.equal(shouldAutoGenerateQuestCycle(state, gate, nextGateOpenAt + 1), false);
+});
+
+test('gate-open auto generation runs once per saved gate window', () => {
+  const gate = { hour: 8, minute: 30 };
+  const gateOpenAt = new Date('2026-05-19T08:30:00+07:00').getTime();
+  const state = {
+    ...activeState(),
+    lastQuestGenAt: gateOpenAt,
+    quests: activeState().quests.map((quest) => ({ ...quest, status: 'complete' as const })),
+  };
+
+  assert.equal(shouldAutoGenerateQuestCycle(state, gate, gateOpenAt + 60 * 60 * 1000), false);
 });
 
 test('TIME_EXTEND closes overdue pending quests instead of rescuing them', () => {

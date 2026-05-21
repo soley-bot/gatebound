@@ -1,6 +1,6 @@
 # Gatebound Logic Consistency Audit
 
-Last updated: 2026-05-17
+Last updated: 2026-05-21
 Checkpoint base: `15f69d8 fix: audit mechanics consistency`
 
 ## Purpose
@@ -25,6 +25,14 @@ The main rule is still: deterministic code owns mechanics. AI may flavor or sugg
 - Reroll preserves the current cycle deadline.
 - Supabase `generate-daily-quests` now computes `due_at` from `daily_minutes` instead of UTC 04:00.
 - Status UI now shows the active quest due time instead of a stale fixed reset hour.
+
+### Gate Time Auto Rollover
+
+- The saved local Gate Time now controls when a completed or closed quest board can automatically generate the next cycle.
+- Auto generation waits until the next saved Gate Time, skips active pending quests, and runs only once per gate window.
+- Auto-generated quest deadlines are anchored to the Gate Time, so a late app open does not drift the next cycle later.
+- The reminder toggle only controls phone alerts; the saved Gate Time remains the local rollover schedule even when alerts are off.
+- If the app is open across Gate Time, a local timer checks the rollover. If the app is reopened later, the active-app check refreshes the same saved schedule.
 
 ### Daily Reset Shielding
 

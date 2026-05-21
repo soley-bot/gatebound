@@ -630,16 +630,22 @@ export function createQuestFromGeneratedInput(
   };
 }
 
-export function regenerateQuests(state: GameState): GameState {
+export function regenerateQuests(state: GameState, timestamp = Date.now()): GameState {
   if (!state.profile) {
     return state;
   }
 
-  const timestamp = Date.now();
   const closedState = closeOverduePendingQuests(state, timestamp);
   const nextCycle = closedState.questCycle + 1;
   const profile = closedState.profile ?? state.profile;
-  const quests = generateQuests(profile, nextCycle, closedState.stats, closedState.questCycle === 0, closedState.aiMemory);
+  const quests = generateQuests(
+    profile,
+    nextCycle,
+    closedState.stats,
+    closedState.questCycle === 0,
+    closedState.aiMemory,
+    timestamp,
+  );
 
   return recalculateDerivedState({
     ...closedState,
@@ -1336,8 +1342,9 @@ function generateQuests(
   stats: Stat[],
   introCycle = false,
   memory?: AiMemory,
+  timestamp = Date.now(),
 ): Quest[] {
-  const dueAt = calculateCycleDeadline(Date.now(), profile.dailyMinutes);
+  const dueAt = calculateCycleDeadline(timestamp, profile.dailyMinutes);
 
   return buildLocalQuestDrafts({
     profile,

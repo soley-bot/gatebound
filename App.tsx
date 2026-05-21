@@ -16,6 +16,7 @@ import {
   JetBrainsMono_700Bold,
 } from '@expo-google-fonts/jetbrains-mono';
 import {
+  AppState,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -38,10 +39,13 @@ import {
 import {
   clearRemoteStateCache,
   clearSavedState,
+  defaultReminderPreference,
+  loadReminderPreference,
   loadRemoteStateCache,
   loadSavedState,
   saveRemoteStateCache,
   saveState,
+  type ReminderPreference,
 } from './src/storage';
 import { isSupabaseConfigured, supabase } from './src/supabase';
 import {
@@ -106,6 +110,11 @@ import {
   getCloudStateSyncAction,
 } from './src/cloudState';
 import { getUnlockedTabs } from './src/awakeningProgression';
+import {
+  getLatestGateOpenAt,
+  getNextGateOpenAt,
+  shouldAutoGenerateQuestCycle,
+} from './src/gateRollover';
 import { buildSystemEvolutionPayload } from './src/systemEvolution';
 import {
   AllocationInput,
@@ -174,12 +183,15 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(!isSupabaseConfigured);
   const [systemNotice, setSystemNotice] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [gateSchedule, setGateSchedule] = useState<ReminderPreference>(defaultReminderPreference);
+  const [gateCheckTick, setGateCheckTick] = useState(0);
   const [pendingCloudRestore, setPendingCloudRestore] = useState<PendingCloudRestore | null>(null);
   const reconciledSessionIds = useRef<Set<string>>(new Set());
   const cloudReconcileInFlight = useRef(false);
   const cloudBackupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCloudBackupFingerprint = useRef<string | null>(null);
   const cloudBackupSafety = useRef<CloudBackupSafety>('allow');
+  const gateAutoGenerationInFlight = useRef(false);
   const latestGameRef = useRef(game);
   const hydratedStateSource = useRef<HydratedStateSource>('empty');
   const initialHydrationStarted = useRef(false);
@@ -219,6 +231,31 @@ export default function App() {
     return () => {
       isMounted = false;
       listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    function refreshGateSchedule() {
+      void loadReminderPreference().then((preference) => {
+        if (isMounted) {
+          setGateSchedule(preference);
+        }
+      });
+    }
+
+    refreshGateSchedule();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        refreshGateSchedule();
+        setGateCheckTick((tick) => tick + 1);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      subscription.remove();
     };
   }, []);
 
@@ -267,6 +304,45 @@ export default function App() {
       }
     }
   }, [game, isHydrated, session?.user.id]);
+
+  useEffect(() => {
+    if (!isHydrated) {
+      return undefined;
+    }
+
+    const now = Date.now();
+    const nextGateOpenAt = getNextGateOpenAt(now, gateSchedule);
+    const timeout = setTimeout(() => {
+      setGateCheckTick((tick) => tick + 1);
+    }, Math.max(0, nextGateOpenAt - now + 500));
+
+    return () => clearTimeout(timeout);
+  }, [gateCheckTick, gateSchedule.hour, gateSchedule.minute, isHydrated]);
+
+  useEffect(() => {
+    if (
+      !isHydrated ||
+      isGenerating ||
+      pendingCloudRestore ||
+      gateAutoGenerationInFlight.current ||
+      !shouldAutoGenerateQuestCycle(game, gateSchedule)
+    ) {
+      return;
+    }
+
+    gateAutoGenerationInFlight.current = true;
+    void handleRegenerateQuests('auto').finally(() => {
+      gateAutoGenerationInFlight.current = false;
+    });
+  }, [
+    game,
+    gateCheckTick,
+    gateSchedule.hour,
+    gateSchedule.minute,
+    isGenerating,
+    isHydrated,
+    pendingCloudRestore,
+  ]);
 
   useEffect(() => {
     if (!isHydrated || !session) {
@@ -649,17 +725,19 @@ export default function App() {
     }, 0);
   }
 
-  async function handleRegenerateQuests() {
-    if (!game.profile) return;
+  async function handleRegenerateQuests(source: 'manual' | 'auto' = 'manual') {
+    const planningState = latestGameRef.current;
+    if (!planningState.profile) return;
+    const cycleStartedAt = source === 'auto' ? getLatestGateOpenAt(Date.now(), gateSchedule) : Date.now();
     setIsGenerating(true);
     setSystemNotice(null);
     try {
       if (isSupabaseConfigured && session) {
-        const result = await syncRegenerateQuests(buildDailyQuestPlanningPayload(game));
+        const result = await syncRegenerateQuests(buildDailyQuestPlanningPayload(planningState));
         if (result && result.quests && result.quests.length > 0) {
           setRegeneratedQuests((state) => {
-            const next = regenerateQuests(state);
-            const dueAt = calculateCycleDeadline(Date.now(), next.profile?.dailyMinutes);
+            const next = regenerateQuests(state, cycleStartedAt);
+            const dueAt = calculateCycleDeadline(cycleStartedAt, next.profile?.dailyMinutes);
             const generatedQuests = result.quests.map((quest, index): Quest =>
               createQuestFromGeneratedInput(quest, next.questCycle, index, dueAt),
             );
@@ -670,17 +748,19 @@ export default function App() {
             return {
               ...next,
               quests,
-              lastQuestGenAt: Date.now(),
+              lastQuestGenAt: cycleStartedAt,
             };
           });
-          setSystemNotice(`New System quests ready / ${result.ai_model ?? 'model'}.`);
+          setSystemNotice(source === 'auto'
+            ? `Gate opened. New System quests ready / ${result.ai_model ?? 'model'}.`
+            : `New System quests ready / ${result.ai_model ?? 'model'}.`);
           return;
         }
       }
-      setRegeneratedQuests((state) => regenerateQuests(state));
-      setSystemNotice('New local quests ready.');
+      setRegeneratedQuests((state) => regenerateQuests(state, cycleStartedAt));
+      setSystemNotice(source === 'auto' ? 'Gate opened. New local quests ready.' : 'New local quests ready.');
     } catch (error) {
-      setRegeneratedQuests((state) => regenerateQuests(state));
+      setRegeneratedQuests((state) => regenerateQuests(state, cycleStartedAt));
       setSystemNotice(error instanceof Error ? `REMOTE REFRESH FAILED / ${error.message}` : 'REMOTE REFRESH FAILED / local fallback.');
     } finally {
       setIsGenerating(false);
@@ -742,6 +822,7 @@ export default function App() {
               onCloudSignUp={handleCloudSignUp}
               onRequestPasswordReset={handleRequestPasswordReset}
               onMarkBootShown={() => commitGameState((state) => ({ ...state, bootShown: true }))}
+              onGateScheduleChange={setGateSchedule}
             />
           )}
           {pendingCloudRestore ? (
@@ -925,6 +1006,7 @@ function MainApp({
   onCloudSignUp,
   onRequestPasswordReset,
   onMarkBootShown,
+  onGateScheduleChange,
 }: {
   game: GameState;
   notice: string | null;
@@ -948,6 +1030,7 @@ function MainApp({
   onCloudSignUp: (email: string, password: string) => Promise<{ error: string | null; message?: string }>;
   onRequestPasswordReset: () => Promise<void>;
   onMarkBootShown: () => void;
+  onGateScheduleChange: (preference: ReminderPreference) => void;
 }) {
   const [openQuest, setOpenQuest] = useState<Quest | null>(null);
   const [levelUp, setLevelUp] = useState(false);
@@ -1208,6 +1291,7 @@ function MainApp({
             onCloudSignIn={onCloudSignIn}
             onCloudSignUp={onCloudSignUp}
             onRequestPasswordReset={onRequestPasswordReset}
+            onGateScheduleChange={onGateScheduleChange}
           />
         ) : null}
       </View>

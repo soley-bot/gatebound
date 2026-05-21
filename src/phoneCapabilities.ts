@@ -37,9 +37,9 @@ export function getPhoneCapabilityModel(): PhoneCapabilityModel {
     current: [
       {
         key: 'notification_timing',
-        label: 'Daily reminder timing',
+        label: 'Gate open timing',
         status: 'permission_required',
-        aiUse: 'Use only the saved daily reminder window for in-app nudge timing.',
+        aiUse: 'Use only the saved gate-open time for local quest rollover and in-app nudge timing.',
         permission: 'notifications',
       },
       {
@@ -83,7 +83,7 @@ export function getPhoneCapabilityModel(): PhoneCapabilityModel {
     privacy: {
       aiPayload: 'Compact context only. No raw log history is included.',
       proofPhotos: 'Photos are user-attached proof only and stay out of share cards.',
-      reminders: 'Reminders are local notification schedules, not calendar events.',
+      reminders: 'Gate-open timing and reminders are local schedules, not calendar events.',
     },
   };
 }
@@ -107,8 +107,8 @@ export function buildPhoneCapabilityAiContext() {
 
 export function getReminderCapabilityCopy(preference: ReminderPreference) {
   return preference.enabled
-    ? `Daily reminder active at ${formatReminderTime(preference)}.`
-    : `Daily reminder is off. Saved time: ${formatReminderTime(preference)}.`;
+    ? `Gate opens and reminder fires at ${formatReminderTime(preference)}.`
+    : `Gate opens at ${formatReminderTime(preference)}. Reminder is off.`;
 }
 
 export function formatReminderTime(preference: Pick<ReminderPreference, 'hour' | 'minute'>) {

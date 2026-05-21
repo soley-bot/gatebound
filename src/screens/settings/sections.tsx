@@ -582,7 +582,7 @@ export function NotificationsPanel({
   return (
     <Panel title="PHONE / REMINDERS">
       <Text style={styles.body}>
-        Choose the daily reminder schedule. If alerts are blocked, recover permission in Phone / Permissions first.
+        Choose when the gate opens each day. The alert can be off, but this time still controls automatic new quest cycles.
       </Text>
       <View style={styles.reminderTimeRow}>
         <View style={styles.reminderTimeCopy}>
@@ -634,7 +634,7 @@ export function NotificationsPanel({
         </View>
       ) : (
         <Text style={styles.reminderPrivacyCopy}>
-          This is only a local phone reminder. It does not change your quest deadline.
+          Gate Time stays local on this phone and is used to open the next quest cycle after the current board is complete or closed.
         </Text>
       )}
       <View style={styles.authActionRow}>

@@ -49,6 +49,7 @@ type Props = {
   onCloudSignIn: (email: string, password: string) => Promise<{ error: string | null; message?: string }>;
   onCloudSignUp: (email: string, password: string) => Promise<{ error: string | null; message?: string }>;
   onRequestPasswordReset: () => Promise<void>;
+  onGateScheduleChange: (preference: ReminderPreference) => void;
 };
 
 function SettingsScreen({
@@ -62,6 +63,7 @@ function SettingsScreen({
   onCloudSignIn,
   onCloudSignUp,
   onRequestPasswordReset,
+  onGateScheduleChange,
 }: Props) {
   const [name, setName] = useState(profile?.name ?? '');
   const [focus, setFocus] = useState(profile?.focus ?? '');
@@ -110,6 +112,7 @@ function SettingsScreen({
     void loadReminderPreference().then((preference) => {
       if (mounted) {
         setReminderPreference(preference);
+        onGateScheduleChange(preference);
       }
     });
 
@@ -256,6 +259,7 @@ function SettingsScreen({
       const nextPreference = { ...reminderPreference, enabled: true };
       setReminderPreference(nextPreference);
       await saveReminderPreference(nextPreference);
+      onGateScheduleChange(nextPreference);
       setNotificationMessage(`GATE REMINDER SET / ${formatReminderTime(nextPreference)}`);
       setTimeout(() => setNotificationMessage(null), 3000);
     }
@@ -270,6 +274,7 @@ function SettingsScreen({
     const nextPreference = { ...reminderPreference, enabled: false };
     setReminderPreference(nextPreference);
     await saveReminderPreference(nextPreference);
+    onGateScheduleChange(nextPreference);
     setNotificationBusy(false);
     setNotificationMessage('DAILY REMINDER OFF');
     setTimeout(() => setNotificationMessage(null), 3000);
@@ -282,6 +287,7 @@ function SettingsScreen({
     };
     setReminderPreference(nextPreference);
     await saveReminderPreference(nextPreference);
+    onGateScheduleChange(nextPreference);
 
     if (nextPreference.enabled) {
       await scheduleDailyQuestReminder(nextPreference.hour, nextPreference.minute);
