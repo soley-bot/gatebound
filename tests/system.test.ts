@@ -1916,38 +1916,38 @@ test('regenerateQuests applies overdue quest penalties before replacing quests',
 
 test('latest gate open follows the saved local gate time', () => {
   const gate = { hour: 8, minute: 30 };
-  const beforeGate = new Date('2026-05-19T08:29:00+07:00').getTime();
-  const afterGate = new Date('2026-05-19T08:31:00+07:00').getTime();
+  const beforeGate = new Date(2026, 4, 19, 8, 29).getTime();
+  const afterGate = new Date(2026, 4, 19, 8, 31).getTime();
 
   assert.equal(
     getLatestGateOpenAt(beforeGate, gate),
-    new Date('2026-05-18T08:30:00+07:00').getTime(),
+    new Date(2026, 4, 18, 8, 30).getTime(),
   );
   assert.equal(
     getLatestGateOpenAt(afterGate, gate),
-    new Date('2026-05-19T08:30:00+07:00').getTime(),
+    new Date(2026, 4, 19, 8, 30).getTime(),
   );
 });
 
 test('next gate open follows the saved local gate time', () => {
   const gate = { hour: 8, minute: 30 };
-  const beforeGate = new Date('2026-05-19T08:29:00+07:00').getTime();
-  const afterGate = new Date('2026-05-19T08:31:00+07:00').getTime();
+  const beforeGate = new Date(2026, 4, 19, 8, 29).getTime();
+  const afterGate = new Date(2026, 4, 19, 8, 31).getTime();
 
   assert.equal(
     getNextGateOpenAt(beforeGate, gate),
-    new Date('2026-05-19T08:30:00+07:00').getTime(),
+    new Date(2026, 4, 19, 8, 30).getTime(),
   );
   assert.equal(
     getNextGateOpenAt(afterGate, gate),
-    new Date('2026-05-20T08:30:00+07:00').getTime(),
+    new Date(2026, 4, 20, 8, 30).getTime(),
   );
 });
 
 test('completed quest cycles auto-generate only after the next gate open time', () => {
   const gate = { hour: 8, minute: 30 };
-  const previousGateOpenAt = new Date('2026-05-18T08:30:00+07:00').getTime();
-  const nextGateOpenAt = new Date('2026-05-19T08:30:00+07:00').getTime();
+  const previousGateOpenAt = new Date(2026, 4, 18, 8, 30).getTime();
+  const nextGateOpenAt = new Date(2026, 4, 19, 8, 30).getTime();
   const completed = {
     ...activeState(),
     lastQuestGenAt: previousGateOpenAt,
@@ -1960,8 +1960,8 @@ test('completed quest cycles auto-generate only after the next gate open time', 
 
 test('gate-open auto generation does not replace pending quests', () => {
   const gate = { hour: 8, minute: 30 };
-  const previousGateOpenAt = new Date('2026-05-18T08:30:00+07:00').getTime();
-  const nextGateOpenAt = new Date('2026-05-19T08:30:00+07:00').getTime();
+  const previousGateOpenAt = new Date(2026, 4, 18, 8, 30).getTime();
+  const nextGateOpenAt = new Date(2026, 4, 19, 8, 30).getTime();
   const state = {
     ...activeState(),
     lastQuestGenAt: previousGateOpenAt,
