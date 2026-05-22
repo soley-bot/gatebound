@@ -24,6 +24,7 @@ import {
   getSkillUnlockClue,
   getRecoveredMp,
   getStatBand,
+  getSystemMemoryPanelItems,
   getSystemMemorySummary,
   getTitleUnlockClue,
   getTitleProgress,
@@ -313,6 +314,28 @@ test('system memory summary learns from completed proof without private text', (
   assert.ok(summary.bestCompletionTime.length > 0);
   assert.ok(summary.strongestHabit.includes(state.quests[0].statKey));
   assert.ok(summary.preferredProof.length > 0);
+});
+
+test('system memory panel exposes simple remembered signals', () => {
+  const state = activeState();
+  const remembered = {
+    ...state,
+    aiMemory: {
+      ...state.aiMemory,
+      bestCompletionHour: 20,
+      preferredQuestStats: ['INT' as const],
+      repeatedFailures: ['VIT' as const],
+      proofQualityTrend: 'steady' as const,
+    },
+    quests: state.quests.map((quest, index) =>
+      index === 0 ? { ...quest, proofNote: 'private note should stay hidden' } : quest,
+    ),
+  };
+  const items = getSystemMemoryPanelItems(remembered);
+
+  assert.deepEqual(items.map((item) => item.label), ['BEST WINDOW', 'STRONG SIGNAL', 'WATCHED RISK', 'PROOF PATTERN']);
+  assert.ok(items.some((item) => item.value.includes('8PM')));
+  assert.ok(JSON.stringify(items).includes('private note') === false);
 });
 
 test('memory learns compact quest preferences and failure patterns without proof text', () => {
@@ -897,6 +920,20 @@ test('starter profile condenses pasted scan material into a short focus', () => 
   assert.equal(profile.focus, 'master of education leadership');
 });
 
+test('profile goals stay distinct from the current focus', () => {
+  const profile = normalizeProfile({
+    focus: 'Post on Tiktok consistently.',
+    goals: [
+      'Post on Tiktok consistently.',
+      'Learn JavaScript',
+      'Becoming fit',
+      'learn javascript',
+    ],
+  });
+
+  assert.deepEqual(profile.goals, ['Learn JavaScript', 'Becoming fit']);
+});
+
 test('generated system status refreshes when profile focus changes', () => {
   const state = initializeProfile({
     name: 'Dara',
@@ -1066,6 +1103,42 @@ test('daily quest planning payload uses local memory and simple why context', ()
   assert.ok(payload.event?.summary.includes('train every day'));
   assert.ok(payload.event?.summary.includes('timer, note'));
   assert.ok(payload.event?.summary.includes('missed_reset'));
+});
+
+test('daily quest planning payload sends a balanced goal mix', () => {
+  const base = activeState();
+  const state = {
+    ...base,
+    profile: {
+      ...base.profile!,
+      focus: 'Post on Tiktok consistently.',
+      goals: ['Post on Tiktok consistently.', 'Learn JavaScript', 'Becoming fit'],
+    },
+  };
+  const payload = buildDailyQuestPlanningPayload(state) as unknown as {
+    snapshot: {
+      profile: {
+        focus: string;
+        goals: string[];
+      };
+      quest_mix: {
+        focus: string;
+        sideGoals: string[];
+        rule: string;
+      };
+    };
+    event: { summary: string } | null;
+  };
+
+  assert.equal(payload.snapshot.profile.focus, 'Post on Tiktok consistently.');
+  assert.deepEqual(payload.snapshot.profile.goals, ['Learn JavaScript', 'Becoming fit']);
+  assert.equal(payload.snapshot.quest_mix.focus, 'Post on Tiktok consistently.');
+  assert.deepEqual(payload.snapshot.quest_mix.sideGoals, ['Learn JavaScript', 'Becoming fit']);
+  assert.ok(payload.snapshot.quest_mix.rule.includes('2 focus quests'));
+  assert.ok(payload.snapshot.quest_mix.rule.includes('1 side-goal quest'));
+  assert.ok(payload.event?.summary.includes('quest mix'));
+  assert.ok(payload.event?.summary.includes('Learn JavaScript'));
+  assert.ok(payload.event?.summary.includes('Becoming fit'));
 });
 
 test('proof review normalizes quality and next proof guidance', () => {

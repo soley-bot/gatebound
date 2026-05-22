@@ -1,3 +1,5 @@
+import { buildQuestMix, normalizeGoalsForFocus, normalizeQuestMix } from './quest-mix.ts';
+
 export const TOKEN_BUDGET = {
   protocolMaxBytes: 2600,
   snapshotMaxBytes: 1400,
@@ -30,6 +32,7 @@ export function buildCompactSystemPayload(task: PayloadTask, context: Record<str
   const memories = state?.memory
     ?? (Array.isArray(context.ai_memories) ? context.ai_memories[0] as Record<string, unknown> | undefined : undefined);
   const dailyMinutes = numberOrFallback(profile.dailyMinutes, numberOrFallback(context.daily_minutes, 1440));
+  const questMix = buildQuestMix(profile.focus ?? context.focus, profile.goals ?? context.goals);
 
   const payload = {
     protocol_version: 1,
@@ -51,12 +54,13 @@ export function buildCompactSystemPayload(task: PayloadTask, context: Record<str
         boss: state?.bossStreak ?? context.boss_streak ?? 0,
       },
       profile: {
-        focus: clampText(profile.focus ?? context.focus, 'build discipline', 90),
-        goals: clampList(profile.goals ?? context.goals, [], 3, 90),
+        focus: questMix.focus,
+        goals: questMix.sideGoals,
         pressure: profile.pressureLevel ?? context.pressure_level ?? 'standard',
         proof: profile.proofStyle ?? context.proof_style ?? 'mixed',
         dailyCycleHours: Math.max(1, Math.min(24, Math.round(dailyMinutes / 60))),
       },
+      quest_mix: questMix,
       stats: stats.slice(0, 6).map((stat) => ({
         key: stat.stat_key ?? stat.key,
         value: stat.value,
@@ -175,6 +179,7 @@ function normalizeSnapshot(input: unknown) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const snapshot = input as Record<string, unknown>;
   const profile = normalizeSnapshotProfile(snapshot.profile);
+  const questMix = normalizeQuestMix(snapshot.quest_mix, profile);
 
   return {
     rank: clampText(snapshot.rank, 'E', 8),
@@ -184,7 +189,11 @@ function normalizeSnapshot(input: unknown) {
     mp: normalizeMeter(snapshot.mp, 100),
     xp: clampNumber(snapshot.xp, 0, 0, 1_000_000),
     streaks: normalizeStreaks(snapshot.streaks),
-    profile,
+    profile: {
+      ...profile,
+      goals: questMix.sideGoals,
+    },
+    quest_mix: questMix,
     stats: clampArray(snapshot.stats, 6)
       .map(normalizeStat)
       .filter((stat): stat is { key: string; value: number; band?: string } => Boolean(stat)),
@@ -208,10 +217,11 @@ function normalizeSnapshotProfile(input: unknown) {
   const profile = input && typeof input === 'object' && !Array.isArray(input)
     ? input as Record<string, unknown>
     : {};
+  const focus = clampText(profile.focus, 'build discipline', 90);
 
   return {
-    focus: clampText(profile.focus, 'build discipline', 90),
-    goals: clampList(profile.goals, [], 3, 90),
+    focus,
+    goals: normalizeGoalsForFocus(profile.goals, focus),
     pressure: clampText(profile.pressure, 'standard', 32),
     proof: clampText(profile.proof, 'mixed', 32),
     dailyCycleHours: clampNumber(profile.dailyCycleHours, 24, 1, 24),

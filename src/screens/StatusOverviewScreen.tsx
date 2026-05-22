@@ -8,6 +8,7 @@ import { StatInfoModal } from '../components/modals/SystemModals';
 import { SystemIcon } from '../components/system';
 import {
   buildSystemContext,
+  getSystemMemoryPanelItems,
   getSystemPersona,
   type GameState,
 } from '../system';
@@ -37,6 +38,7 @@ export function StatusOverviewScreen({
   const classSignal = getClassEvolutionSignal(game);
   const awakeningPhase = getAwakeningPhase(game);
   const featureLabels = getFeatureUnlockLabels(game);
+  const memoryItems = getSystemMemoryPanelItems(game);
 
   return (
     <>
@@ -131,6 +133,19 @@ export function StatusOverviewScreen({
               GOAL / {profile.goals[0]}
             </Text>
           ) : null}
+        </Panel>
+
+        <Panel compact>
+          <View style={styles.identityHeader}>
+            <BracketLabel>SYSTEM / MEMORY</BracketLabel>
+            <Text style={styles.idText}>LOCAL SIGNALS</Text>
+          </View>
+          <Text style={styles.bodyText} numberOfLines={2}>Patterns The System is watching before assigning the next gate.</Text>
+          <View style={styles.memoryGrid}>
+            {memoryItems.map((item) => (
+              <MemoryChip key={item.label} label={item.label} value={item.value} />
+            ))}
+          </View>
         </Panel>
 
         <Panel compact>

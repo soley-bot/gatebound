@@ -1,6 +1,7 @@
 import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess, toSystemErrorMessage } from '../_shared/http.ts';
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
 import { buildCompactSystemPayload, normalizeClientSystemPayload } from '../_shared/system-payload.ts';
+import { goalSources, isGoalSource, type GoalSource } from '../_shared/quest-mix.ts';
 
 const statKeys = ['STR', 'AGI', 'VIT', 'INT', 'SNS', 'CHA'] as const;
 const skillFocusKeys = ['REROLL', 'SHIELD', 'OVERDRIVE', 'TIME_EXTEND', 'BREAKDOWN'] as const;
@@ -53,10 +54,11 @@ const questSchema = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['title', 'description', 'stat_key', 'difficulty', 'xp_reward', 'stake', 'verification_requirements', 'ai_reasoning', 'reward_profile'],
+        required: ['title', 'description', 'stat_key', 'difficulty', 'xp_reward', 'stake', 'verification_requirements', 'ai_reasoning', 'reward_profile', 'goal_source'],
         properties: {
           title: { type: 'string' },
           description: { type: 'string' },
+          goal_source: { type: 'string', enum: goalSources },
           stat_key: { type: 'string', enum: statKeys },
           difficulty: { type: 'string', enum: ['easy', 'normal', 'hard'] },
           xp_reward: { type: 'integer' },
@@ -246,6 +248,7 @@ function clampQuest(quest: Record<string, unknown>): Record<string, unknown> & {
     difficulty,
     xp_reward: Math.max(range.min, Math.min(range.max, Number(quest.xp_reward))),
     stake: Math.max(1, Math.min(10, Number(quest.stake))),
+    goal_source: isGoalSource(quest.goal_source) ? quest.goal_source : 'focus',
     reward_profile: normalizeRewardProfile(quest.reward_profile, quest),
   };
 }
@@ -301,6 +304,7 @@ Deno.serve(async (req) => {
         'Use only the compact System payload. Do not ask for raw logs or full history.',
         'Follow the user-specific System setup: class, current path, hidden trial, rank path, proof rules, voice, and compact memory.',
         'Use the focus as the main path, but include sub-goals from snapshot.profile.goals when assigning quest variety. Do not collapse every quest into only the focus if sub-goals exist.',
+        'Follow snapshot.quest_mix when present: create 2 focus quests, 1 side-goal quest from sideGoals, and 1 body or weak-stat quest for a 4 quest cycle. The optional hard quest may be a focus quest or rotate through a side goal. Set goal_source to match the slot used.',
         'Use memory to explain why each quest exists: best completion time, repeated failed stat, preferred quest stat, blocker, and proof trend when available.',
         buildQuestPlanInstructions(useAwakeningPlan),
         'Every ai_reasoning must be one short phone-readable reason beginning with Assigned because.',

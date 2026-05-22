@@ -12,13 +12,15 @@ import type {
   SystemPersonaKey,
   SystemProtocol,
 } from './system';
+import { normalizeGoalsForFocus } from './questMix';
 
 export function normalizeProfile(profile: Partial<Profile>): Profile {
   const rawFocus = profile.focus?.trim();
+  const focus = normalizeFocus(rawFocus);
   return {
     name: profile.name?.trim() || 'Unknown User',
-    focus: normalizeFocus(rawFocus),
-    goals: Array.isArray(profile.goals) ? profile.goals.filter(Boolean) : [],
+    focus,
+    goals: normalizeGoalsForFocus(profile.goals, rawFocus ? focus : ''),
     systemPersona: isSystemPersona(profile.systemPersona) ? profile.systemPersona : 'TACTICIAN',
     baseline: isBaseline(profile.baseline) ? profile.baseline : 'beginner',
     pressureLevel: isPressureLevel(profile.pressureLevel) ? profile.pressureLevel : 'standard',

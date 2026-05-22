@@ -1,7 +1,7 @@
 # Gatebound System Roadmap
 
-Last updated: 2026-05-21
-Current checkpoint: adaptive proof implementation in progress
+Last updated: 2026-05-22
+Current checkpoint: balanced quest mix and System memory UI in progress
 Latest APK workflow run: `25988608216` passed and uploaded `gatebound-release-apk`.
 
 ## Product Intent
@@ -36,6 +36,7 @@ That means the user should feel like The System is alive, smart, and personal. U
 ### AI Features
 
 - AI can generate daily quests using compact game context.
+- AI quest generation now receives an explicit quest mix: focus remains primary, side goals add variety, and one slot can target body or weak-stat work.
 - AI can explain why a quest was assigned.
 - AI can review proof and return clearer proof quality:
   - accepted strong proof
@@ -87,7 +88,7 @@ That means the user should feel like The System is alive, smart, and personal. U
 - Gate Sigil app icon, splash, adaptive icon, and favicon exist.
 - Opening flow uses Awakening Contract language.
 - Status, Quests, Skills, Chat, Log, and Settings screens exist.
-- Status page shows compact rank, resources, awakening unlocks, current mission, attributes, and class path.
+- Status page shows compact rank, resources, awakening unlocks, current mission, attributes, class path, and local memory signals.
 - Player-facing copy uses The System language; implementation may still use AI internally for remote generation, review, and flavoring.
 - Skills page shows titles, skills, branches, and evolution signals.
 - Chat page is more compact and normal-chat friendly.
@@ -452,8 +453,8 @@ Goal: make the app feel viral and exciting.
 
 Goal: make the AI feel like it remembers the user.
 
-- Add compact "The System remembers" panel.
-- Explain memory in simple English.
+- Add compact "The System remembers" panel. `Done: Status now shows best window, strong signal, watched risk, and proof pattern.`
+- Explain memory in simple English. `Partially done: the panel uses plain labels and summary copy; deeper explanations can still improve Settings or onboarding.`
 - Let user reset local memory if needed.
 
 ### Slice 7: Public Beta Hardening

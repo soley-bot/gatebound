@@ -12,6 +12,11 @@ import type {
   SystemMemorySummary,
 } from './system';
 
+export type SystemMemoryPanelItem = {
+  label: 'BEST WINDOW' | 'STRONG SIGNAL' | 'WATCHED RISK' | 'PROOF PATTERN';
+  value: string;
+};
+
 export function getSystemMemorySummary(state: GameState): SystemMemorySummary {
   const memory = state.aiMemory;
   const preferredStat = memory.preferredQuestStats[0];
@@ -36,6 +41,17 @@ export function getSystemMemorySummary(state: GameState): SystemMemorySummary {
       : 'no repeated block found yet',
     preferredProof,
   };
+}
+
+export function getSystemMemoryPanelItems(state: GameState): SystemMemoryPanelItem[] {
+  const summary = getSystemMemorySummary(state);
+
+  return [
+    { label: 'BEST WINDOW', value: summary.bestCompletionTime },
+    { label: 'STRONG SIGNAL', value: summary.strongestHabit },
+    { label: 'WATCHED RISK', value: summary.repeatedBlocker },
+    { label: 'PROOF PATTERN', value: summary.preferredProof },
+  ];
 }
 
 export function createDefaultMemory(stats: Stat[]): AiMemory {
