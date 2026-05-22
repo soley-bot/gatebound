@@ -14,6 +14,7 @@ import {
   completeQuest,
   createAwakeningState,
   createEmptyState,
+  createSystemProtocol,
   createStarterProfile,
   failQuest,
   getBossGateFlavorCandidates,
@@ -28,6 +29,7 @@ import {
   getTitleProgress,
   initializeProfile,
   initializeProfileWithQuests,
+  normalizeProfile,
   normalizeSavedState,
   normalizeSystemProtocol,
   recordProofReview,
@@ -893,6 +895,29 @@ test('starter profile condenses pasted scan material into a short focus', () => 
   const profile = createStarterProfile('I have a master of education leadership. I work in education for over 10 years.');
 
   assert.equal(profile.focus, 'master of education leadership');
+});
+
+test('generated system status refreshes when profile focus changes', () => {
+  const state = initializeProfile({
+    name: 'Dara',
+    focus: 'Post on Tiktok consistently.',
+    goals: ['Learn JavaScript'],
+    systemPersona: 'TACTICIAN',
+    baseline: 'beginner',
+    pressureLevel: 'standard',
+    dailyMinutes: 1440,
+    proofStyle: 'mixed',
+  });
+  const nextProfile = normalizeProfile({
+    ...state.profile!,
+    focus: 'Keep on improving',
+    goals: ['Learn JavaScript', 'Build a game', 'Becoming fit'],
+  });
+  const expectedProtocol = createSystemProtocol(nextProfile, state.stats);
+  const refreshed = normalizeSystemProtocol(state.systemProtocol, nextProfile, state.stats);
+
+  assert.equal(refreshed.currentArc, expectedProtocol.currentArc);
+  assert.equal(refreshed.hiddenTrial, expectedProtocol.hiddenTrial);
 });
 
 test('profile scan applies baseline stats and system persona', () => {

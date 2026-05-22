@@ -116,13 +116,15 @@ export function normalizeSystemProtocol(
   const profile = normalizeProfile(profileInput ?? {});
   const persona = getSystemPersona(profile.systemPersona);
   const fallbackClass = `${persona.name} Operator`;
+  const fallbackCurrentArc = `${toTitleCase(profile.focus)} Starting Path`;
+  const fallbackHiddenTrial = `Turn ${profile.focus} into proof before difficulty increases.`;
   const protocol = protocolInput ?? {};
 
   return {
     version: 1,
     playerClass: simplifyProtocolText(clampText(protocol.playerClass, fallbackClass, 48)),
-    currentArc: simplifyProtocolText(clampText(protocol.currentArc, `${toTitleCase(profile.focus)} Starting Path`, 72)),
-    hiddenTrial: simplifyProtocolText(clampText(protocol.hiddenTrial, `Prove ${profile.focus} with proof.`, 120)),
+    currentArc: normalizeGeneratedProfileLine(protocol.currentArc, fallbackCurrentArc, 72, isGeneratedStartingPath),
+    hiddenTrial: normalizeGeneratedProfileLine(protocol.hiddenTrial, fallbackHiddenTrial, 120, isGeneratedHiddenTrial),
     statDoctrine: simplifyProtocolText(clampText(protocol.statDoctrine, 'Stats alter quests, skills, proof, and penalties.', 180)),
     rankPath: clampStringList(protocol.rankPath, ['E: stabilize', 'D: specialize', 'C+: evolve'], 4, 72).map(simplifyProtocolText),
     questDoctrine: clampStringList(protocol.questDoctrine, [persona.questDirective], 4, 140).map(simplifyProtocolText),
@@ -139,6 +141,29 @@ export function normalizeSystemProtocol(
     },
     updatedAt: Number.isFinite(protocol.updatedAt) ? Number(protocol.updatedAt) : Date.now(),
   };
+}
+
+function normalizeGeneratedProfileLine(
+  input: unknown,
+  fallback: string,
+  maxLength: number,
+  isGeneratedStaleLine: (value: string, fallback: string) => boolean,
+) {
+  const value = clampText(input, fallback, maxLength);
+  const nextValue = isGeneratedStaleLine(value, fallback) ? fallback : value;
+
+  return simplifyProtocolText(clampText(nextValue, fallback, maxLength));
+}
+
+function isGeneratedStartingPath(value: string, fallback: string) {
+  return value !== fallback && /\bStarting Path$/i.test(value);
+}
+
+function isGeneratedHiddenTrial(value: string, fallback: string) {
+  return value !== fallback && (
+    /^Turn .+ into proof before difficulty increases\.$/i.test(value) ||
+    /^Prove .+ with proof\.$/i.test(value)
+  );
 }
 
 function summarizeScanMaterialFocus(material: string) {

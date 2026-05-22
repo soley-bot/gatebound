@@ -144,6 +144,7 @@ import {
   getNewlyUnlockedTitles,
   getRecoveredMp,
   getSystemEvolutionCandidates,
+  normalizeProfile,
   normalizeSystemProtocol,
   normalizeSavedState,
   recordProofReview,
@@ -468,10 +469,11 @@ export default function App() {
   }
 
   async function handleUpdateProfile(profile: Profile) {
+    const normalizedProfile = normalizeProfile(profile);
     commitGameState((state) => state.profile ? {
       ...state,
-      profile,
-      systemProtocol: normalizeSystemProtocol(state.systemProtocol, profile, state.stats),
+      profile: normalizedProfile,
+      systemProtocol: normalizeSystemProtocol(state.systemProtocol, normalizedProfile, state.stats),
       logs: [createLog('USER', session ? 'Profile saved to the active cloud state.' : 'Profile saved on this device.'), ...state.logs],
     } : state);
     return { error: null };
