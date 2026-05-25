@@ -5,7 +5,13 @@ import {
   type Title,
 } from './system';
 
-export type ShareCardKind = 'awakening' | 'level_up' | 'title_unlocked' | 'daily_clear' | 'proof_streak';
+export type ShareCardKind =
+  | 'awakening'
+  | 'level_up'
+  | 'title_unlocked'
+  | 'daily_clear'
+  | 'proof_streak'
+  | 'boss_clear';
 
 export type ShareCardData = {
   kind: ShareCardKind;
@@ -86,6 +92,17 @@ export function buildShareCardData(
     };
   }
 
+  if (kind === 'boss_clear') {
+    return {
+      ...base,
+      kind,
+      label: 'BOSS GATE CLEARED',
+      headline: options.headline ?? 'The System confirmed a boss clear',
+      statLine: `Boss clear / Proof streak ${state.proofStreak}`,
+      accent: 'violet',
+    };
+  }
+
   return {
     ...base,
     kind,
@@ -101,5 +118,6 @@ export function getShareCardReason(kind: ShareCardKind) {
   if (kind === 'level_up') return 'Level cards show rank growth without private notes.';
   if (kind === 'daily_clear') return 'Daily clear cards show completion only.';
   if (kind === 'proof_streak') return 'Proof streak cards never include proof text or photos.';
+  if (kind === 'boss_clear') return 'Boss cards hide proof, goals, and private details.';
   return 'Awakening cards show public status only.';
 }

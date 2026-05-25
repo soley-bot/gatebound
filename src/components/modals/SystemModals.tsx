@@ -7,6 +7,7 @@ import { getStatImpact } from '../../statImpact';
 import { getStatBand, type GameState, type StatKey, type SystemDirective } from '../../system';
 import { DangerButton, Overlay, Panel, SystemButton } from '../app-shell/ShellPrimitives';
 import { FlickerText, PanelIn, SystemIcon, TypedLine } from '../system';
+import { DirectiveMomentBanner } from '../moments';
 
 export function SystemDirectiveModal({
   directive,
@@ -31,6 +32,7 @@ export function SystemDirectiveModal({
         >
           {directive.notificationTitle}
         </Text>
+        {shareCard ? <DirectiveMomentBanner card={shareCard} /> : null}
         <Panel>
           <TypedLine text={directive.systemMessage} style={styles.directiveModalMessage} speed={14} />
           <DirectiveModalRow label="NEXT STEP" detail={directive.nextAction} />

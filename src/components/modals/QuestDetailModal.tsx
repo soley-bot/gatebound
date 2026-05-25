@@ -6,6 +6,7 @@ import ProofForm, { type ProofFormResult } from '../ProofForm';
 import { BracketLabel, StripeDivider } from '../app-shell/HudPrimitives';
 import { Overlay, SystemButton } from '../app-shell/ShellPrimitives';
 import type { ProofDecision, Quest } from '../../system';
+import { BossGateMoment } from '../moments';
 
 export function QuestDetailModal({
   quest,
@@ -86,7 +87,11 @@ export function QuestDetailModal({
                 nestedScrollEnabled
               >
                 <StripeDivider />
-                <Text style={styles.questGateStamp}>QUEST FOUND</Text>
+                {quest.difficulty === 'boss' ? (
+                  <BossGateMoment quest={quest} />
+                ) : (
+                  <Text style={styles.questGateStamp}>QUEST FOUND</Text>
+                )}
                 <Text style={styles.modalTitle}>{quest.title}</Text>
                 <Text style={styles.modalDesc}>{quest.description}</Text>
 

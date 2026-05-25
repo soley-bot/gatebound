@@ -3,8 +3,9 @@ import { useState } from 'react';
 
 import { styles } from '../../appStyles';
 import { Panel, SystemButton, Overlay } from '../app-shell/ShellPrimitives';
-import { FlickerText, PanelIn, SystemIcon, getSkillIconName } from '../system';
+import { PanelIn, SystemIcon, getSkillIconName } from '../system';
 import { canAllocateSkillPoint, type AllocationInput, type GameState, type SkillKey, type StatKey } from '../../system';
+import { LevelMomentHeader } from '../moments';
 
 export function LevelUpModal({
   game,
@@ -55,9 +56,7 @@ export function LevelUpModal({
     <Overlay onClose={() => undefined} dimColor="rgba(0, 10, 25, 0.9)">
       <PanelIn style={styles.levelModal}>
         <View style={styles.levelModalHeader}>
-          <FlickerText style={styles.notificationRule}>NOTIFICATION</FlickerText>
-          <Text style={styles.levelUpTitle}>LEVEL UP</Text>
-          <Text style={styles.levelUpSubtitle}>YOU HAVE REACHED LV. {String(game.level).padStart(2, '0')}</Text>
+          <LevelMomentHeader level={game.level} rank={game.rank} />
         </View>
 
         <ScrollView

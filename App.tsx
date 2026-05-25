@@ -1184,16 +1184,26 @@ function MainApp({
     const proof = toQuestCompletionProof(review);
     const projectedState = completeQuest(game, quest.id, proof);
     const allComplete = projectedState.quests.length > 0 && projectedState.quests.every((item) => item.status === 'complete');
-    const shareKind: ShareCardKind | null = allComplete ? 'daily_clear' : projectedState.proofStreak > 0 && projectedState.proofStreak % 3 === 0 ? 'proof_streak' : null;
+    const bossClear = quest.difficulty === 'boss';
+    const shareKind: ShareCardKind | null = bossClear
+      ? 'boss_clear'
+      : allComplete
+      ? 'daily_clear'
+      : projectedState.proofStreak > 0 && projectedState.proofStreak % 3 === 0
+      ? 'proof_streak'
+      : null;
+    const directiveEvent = !bossClear && allComplete ? 'daily_clear' : 'quest_completed';
     const rewardFlavorRequests = getNewSystemRewardFlavorRequests(game, projectedState);
     const evolutionFlavorRequests = getSystemEvolutionCandidates(game, projectedState);
     successHaptic();
     onCompleteQuest(quest.id, proof);
     rewardFlavorRequests.forEach((request) => triggerSystemRewardFlavor(projectedState, request));
     evolutionFlavorRequests.forEach((request) => triggerSystemEvolutionFlavor(projectedState, request));
-    triggerSystemDirective(allComplete ? 'daily_clear' : 'quest_completed', {
+    triggerSystemDirective(directiveEvent, {
       questId: quest.id,
-      summary: allComplete
+      summary: bossClear
+        ? `${quest.title} boss gate cleared and accepted.`
+        : allComplete
         ? `${quest.title} completed and the daily quest cycle is clear.`
         : `${quest.title} completed and accepted.`,
       xpDelta: quest.xpReward,

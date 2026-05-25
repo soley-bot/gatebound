@@ -49,7 +49,8 @@ import {
 import { buildDailyQuestPlanningPayload } from '../src/questPlanning';
 import { normalizeChatResponse } from '../src/chatActions';
 import { normalizeProofReview } from '../src/proofReview';
-import { buildShareCardData } from '../src/shareCard';
+import { buildShareCardData, getShareCardReason } from '../src/shareCard';
+import { proofStatusMeta } from '../src/proofStatus';
 import { buildLogFeed } from '../src/logFeed';
 import { getSettingsAccess } from '../src/settingsAccess';
 import { getStatImpact } from '../src/statImpact';
@@ -378,6 +379,62 @@ test('share cards hide private proof and goal text by default', () => {
   assert.equal(serialized.includes('ship ai quests'), false);
   assert.equal(serialized.includes('show proof'), false);
   assert.ok(serialized.includes('private proof hidden'));
+});
+
+test('boss clear share card uses public System wording and custom headline', () => {
+  const state = activeState();
+  const card = buildShareCardData(state, 'boss_clear', {
+    headline: 'The System accepted the boss clear',
+  });
+
+  assert.equal(card.kind, 'boss_clear');
+  assert.equal(card.label, 'BOSS GATE CLEARED');
+  assert.equal(card.accent, 'violet');
+  assert.equal(card.headline, 'The System accepted the boss clear');
+  assert.ok(/boss|streak/.test(card.statLine.toLowerCase()));
+  assert.ok(getShareCardReason('boss_clear').toLowerCase().includes('proof'));
+  assert.ok(getShareCardReason('boss_clear').toLowerCase().includes('goals'));
+  assert.ok(getShareCardReason('boss_clear').toLowerCase().includes('private'));
+});
+
+test('boss clear share card omits private proof text and profile goals', () => {
+  const state = {
+    ...activeState(),
+    quests: activeState().quests.map((quest, index) =>
+      index === 0
+        ? {
+            ...quest,
+            proofNote: 'private boss proof screenshot and journal text',
+            verify: 'Upload private boss proof screenshot',
+          }
+        : quest,
+    ),
+  };
+  const card = buildShareCardData(state, 'boss_clear');
+  const serialized = JSON.stringify(card).toLowerCase();
+
+  assert.equal(card.headline.length > 0, true);
+  assert.equal(serialized.includes('private boss proof screenshot'), false);
+  assert.equal(serialized.includes('journal text'), false);
+  assert.equal(serialized.includes('ship ai quests'), false);
+  assert.equal(serialized.includes('show proof'), false);
+});
+
+test('proof visual state mapping covers accepted, weak, rejected, and missing proof', () => {
+  const strong = proofStatusMeta({ decision: 'accepted', quality: 'accepted_strong' });
+  const weak = proofStatusMeta({ decision: 'accepted', quality: 'accepted_weak' });
+  const rejected = proofStatusMeta({ decision: 'rejected', quality: 'rejected' });
+  const missing = proofStatusMeta({ decision: 'not_submitted' });
+
+  assert.equal(strong.label, '[ STRONG PROOF ]');
+  assert.equal(strong.tone, 'success');
+  assert.equal(strong.iconStatus, 'satisfied');
+  assert.equal(weak.label, '[ ACCEPTED / WEAK ]');
+  assert.equal(weak.tone, 'warning');
+  assert.equal(rejected.tone, 'danger');
+  assert.equal(rejected.iconStatus, 'failed');
+  assert.equal(missing.tone, 'muted');
+  assert.equal(missing.iconStatus, 'optional');
 });
 
 test('level 3 grants a skill point as well as stat points', () => {

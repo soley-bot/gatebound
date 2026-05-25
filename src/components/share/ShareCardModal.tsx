@@ -10,7 +10,9 @@ import {
   Panel,
   SystemButton,
 } from '../app-shell/ShellPrimitives';
-import { PanelIn, SystemIcon } from '../system';
+import { ShareCardMomentMark } from '../moments';
+import { PanelIn } from '../system';
+import { SystemSigil } from '../system-assets';
 
 const accentColors: Record<ShareCardData['accent'], { glow: string; strong: string; soft: string }> = {
   cyan: { glow: '#6BDBFF', strong: '#38BDF8', soft: 'rgba(107, 219, 255, 0.18)' },
@@ -31,6 +33,7 @@ export function ShareCardModal({
   const [message, setMessage] = useState<string | null>(null);
   const { width, height } = useWindowDimensions();
   const accent = accentColors[card.accent];
+  const sigilVariant = card.kind === 'boss_clear' ? 'body' : card.kind === 'title_unlocked' ? 'class' : card.kind === 'proof_streak' ? 'social' : 'focus';
   const cardScale = Math.min(1, (width - 72) / 292, (height * 0.56) / 508);
   const previewSize = {
     width: 292 * cardScale,
@@ -85,7 +88,7 @@ export function ShareCardModal({
                 <View style={[styles.gridPlane, { borderColor: accent.strong }]} />
                 <View style={styles.cardHeader}>
                   <View style={[styles.sigil, { borderColor: accent.glow, backgroundColor: accent.soft }]}>
-                    <SystemIcon name="radar" size={22} color="#E0FCFF" />
+                    <SystemSigil variant={sigilVariant} size={32} />
                   </View>
                   <View>
                     <Text style={styles.brand}>GATEBOUND</Text>
@@ -94,7 +97,17 @@ export function ShareCardModal({
                 </View>
 
                 <View style={styles.heroBlock}>
-                  <Text style={[styles.headline, { textShadowColor: accent.glow }]}>{card.headline}</Text>
+                  <View style={styles.heroMark}>
+                    <ShareCardMomentMark kind={card.kind} titleLine={card.titleLine} size={86} />
+                  </View>
+                  <Text
+                    style={[styles.headline, { textShadowColor: accent.glow }]}
+                    numberOfLines={4}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.58}
+                  >
+                    {card.headline}
+                  </Text>
                   <Text style={styles.rankLine}>{card.rankLine}</Text>
                 </View>
 
@@ -240,8 +253,12 @@ const styles = StyleSheet.create({
     letterSpacing: 1.4,
   },
   heroBlock: {
-    minHeight: 180,
+    minHeight: 214,
     justifyContent: 'center',
+  },
+  heroMark: {
+    alignItems: 'flex-start',
+    marginBottom: 14,
   },
   headline: {
     color: '#E0F2FE',

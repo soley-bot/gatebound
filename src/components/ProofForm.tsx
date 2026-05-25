@@ -4,9 +4,11 @@ import { syncReviewProof } from '../sync';
 import { uploadProofPhoto } from '../backend';
 import { successHaptic, tapHaptic, warningHaptic } from '../deviceFeedback';
 import { ProofActionRow } from './proof/ProofActionRow';
+import { ProofChecklist } from './proof/ProofChecklist';
+import { ProofStatusPill, proofStatusMeta } from './proof/ProofStatus';
 import { loadPicker, type Picker } from './proof/picker';
-import { getProofQualityLabel, type ProofQuality } from '../proofReview';
-import { buildProofChecklist, normalizeRequirementText, type ProofChecklistItem } from '../proofRequirements';
+import { type ProofQuality } from '../proofReview';
+import { buildProofChecklist, normalizeRequirementText } from '../proofRequirements';
 
 type Decision = 'accepted' | 'rejected' | 'needs_more_evidence';
 type ProofQuestPayload = {
@@ -314,23 +316,8 @@ export default function ProofForm({
     setTimeout(() => void handleSubmit(), 80);
   }
 
-  const decisionColor = result
-    ? result.decision === 'accepted'
-      ? '#5BFFA0'
-      : result.decision === 'rejected'
-      ? '#FF5C72'
-      : '#FBBF24'
-    : '#DBF3FF';
-
-  const decisionLabel = result
-    ? result.quality
-      ? getProofQualityLabel(result.quality)
-      : result.decision === 'accepted'
-      ? '[ ACCEPTED ]'
-      : result.decision === 'rejected'
-      ? '[ REJECTED ]'
-      : '[ NEEDS MORE PROOF ]'
-    : '';
+  const resultStatus = result ? proofStatusMeta({ decision: result.decision, quality: result.quality }) : null;
+  const resultBorderColor = resultStatus ? getProofStatusColor(resultStatus.tone) : '#DBF3FF';
 
   return (
     <View style={styles.panel}>
@@ -345,11 +332,15 @@ export default function ProofForm({
         ))}
       </View>
 
-      <View style={styles.checklistBox}>
-        {proofChecklist.items.map((item) => (
-          <ProofChecklistRow key={item.key} item={item} />
-        ))}
-      </View>
+      <ProofChecklist
+        items={proofChecklist.items.map((item) => ({
+          id: item.key,
+          label: item.label,
+          detail: item.detail,
+          level: item.level,
+          satisfied: item.satisfied,
+        }))}
+      />
       {!proofChecklist.canSubmit && canEdit ? (
         <Text style={styles.missingProofText}>{proofChecklist.missingRequired[0]}</Text>
       ) : null}
@@ -465,8 +456,8 @@ export default function ProofForm({
       ) : null}
 
       {result ? (
-        <View style={[styles.resultBlock, { borderColor: decisionColor }]}>
-          <Text style={[styles.resultLabel, { color: decisionColor }]}>{decisionLabel}</Text>
+        <View style={[styles.resultBlock, { borderColor: resultBorderColor }]}>
+          <ProofStatusPill decision={result.decision} quality={result.quality} />
           <Text style={styles.resultReasoning}>{result.reasoning}</Text>
           {result.suggested_next_proof ? (
             <View style={styles.nextProofBox}>
@@ -501,22 +492,6 @@ export default function ProofForm({
       {phase === 'idle' ? (
         <ProofActionRow canSubmit={canSubmit} onCancel={handleCancel} onSubmit={handleSubmit} />
       ) : null}
-    </View>
-  );
-}
-
-function ProofChecklistRow({ item }: { item: ProofChecklistItem }) {
-  const status = item.satisfied ? 'OK' : item.level === 'required' ? 'REQ' : item.level === 'recommended' ? 'REC' : 'OPT';
-
-  return (
-    <View style={[styles.checklistRow, item.satisfied && styles.checklistRowDone]}>
-      <View style={[styles.checklistBadge, item.satisfied && styles.checklistBadgeDone]}>
-        <Text style={[styles.checklistBadgeText, item.satisfied && styles.checklistBadgeTextDone]}>{status}</Text>
-      </View>
-      <View style={styles.checklistCopy}>
-        <Text style={styles.checklistLabel}>{item.label}</Text>
-        <Text style={styles.checklistDetail}>{item.detail}</Text>
-      </View>
     </View>
   );
 }
@@ -580,6 +555,13 @@ function getFallbackSuggestion(quality: ProofQuality) {
   return 'Retry with a clearer note, timer, or photo proof.';
 }
 
+function getProofStatusColor(tone: ReturnType<typeof proofStatusMeta>['tone']) {
+  if (tone === 'success') return '#5BFFA0';
+  if (tone === 'danger') return '#FF5C72';
+  if (tone === 'warning') return '#FBBF24';
+  return '#DBF3FF';
+}
+
 function sanitizeMinutesInput(value: string) {
   const cleaned = value.replace(/[^0-9.]/g, '');
   const parts = cleaned.split('.');
@@ -638,60 +620,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.2,
-  },
-  checklistBox: {
-    gap: 6,
-  },
-  checklistRow: {
-    flexDirection: 'row',
-    gap: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(125, 211, 252, 0.18)',
-    backgroundColor: 'rgba(7, 24, 48, 0.5)',
-    padding: 8,
-    alignItems: 'flex-start',
-  },
-  checklistRowDone: {
-    borderColor: 'rgba(91, 255, 160, 0.32)',
-    backgroundColor: 'rgba(20, 83, 45, 0.18)',
-  },
-  checklistBadge: {
-    minWidth: 34,
-    minHeight: 24,
-    borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.5)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-  },
-  checklistBadgeDone: {
-    borderColor: 'rgba(91, 255, 160, 0.58)',
-    backgroundColor: 'rgba(91, 255, 160, 0.12)',
-  },
-  checklistBadgeText: {
-    color: '#FDE68A',
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 9,
-    letterSpacing: 0.8,
-  },
-  checklistBadgeTextDone: {
-    color: '#5BFFA0',
-  },
-  checklistCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  checklistLabel: {
-    color: '#DBF3FF',
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 11,
-    letterSpacing: 1,
-  },
-  checklistDetail: {
-    color: 'rgba(219, 243, 255, 0.62)',
-    fontFamily: 'JetBrainsMono_400Regular',
-    fontSize: 10,
-    lineHeight: 15,
   },
   missingProofText: {
     color: '#FBBF24',
@@ -839,11 +767,6 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 8,
     backgroundColor: 'rgba(7, 24, 48, 0.6)',
-  },
-  resultLabel: {
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 12,
-    letterSpacing: 1.8,
   },
   resultReasoning: {
     color: '#DBF3FF',
