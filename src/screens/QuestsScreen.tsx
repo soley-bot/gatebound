@@ -3,9 +3,12 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { styles } from '../appStyles';
 import { BracketLabel, StripeDivider } from '../components/app-shell/HudPrimitives';
+import { SegmentedControl, type SegmentOption } from '../components/app-shell/SegmentedControl';
 import { Panel, SystemButton } from '../components/app-shell/ShellPrimitives';
 import { useCountdown } from '../hooks/useCountdown';
 import { calculateCycleDeadline, type GameState, type Quest } from '../system';
+
+type QuestFilter = 'active' | 'all' | 'closed' | 'boss';
 
 export function QuestsScreen({
   game,
@@ -19,12 +22,22 @@ export function QuestsScreen({
   onRegenerateQuests: () => void;
 }) {
   const [expandedClosedQuestId, setExpandedClosedQuestId] = useState<string | null>(null);
+  const [questFilter, setQuestFilter] = useState<QuestFilter>('active');
   const now = Date.now();
   const pendingCount = game.quests.filter((quest) => quest.status === 'pending').length;
   const completedCount = game.quests.filter((quest) => quest.status === 'complete').length;
   const failedCount = game.quests.filter((quest) => quest.status === 'failed').length;
+  const closedCount = completedCount + failedCount;
+  const bossCount = game.quests.filter((quest) => quest.difficulty === 'boss').length;
   const overduePendingCount = game.quests.filter((quest) => quest.status === 'pending' && quest.dueAt <= now).length;
   const totalCount = Math.max(game.quests.length, 1);
+  const questFilterOptions: SegmentOption<QuestFilter>[] = [
+    { key: 'active', label: 'Active', meta: String(pendingCount) },
+    { key: 'all', label: 'All', meta: String(game.quests.length) },
+    { key: 'closed', label: 'Closed', meta: String(closedCount) },
+    { key: 'boss', label: 'Boss', meta: String(bossCount) },
+  ];
+  const visibleQuests = game.quests.filter((quest) => filterQuest(quest, questFilter));
   const allComplete = pendingCount === 0 && game.quests.length > 0 && failedCount === 0;
   const allClosedWithFailures = pendingCount === 0 && failedCount > 0;
   const earliestDue = game.quests
@@ -89,12 +102,23 @@ export function QuestsScreen({
 
       <Panel>
         <View style={styles.objectivesPanelInner}>
-          <BracketLabel>ACTIVE / QUESTS</BracketLabel>
+          <BracketLabel>QUEST / FILTER</BracketLabel>
+          <View style={styles.questList}>
+            <SegmentedControl
+              options={questFilterOptions}
+              value={questFilter}
+              onChange={setQuestFilter}
+            />
+          </View>
+          <StripeDivider />
+          <BracketLabel>{getQuestFilterTitle(questFilter)}</BracketLabel>
           {game.quests.length === 0 ? (
             <Text style={styles.bodyText}>No quests yet. Create a new daily set to continue.</Text>
+          ) : visibleQuests.length === 0 ? (
+            <Text style={styles.bodyText}>{getQuestFilterEmptyCopy(questFilter)}</Text>
           ) : (
             <View style={styles.questList}>
-              {game.quests.map((quest) => (
+              {visibleQuests.map((quest) => (
                 <QuestRow
                   key={quest.id}
                   quest={quest}
@@ -126,6 +150,27 @@ export function QuestsScreen({
       ) : null}
     </ScrollView>
   );
+}
+
+function filterQuest(quest: Quest, filter: QuestFilter) {
+  if (filter === 'active') return quest.status === 'pending';
+  if (filter === 'closed') return quest.status !== 'pending';
+  if (filter === 'boss') return quest.difficulty === 'boss';
+  return true;
+}
+
+function getQuestFilterTitle(filter: QuestFilter) {
+  if (filter === 'active') return 'ACTIVE / QUESTS';
+  if (filter === 'closed') return 'CLOSED / QUESTS';
+  if (filter === 'boss') return 'BOSS / QUESTS';
+  return 'ALL / QUESTS';
+}
+
+function getQuestFilterEmptyCopy(filter: QuestFilter) {
+  if (filter === 'active') return 'No active quests in this cycle. Check Closed for resolved quests or create a new daily set when available.';
+  if (filter === 'closed') return 'No closed quests yet. Active quests will move here after completion or failure.';
+  if (filter === 'boss') return 'No boss gate is present in this cycle.';
+  return 'No quests match this view.';
 }
 
 function QuestRow({

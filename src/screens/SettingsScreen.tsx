@@ -7,6 +7,7 @@ import {
   type PressureLevel,
   type SystemPersonaKey,
 } from '../system';
+import { SegmentedControl, type SegmentOption } from '../components/app-shell/SegmentedControl';
 import {
   AboutPanel,
   AccountPanel,
@@ -38,6 +39,8 @@ import {
   type StartupAccessStatus,
 } from '../startupPermissions';
 
+type SettingsCategory = 'account' | 'system' | 'phone' | 'profile' | 'advanced';
+
 type Props = {
   profile: Profile | null;
   email: string | null;
@@ -65,6 +68,7 @@ function SettingsScreen({
   onRequestPasswordReset,
   onGateScheduleChange,
 }: Props) {
+  const [activeCategory, setActiveCategory] = useState<SettingsCategory>('account');
   const [name, setName] = useState(profile?.name ?? '');
   const [focus, setFocus] = useState(profile?.focus ?? '');
   const initialGoals = profile?.goals ?? [];
@@ -352,104 +356,146 @@ function SettingsScreen({
     setTimeout(() => setAllowlistMessage(null), 3000);
   }
 
+  const categoryOptions: SegmentOption<SettingsCategory>[] = [
+    { key: 'account', label: 'Account', meta: email ? 'LINKED' : 'LOCAL' },
+    { key: 'system', label: 'System', meta: systemPersona },
+    { key: 'phone', label: 'Phone', meta: reminderPreference.enabled ? 'ON' : 'OFF' },
+    { key: 'profile', label: 'Profile', meta: name.trim() ? 'READY' : 'EDIT' },
+    { key: 'advanced', label: 'Advanced', meta: settingsAccess.isDeveloperMode ? 'DEV' : 'ABOUT' },
+  ];
+
+  function renderActivePanels() {
+    switch (activeCategory) {
+      case 'account':
+        return (
+          <>
+            <SettingsAccessPanel
+              access={settingsAccess}
+              email={email}
+              isSupabaseConfigured={isSupabaseConfigured}
+            />
+
+            <AccountPanel
+              email={email}
+              isSupabaseConfigured={isSupabaseConfigured}
+              isDeveloperMode={settingsAccess.isDeveloperMode}
+              authEmail={authEmail}
+              authPassword={authPassword}
+              authBusy={authBusy}
+              authMessage={authMessage}
+              authError={authError}
+              resetSent={resetSent}
+              resetting={resetting}
+              onAuthEmailChange={setAuthEmail}
+              onAuthPasswordChange={setAuthPassword}
+              onCloudAuth={handleCloudAuth}
+              onResetPassword={handleResetPassword}
+              onSignOut={onSignOut}
+              syncing={syncing}
+              syncError={syncError}
+              syncMessage={syncMessage}
+              onCloudBackup={handleCloudBackup}
+              onResetLocal={onResetLocal}
+            />
+          </>
+        );
+
+      case 'system':
+        return (
+          <PersonaPanel
+            systemPersona={systemPersona}
+            onSystemPersonaChange={setSystemPersona}
+          />
+        );
+
+      case 'phone':
+        return (
+          <>
+            <PhoneAccessPanel
+              statuses={phoneAccessStatus}
+              message={phoneAccessMessage}
+              error={phoneAccessError}
+              onRequest={handlePhoneAccessRequest}
+              onOpenSettings={handleOpenPhoneSettings}
+            />
+
+            <NotificationsPanel
+              busy={notificationBusy}
+              message={notificationMessage}
+              error={notificationError}
+              preference={reminderPreference}
+              onTimeChange={handleReminderTimeChange}
+              onEnable={handleEnableNotifications}
+              onDisable={handleDisableNotifications}
+              capabilityModel={getPhoneCapabilityModel()}
+              showCapabilityDetails={settingsAccess.isDeveloperMode}
+            />
+          </>
+        );
+
+      case 'profile':
+        return (
+          <ProfileEditPanel
+            name={name}
+            focus={focus}
+            goal1={goal1}
+            goal2={goal2}
+            goal3={goal3}
+            saving={saving}
+            saveError={saveError}
+            saveSuccess={saveSuccess}
+            onNameChange={setName}
+            onFocusChange={setFocus}
+            onGoal1Change={setGoal1}
+            onGoal2Change={setGoal2}
+            onGoal3Change={setGoal3}
+            onSave={handleSave}
+          />
+        );
+
+      case 'advanced':
+        return (
+          <>
+            <AboutPanel isSupabaseConfigured={isSupabaseConfigured} />
+
+            {settingsAccess.isDeveloperMode ? (
+              <>
+                <AiAllowlistPanel
+                  users={allowlistUsers}
+                  email={allowlistEmail}
+                  role={allowlistRole}
+                  busy={allowlistBusy}
+                  message={allowlistMessage}
+                  error={allowlistError}
+                  onEmailChange={setAllowlistEmail}
+                  onRoleChange={setAllowlistRole}
+                  onRefresh={() => handleAllowlistAction('list')}
+                  onAdd={() => handleAllowlistAction('add')}
+                  onRemove={(targetEmail) => handleAllowlistAction('remove', targetEmail)}
+                />
+                <AdvancedGamePanel
+                  pressureLevel={pressureLevel}
+                  proofStyle={proofStyle}
+                  onPressureLevelChange={setPressureLevel}
+                  onProofStyleChange={setProofStyle}
+                />
+              </>
+            ) : null}
+          </>
+        );
+    }
+  }
+
   return (
     <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
-      <SettingsAccessPanel
-        access={settingsAccess}
-        email={email}
-        isSupabaseConfigured={isSupabaseConfigured}
+      <SegmentedControl
+        options={categoryOptions}
+        value={activeCategory}
+        onChange={setActiveCategory}
+        wrap
       />
 
-      <AccountPanel
-        email={email}
-        isSupabaseConfigured={isSupabaseConfigured}
-        isDeveloperMode={settingsAccess.isDeveloperMode}
-        authEmail={authEmail}
-        authPassword={authPassword}
-        authBusy={authBusy}
-        authMessage={authMessage}
-        authError={authError}
-        resetSent={resetSent}
-        resetting={resetting}
-        onAuthEmailChange={setAuthEmail}
-        onAuthPasswordChange={setAuthPassword}
-        onCloudAuth={handleCloudAuth}
-        onResetPassword={handleResetPassword}
-        onSignOut={onSignOut}
-        syncing={syncing}
-        syncError={syncError}
-        syncMessage={syncMessage}
-        onCloudBackup={handleCloudBackup}
-        onResetLocal={onResetLocal}
-      />
-
-      <PersonaPanel
-        systemPersona={systemPersona}
-        onSystemPersonaChange={setSystemPersona}
-      />
-
-      <PhoneAccessPanel
-        statuses={phoneAccessStatus}
-        message={phoneAccessMessage}
-        error={phoneAccessError}
-        onRequest={handlePhoneAccessRequest}
-        onOpenSettings={handleOpenPhoneSettings}
-      />
-
-      <NotificationsPanel
-        busy={notificationBusy}
-        message={notificationMessage}
-        error={notificationError}
-        preference={reminderPreference}
-        onTimeChange={handleReminderTimeChange}
-        onEnable={handleEnableNotifications}
-        onDisable={handleDisableNotifications}
-        capabilityModel={getPhoneCapabilityModel()}
-        showCapabilityDetails={settingsAccess.isDeveloperMode}
-      />
-
-      {settingsAccess.isDeveloperMode ? (
-        <>
-          <AiAllowlistPanel
-            users={allowlistUsers}
-            email={allowlistEmail}
-            role={allowlistRole}
-            busy={allowlistBusy}
-            message={allowlistMessage}
-            error={allowlistError}
-            onEmailChange={setAllowlistEmail}
-            onRoleChange={setAllowlistRole}
-            onRefresh={() => handleAllowlistAction('list')}
-            onAdd={() => handleAllowlistAction('add')}
-            onRemove={(targetEmail) => handleAllowlistAction('remove', targetEmail)}
-          />
-          <AdvancedGamePanel
-            pressureLevel={pressureLevel}
-            proofStyle={proofStyle}
-            onPressureLevelChange={setPressureLevel}
-            onProofStyleChange={setProofStyle}
-          />
-        </>
-      ) : null}
-
-      <ProfileEditPanel
-        name={name}
-        focus={focus}
-        goal1={goal1}
-        goal2={goal2}
-        goal3={goal3}
-        saving={saving}
-        saveError={saveError}
-        saveSuccess={saveSuccess}
-        onNameChange={setName}
-        onFocusChange={setFocus}
-        onGoal1Change={setGoal1}
-        onGoal2Change={setGoal2}
-        onGoal3Change={setGoal3}
-        onSave={handleSave}
-      />
-
-      <AboutPanel isSupabaseConfigured={isSupabaseConfigured} />
+      {renderActivePanels()}
     </ScrollView>
   );
 }

@@ -2,6 +2,7 @@ import { Animated, Easing, Pressable, ScrollView, Text, View } from 'react-nativ
 import { useEffect, useRef, useState } from 'react';
 
 import { styles } from '../appStyles';
+import { DisclosurePanel } from '../components/app-shell/DisclosurePanel';
 import { BracketLabel } from '../components/app-shell/HudPrimitives';
 import { Panel } from '../components/app-shell/ShellPrimitives';
 import { StatInfoModal } from '../components/modals/SystemModals';
@@ -39,6 +40,12 @@ export function StatusOverviewScreen({
   const awakeningPhase = getAwakeningPhase(game);
   const featureLabels = getFeatureUnlockLabels(game);
   const memoryItems = getSystemMemoryPanelItems(game);
+  const unlockedFeatureCount = featureLabels.filter((feature) => feature.unlocked).length;
+  const awakeningSummary = `${getAwakeningPhaseTitle(awakeningPhase)} / ${unlockedFeatureCount}/${featureLabels.length} systems unlocked`;
+  const memorySummary = memoryItems.length
+    ? memoryItems.slice(0, 2).map((item) => `${item.label}: ${item.value}`).join(' / ')
+    : 'Patterns The System is watching before assigning the next gate.';
+  const attributesSummary = `POINTS ${statPointTotal} / FREE STAT ${game.unallocatedStatPoints}`;
 
   return (
     <>
@@ -98,24 +105,6 @@ export function StatusOverviewScreen({
 
         <Panel compact>
           <View style={styles.identityHeader}>
-            <BracketLabel>SYSTEM / AWAKENING</BracketLabel>
-            <Text style={styles.idText}>{awakeningPhase.toUpperCase()}</Text>
-          </View>
-          <Text style={styles.statusArcLabel} numberOfLines={1}>{getAwakeningPhaseTitle(awakeningPhase)}</Text>
-          <Text style={styles.bodyText} numberOfLines={2}>{getAwakeningPhaseCopy(awakeningPhase)}</Text>
-          <View style={styles.memoryGrid}>
-            {featureLabels.slice(0, 4).map((feature) => (
-              <MemoryChip
-                key={feature.key}
-                label={feature.label.toUpperCase()}
-                value={feature.unlocked ? 'Unlocked' : 'Locked'}
-              />
-            ))}
-          </View>
-        </Panel>
-
-        <Panel compact>
-          <View style={styles.identityHeader}>
             <BracketLabel>CURRENT / MISSION</BracketLabel>
             <Text style={styles.idText}>DUE / {cycleLabel}</Text>
           </View>
@@ -135,30 +124,47 @@ export function StatusOverviewScreen({
           ) : null}
         </Panel>
 
-        <Panel compact>
-          <View style={styles.identityHeader}>
-            <BracketLabel>SYSTEM / MEMORY</BracketLabel>
-            <Text style={styles.idText}>LOCAL SIGNALS</Text>
+        <DisclosurePanel
+          title="SYSTEM / AWAKENING"
+          summary={awakeningSummary}
+          meta={awakeningPhase.toUpperCase()}
+        >
+          <Text style={styles.statusArcLabel} numberOfLines={1}>{getAwakeningPhaseTitle(awakeningPhase)}</Text>
+          <Text style={styles.bodyText} numberOfLines={2}>{getAwakeningPhaseCopy(awakeningPhase)}</Text>
+          <View style={styles.memoryGrid}>
+            {featureLabels.slice(0, 4).map((feature) => (
+              <MemoryChip
+                key={feature.key}
+                label={feature.label.toUpperCase()}
+                value={feature.unlocked ? 'Unlocked' : 'Locked'}
+              />
+            ))}
           </View>
-          <Text style={styles.bodyText} numberOfLines={2}>Patterns The System is watching before assigning the next gate.</Text>
+        </DisclosurePanel>
+
+        <DisclosurePanel
+          title="SYSTEM / MEMORY"
+          summary={memorySummary}
+          meta="LOCAL"
+        >
           <View style={styles.memoryGrid}>
             {memoryItems.map((item) => (
               <MemoryChip key={item.label} label={item.label} value={item.value} />
             ))}
           </View>
-        </Panel>
+        </DisclosurePanel>
 
-        <Panel compact>
-          <View style={styles.identityHeader}>
-            <BracketLabel>ATTRIBUTES</BracketLabel>
-            <Text style={styles.idText}>POINTS / {statPointTotal}</Text>
-          </View>
+        <DisclosurePanel
+          title="ATTRIBUTES"
+          summary={attributesSummary}
+          meta={`SKILL ${game.unallocatedSkillPoints}`}
+        >
           <View style={styles.compactStatGrid}>
             {game.stats.map((stat) => (
               <CompactStatTile key={stat.key} stat={stat} onPress={() => setSelectedStat(stat)} />
             ))}
           </View>
-        </Panel>
+        </DisclosurePanel>
       </ScrollView>
       {selectedStat ? <StatInfoModal stat={selectedStat} onClose={() => setSelectedStat(null)} /> : null}
     </>

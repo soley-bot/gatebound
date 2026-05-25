@@ -17,6 +17,10 @@ import {
   getTitleIconName,
 } from '../components/system';
 import {
+  SegmentedControl,
+  type SegmentOption,
+} from '../components/app-shell/SegmentedControl';
+import {
   ArtifactDetailModal,
   SkillConfirmModal,
   SkillTargetModal,
@@ -39,6 +43,8 @@ type PendingSkillActivation = {
   questId?: string;
 };
 
+type SkillSection = 'class' | 'titles' | 'skills' | 'equipped';
+
 const fonts = {
   displayBold: 'ChakraPetch_700Bold',
   monoRegular: 'JetBrainsMono_400Regular',
@@ -56,6 +62,7 @@ export default function SkillsScreen({
   const activeSkills = game.skills.filter((skill) => skill.type === 'active');
   const equippedTitle = game.titles.find((title) => title.unlocked);
   const pendingQuests = game.quests.filter((quest) => quest.status === 'pending');
+  const [selectedSection, setSelectedSection] = useState<SkillSection>('class');
   const [targetingSkill, setTargetingSkill] = useState<SkillKey | null>(null);
   const [pendingActivation, setPendingActivation] = useState<PendingSkillActivation | null>(null);
   const [selectedArtifact, setSelectedArtifact] = useState<SkillArtifactSelection | null>(null);
@@ -81,6 +88,41 @@ export default function SkillsScreen({
   const confirmingQuest = pendingActivation?.questId
     ? pendingQuests.find((quest) => quest.id === pendingActivation.questId)
     : undefined;
+  const sectionOptions: SegmentOption<SkillSection>[] = [
+    { key: 'class', label: 'Class', meta: classSignal.badge },
+    { key: 'titles', label: 'Titles', meta: `${unlockedTitles}/${game.titles.length}` },
+    { key: 'skills', label: 'Skills', meta: `${unlockedSkills}/${activeSkills.length}` },
+  ];
+
+  if (equippedTitle) {
+    sectionOptions.push({ key: 'equipped', label: 'Equipped', meta: 'SYNC' });
+  }
+
+  const visibleSection: SkillSection = selectedSection === 'equipped' && !equippedTitle
+    ? 'class'
+    : selectedSection;
+  const sectionReadout = {
+    class: {
+      label: 'CLASS SIGNAL',
+      value: classSignal.name,
+      meta: classSignal.badge,
+    },
+    titles: {
+      label: 'TITLE ARCHIVE',
+      value: `${unlockedTitles}/${game.titles.length} unlocked`,
+      meta: 'GRID',
+    },
+    skills: {
+      label: 'ACTIVE SKILLS',
+      value: `${unlockedSkills}/${activeSkills.length} unlocked`,
+      meta: 'LIST',
+    },
+    equipped: {
+      label: 'EQUIPPED TITLE',
+      value: equippedTitle?.name ?? 'No title signal',
+      meta: equippedTitle ? 'SYNCED' : 'EMPTY',
+    },
+  }[visibleSection];
 
   function getSkillRuntime(skill: GameState['skills'][number]): SkillRuntime {
     const effect = skillEffects.find((item) => item.key === skill.key);
@@ -135,125 +177,162 @@ export default function SkillsScreen({
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
       <Panel>
         <View style={styles.skillPanelHeaderRow}>
-          <BracketLabel>EVOLUTION</BracketLabel>
-          <Text style={styles.artifactCount}>{classSignal.badge}</Text>
+          <BracketLabel>SKILL MATRIX</BracketLabel>
+          <Text style={styles.artifactCount}>{sectionReadout.meta}</Text>
         </View>
-        <View style={styles.evolutionPathCard}>
-          <View style={styles.evolutionPathHeader}>
-            <View style={styles.evolutionPathMain}>
-              <Text style={styles.evolutionPathLabel}>CLASS PATH</Text>
-              <Text style={styles.evolutionPathName} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
-                {classSignal.name}
-              </Text>
-            </View>
-            <SystemIcon name="diamond-stone" size={22} color="#FDE68A" />
+        <SegmentedControl
+          options={sectionOptions}
+          value={visibleSection}
+          onChange={setSelectedSection}
+        />
+        <View style={styles.sectionReadout}>
+          <View style={styles.sectionReadoutCopy}>
+            <Text style={styles.sectionReadoutLabel}>{sectionReadout.label}</Text>
+            <Text style={styles.sectionReadoutValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
+              {sectionReadout.value}
+            </Text>
           </View>
-          <Text style={styles.evolutionPathCopy} numberOfLines={2}>{classSignal.next}</Text>
-          <View style={styles.branchPreviewGrid}>
-            {branchPreview.map((branch) => (
-              <View key={branch.key} style={styles.branchPreviewChip}>
-                <Text style={styles.branchPreviewName} numberOfLines={1}>{branch.name}</Text>
-                <Text style={styles.branchPreviewBadge} numberOfLines={1}>{branch.badge}</Text>
+          <SystemIcon
+            name={visibleSection === 'equipped' && equippedTitle ? getTitleIconName(equippedTitle) : 'diamond-stone'}
+            size={20}
+            color="#FDE68A"
+          />
+        </View>
+      </Panel>
+
+      {visibleSection === 'class' ? (
+        <Panel>
+          <View style={styles.skillPanelHeaderRow}>
+            <BracketLabel>EVOLUTION</BracketLabel>
+            <Text style={styles.artifactCount}>{classSignal.badge}</Text>
+          </View>
+          <View style={styles.evolutionPathCard}>
+            <View style={styles.evolutionPathHeader}>
+              <View style={styles.evolutionPathMain}>
+                <Text style={styles.evolutionPathLabel}>CLASS PATH</Text>
+                <Text style={styles.evolutionPathName} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
+                  {classSignal.name}
+                </Text>
               </View>
-            ))}
-          </View>
-        </View>
-      </Panel>
-
-      <Panel>
-        <View style={styles.skillPanelHeaderRow}>
-          <BracketLabel>TITLES</BracketLabel>
-          <Text style={styles.artifactCount}>{unlockedTitles}/{game.titles.length} OWNED</Text>
-        </View>
-        <View style={styles.artifactGridCompact}>
-          {game.titles.map((title) => {
-            const progress = getTitleProgress(game, title.key);
-            const progressPct = Math.min(100, Math.round((progress.current / progress.target) * 100));
-            const mysteryName = title.unlocked ? title.name : '??? TITLE';
-            const clue = getTitleUnlockClue(game, title.key);
-            return (
-              <Pressable
-                key={title.key}
-                onPress={() => setSelectedArtifact({ kind: 'title', key: title.key })}
-                style={({ pressed }) => [
-                  styles.artifactTile,
-                  title.unlocked && styles.artifactTileUnlocked,
-                  !title.unlocked && styles.artifactTileLocked,
-                  pressed && styles.artifactPressed,
-                ]}
-              >
-                <PulseIconFrame active={title.unlocked} style={[styles.skillIconDiamond, !title.unlocked && styles.skillIconDiamondLocked]}>
-                  <SystemIcon
-                    name={getTitleIconName(title)}
-                    size={15}
-                    color={title.unlocked ? '#02101F' : '#6BDBFF'}
-                  />
-                </PulseIconFrame>
-                <View style={styles.artifactTileBody}>
-                  <View style={styles.artifactLineTop}>
-                    <Text style={styles.skillName} numberOfLines={1}>{mysteryName}</Text>
-                    <Text style={styles.skillLevel}>{getTitleEvolutionBadge(title)}</Text>
-                  </View>
-                  <View style={styles.titleProgressTrackCompact}>
-                    <View style={[styles.titleProgressFill, { width: `${progressPct}%` }]} />
-                  </View>
-                  <Text style={styles.artifactMeta} numberOfLines={1}>
-                    {title.unlocked ? getTitleEvolutionLine(title) ?? 'Unlocked' : clue}
-                  </Text>
+              <SystemIcon name="diamond-stone" size={22} color="#FDE68A" />
+            </View>
+            <Text style={styles.evolutionPathCopy} numberOfLines={2}>{classSignal.next}</Text>
+            <View style={styles.branchPreviewGrid}>
+              {branchPreview.map((branch) => (
+                <View key={branch.key} style={styles.branchPreviewChip}>
+                  <Text style={styles.branchPreviewName} numberOfLines={1}>{branch.name}</Text>
+                  <Text style={styles.branchPreviewBadge} numberOfLines={1}>{branch.badge}</Text>
                 </View>
-              </Pressable>
-            );
-          })}
-        </View>
-      </Panel>
+              ))}
+            </View>
+          </View>
+          {!equippedTitle ? (
+            <View style={styles.equippedInlineNotice}>
+              <Text style={styles.equippedInlineLabel}>EQUIPPED TITLE</Text>
+              <Text style={styles.equippedInlineCopy}>No unlocked title signal is currently equipped.</Text>
+            </View>
+          ) : null}
+        </Panel>
+      ) : null}
 
-      <Panel>
-        <View style={styles.skillPanelHeaderRow}>
-          <BracketLabel>SKILLS</BracketLabel>
-          <Text style={styles.artifactCount}>{unlockedSkills}/{activeSkills.length} READY</Text>
-        </View>
-        <View style={styles.artifactListCompact}>
-          {activeSkills.map((skill) => {
-            const runtime = getSkillRuntime(skill);
-            const mysteryName = skill.unlocked ? `${skill.name} / LV.${skill.level}` : '??? SKILL';
-            const branch = getSkillBranchFlavor(skill);
-            return (
-              <Pressable
-                key={skill.key}
-                onPress={() => setSelectedArtifact({ kind: 'skill', key: skill.key })}
-                style={({ pressed }) => [
-                  styles.artifactSkillRow,
-                  runtime.ready && styles.artifactSkillRowReady,
-                  !skill.unlocked && styles.artifactTileLocked,
-                  pressed && styles.artifactPressed,
-                ]}
-              >
-                <PulseIconFrame active={runtime.ready} style={styles.activeSkillIcon}>
-                  <SystemIcon name={getSkillIconName(skill)} size={21} color="#C8F2FF" />
-                </PulseIconFrame>
-                <View style={styles.artifactTileBody}>
-                  <View style={styles.artifactLineTop}>
-                    <Text style={styles.skillName} numberOfLines={1}>{mysteryName}</Text>
-                    <Text style={[styles.artifactState, runtime.ready && styles.artifactStateReady]}>
-                      {runtime.ready ? 'READY' : skill.unlocked ? 'LIMIT' : 'HIDDEN'}
+      {visibleSection === 'titles' ? (
+        <Panel>
+          <View style={styles.skillPanelHeaderRow}>
+            <BracketLabel>TITLES</BracketLabel>
+            <Text style={styles.artifactCount}>{unlockedTitles}/{game.titles.length} OWNED</Text>
+          </View>
+          <View style={styles.artifactGridCompact}>
+            {game.titles.map((title) => {
+              const progress = getTitleProgress(game, title.key);
+              const progressPct = Math.min(100, Math.round((progress.current / progress.target) * 100));
+              const mysteryName = title.unlocked ? title.name : '??? TITLE';
+              const clue = getTitleUnlockClue(game, title.key);
+              return (
+                <Pressable
+                  key={title.key}
+                  onPress={() => setSelectedArtifact({ kind: 'title', key: title.key })}
+                  style={({ pressed }) => [
+                    styles.artifactTile,
+                    title.unlocked && styles.artifactTileUnlocked,
+                    !title.unlocked && styles.artifactTileLocked,
+                    pressed && styles.artifactPressed,
+                  ]}
+                >
+                  <PulseIconFrame active={title.unlocked} style={[styles.skillIconDiamond, !title.unlocked && styles.skillIconDiamondLocked]}>
+                    <SystemIcon
+                      name={getTitleIconName(title)}
+                      size={15}
+                      color={title.unlocked ? '#02101F' : '#6BDBFF'}
+                    />
+                  </PulseIconFrame>
+                  <View style={styles.artifactTileBody}>
+                    <View style={styles.artifactLineTop}>
+                      <Text style={styles.skillName} numberOfLines={1}>{mysteryName}</Text>
+                      <Text style={styles.skillLevel}>{getTitleEvolutionBadge(title)}</Text>
+                    </View>
+                    <View style={styles.titleProgressTrackCompact}>
+                      <View style={[styles.titleProgressFill, { width: `${progressPct}%` }]} />
+                    </View>
+                    <Text style={styles.artifactMeta} numberOfLines={1}>
+                      {title.unlocked ? getTitleEvolutionLine(title) ?? 'Unlocked' : clue}
                     </Text>
                   </View>
-                  <View style={styles.skillBranchRow}>
-                    <Text style={styles.skillBranchName} numberOfLines={1}>{branch.name}</Text>
-                    <Text style={styles.skillBranchTag} numberOfLines={1}>{branch.badge}</Text>
-                  </View>
-                  <Text style={styles.artifactMeta} numberOfLines={1}>
-                    {skill.unlocked ? runtime.blockedReason ?? `${runtime.effectiveCost} MP / CD ${runtime.effectiveCooldown}h` : getSkillUnlockClue(game, skill.key)}
-                  </Text>
-                </View>
-                <SystemIcon name="chevron-right" size={18} color="rgba(186, 230, 253, 0.48)" />
-              </Pressable>
-            );
-          })}
-        </View>
-      </Panel>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Panel>
+      ) : null}
 
-      {equippedTitle ? (
+      {visibleSection === 'skills' ? (
+        <Panel>
+          <View style={styles.skillPanelHeaderRow}>
+            <BracketLabel>SKILLS</BracketLabel>
+            <Text style={styles.artifactCount}>{unlockedSkills}/{activeSkills.length} READY</Text>
+          </View>
+          <View style={styles.artifactListCompact}>
+            {activeSkills.map((skill) => {
+              const runtime = getSkillRuntime(skill);
+              const mysteryName = skill.unlocked ? `${skill.name} / LV.${skill.level}` : '??? SKILL';
+              const branch = getSkillBranchFlavor(skill);
+              return (
+                <Pressable
+                  key={skill.key}
+                  onPress={() => setSelectedArtifact({ kind: 'skill', key: skill.key })}
+                  style={({ pressed }) => [
+                    styles.artifactSkillRow,
+                    runtime.ready && styles.artifactSkillRowReady,
+                    !skill.unlocked && styles.artifactTileLocked,
+                    pressed && styles.artifactPressed,
+                  ]}
+                >
+                  <PulseIconFrame active={runtime.ready} style={styles.activeSkillIcon}>
+                    <SystemIcon name={getSkillIconName(skill)} size={21} color="#C8F2FF" />
+                  </PulseIconFrame>
+                  <View style={styles.artifactTileBody}>
+                    <View style={styles.artifactLineTop}>
+                      <Text style={styles.skillName} numberOfLines={1}>{mysteryName}</Text>
+                      <Text style={[styles.artifactState, runtime.ready && styles.artifactStateReady]}>
+                        {runtime.ready ? 'READY' : skill.unlocked ? 'LIMIT' : 'HIDDEN'}
+                      </Text>
+                    </View>
+                    <View style={styles.skillBranchRow}>
+                      <Text style={styles.skillBranchName} numberOfLines={1}>{branch.name}</Text>
+                      <Text style={styles.skillBranchTag} numberOfLines={1}>{branch.badge}</Text>
+                    </View>
+                    <Text style={styles.artifactMeta} numberOfLines={1}>
+                      {skill.unlocked ? runtime.blockedReason ?? `${runtime.effectiveCost} MP / CD ${runtime.effectiveCooldown}h` : getSkillUnlockClue(game, skill.key)}
+                    </Text>
+                  </View>
+                  <SystemIcon name="chevron-right" size={18} color="rgba(186, 230, 253, 0.48)" />
+                </Pressable>
+              );
+            })}
+          </View>
+        </Panel>
+      ) : null}
+
+      {visibleSection === 'equipped' && equippedTitle ? (
         <Panel>
           <View style={styles.equippedCompactRow}>
             <PulseIconFrame active style={styles.activeSkillIcon}>
@@ -415,6 +494,36 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 1.1,
   },
+  sectionReadout: {
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.2)',
+    backgroundColor: 'rgba(2, 10, 24, 0.4)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+  },
+  sectionReadoutCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  sectionReadoutLabel: {
+    color: 'rgba(219, 243, 255, 0.48)',
+    fontFamily: fonts.monoBold,
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0,
+  },
+  sectionReadoutValue: {
+    marginTop: 3,
+    color: '#DBF3FF',
+    fontFamily: fonts.displayBold,
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 0,
+  },
   evolutionPathCard: {
     borderWidth: 1,
     borderColor: 'rgba(125, 235, 255, 0.24)',
@@ -485,6 +594,29 @@ const styles = StyleSheet.create({
     fontSize: 7,
     fontWeight: '900',
     letterSpacing: 0.7,
+  },
+  equippedInlineNotice: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(253, 230, 138, 0.24)',
+    backgroundColor: 'rgba(253, 230, 138, 0.06)',
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+  },
+  equippedInlineLabel: {
+    color: 'rgba(253, 230, 138, 0.78)',
+    fontFamily: fonts.monoBold,
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0,
+  },
+  equippedInlineCopy: {
+    marginTop: 4,
+    color: 'rgba(219, 243, 255, 0.62)',
+    fontFamily: fonts.monoRegular,
+    fontSize: 10,
+    fontWeight: '700',
+    lineHeight: 14,
   },
   artifactGridCompact: {
     gap: 8,
