@@ -5,6 +5,7 @@ import { styles } from '../appStyles';
 import { BracketLabel, StripeDivider } from '../components/app-shell/HudPrimitives';
 import { SegmentedControl, type SegmentOption } from '../components/app-shell/SegmentedControl';
 import { Panel, SystemButton } from '../components/app-shell/ShellPrimitives';
+import { ProofStateCallout } from '../components/proof';
 import { useCountdown } from '../hooks/useCountdown';
 import { calculateCycleDeadline, type GameState, type Quest } from '../system';
 
@@ -194,7 +195,6 @@ function QuestRow({
     : proofNeedsWork
     ? 'NEEDS WORK'
     : 'OPEN';
-  const proofIssueLabel = quest.proofDecision === 'rejected' ? 'PROOF REJECTED' : 'PROOF NEEDS MORE';
 
   return (
     <Pressable
@@ -237,12 +237,12 @@ function QuestRow({
         </View>
       </View>
       {proofNeedsWork ? (
-        <View style={styles.questProofIssuePanel}>
-          <Text style={styles.questProofIssueLabel}>{proofIssueLabel}</Text>
-          <Text style={styles.questProofIssueText} numberOfLines={3}>
-            {quest.suggestedNextProof ?? 'Retry with a clearer note, timer, or photo proof.'}
-          </Text>
-        </View>
+        <ProofStateCallout
+          decision={quest.proofDecision}
+          quality={quest.proofQuality}
+          suggestedNextProof={quest.suggestedNextProof}
+          compact
+        />
       ) : null}
       {isExpanded && quest.status !== 'pending' ? (
         <View style={styles.questReadOnlyPanel}>

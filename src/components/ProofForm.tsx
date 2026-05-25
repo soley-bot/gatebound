@@ -1,27 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Pressable, Text, TextInput, View, StyleSheet } from 'react-native';
-import { syncReviewProof } from '../sync';
+import { Keyboard, StyleSheet, Text, View } from 'react-native';
+
 import { uploadProofPhoto } from '../backend';
 import { successHaptic, tapHaptic, warningHaptic } from '../deviceFeedback';
-import { ProofActionRow } from './proof/ProofActionRow';
-import { ProofChecklist } from './proof/ProofChecklist';
-import { ProofStatusPill, proofStatusMeta } from './proof/ProofStatus';
-import { loadPicker, type Picker } from './proof/picker';
-import { type ProofQuality } from '../proofReview';
+import type { ProofQuality } from '../proofReview';
 import { buildProofChecklist, normalizeRequirementText } from '../proofRequirements';
+import { syncReviewProof } from '../sync';
+import {
+  ProofActionRow,
+  ProofDraftPanel,
+  ProofFallbackPanel,
+  ProofRequirementPanel,
+  ProofReviewResultPanel,
+  type ProofFormResult,
+  type ProofPhotoMetadata,
+  type ProofQuestPayload,
+  type ProofReviewDecision,
+} from './proof';
+import { loadPicker, type Picker } from './proof/picker';
 
-type Decision = 'accepted' | 'rejected' | 'needs_more_evidence';
-type ProofQuestPayload = {
-  id: string;
-  title: string;
-  description: string;
-  stat_key: string;
-  difficulty: string;
-  stake?: number;
-  verification_requirements: string[];
-  proof_decision?: 'accepted' | 'rejected' | 'needs_more_evidence' | 'not_submitted';
-  proof_quality?: ProofQuality;
-};
+export type { ProofFormResult } from './proof';
 
 type Props = {
   questId: string;
@@ -33,35 +31,6 @@ type Props = {
   initialTimerSeconds?: number;
   onSubmitted: (result: ProofFormResult) => void;
   onCancel: () => void;
-};
-
-type ProofPhotoMetadata = {
-  local_uri: string;
-  storage_path?: string;
-  uploaded: boolean;
-  local_only: boolean;
-  source: 'camera' | 'library';
-  picked_at: number;
-  width?: number;
-  height?: number;
-  file_name?: string;
-  file_size?: number;
-  mime_type?: string;
-  upload_error?: string;
-};
-
-export type ProofFormResult = {
-  decision: Decision;
-  reasoning: string;
-  quality: ProofQuality;
-  suggested_next_proof: string;
-  note: string;
-  timer_seconds?: number;
-  has_local_photo: boolean;
-  photo?: ProofPhotoMetadata;
-  proof_submission_id?: string;
-  attempt_number?: number;
-  review_source: 'ai' | 'local' | 'local_rule';
 };
 
 export default function ProofForm({
@@ -103,15 +72,21 @@ export default function ProofForm({
     timerSeconds: currentTimerSeconds,
     hasPhoto: Boolean(photo),
   });
+  const checklistItems = proofChecklist.items.map((item) => ({
+    id: item.key,
+    label: item.label,
+    detail: item.detail,
+    level: item.level,
+    satisfied: item.satisfied,
+  }));
   const hasPrefilledRetry = Boolean(initialNote?.trim()) || Number.isFinite(initialTimerSeconds);
+  const canEdit = phase === 'idle' || phase === 'fallback';
+  const canSubmit = proofChecklist.canSubmit && canEdit && !submitInFlightRef.current;
 
   useEffect(() => {
     setNote(initialNote ?? '');
     setTimerMinutes(formatInitialTimerMinutes(initialTimerSeconds));
   }, [questId, initialNote, initialTimerSeconds]);
-
-  const canEdit = phase === 'idle' || phase === 'fallback';
-  const canSubmit = proofChecklist.canSubmit && canEdit && !submitInFlightRef.current;
 
   async function handlePickPhoto() {
     if (!picker) return;
@@ -134,7 +109,7 @@ export default function ProofForm({
           successHaptic();
         }
       }
-    } catch (e: any) {
+    } catch {
       setError('PHOTO PICK FAILED');
       warningHaptic();
     }
@@ -176,6 +151,7 @@ export default function ProofForm({
     setPhotoUploadError(null);
     let uploadWarning: string | undefined;
     let photoPath: string | undefined;
+
     if (photo) {
       setPhase('uploading');
       try {
@@ -193,6 +169,7 @@ export default function ProofForm({
         warningHaptic();
       }
     }
+
     setPhase('submitting');
     const timerSeconds = currentTimerSeconds;
     const proofNote = note.trim();
@@ -207,6 +184,7 @@ export default function ProofForm({
       attempt_number?: number;
       error?: string;
     } | null = null;
+
     try {
       response = await syncReviewProof({
         quest_id: questId,
@@ -230,6 +208,7 @@ export default function ProofForm({
     } catch {
       response = null;
     }
+
     if (!response || response.error) {
       setError(formatProofError(response?.error));
       setPhase('fallback');
@@ -237,9 +216,10 @@ export default function ProofForm({
       warningHaptic();
       return;
     }
+
     const proofQuality = response.quality ?? getFallbackQuality(response.decision);
     setResult({
-      decision: response.decision as Decision,
+      decision: response.decision as ProofReviewDecision,
       reasoning: response.reasoning,
       quality: proofQuality,
       suggested_next_proof: response.suggested_next_proof ?? getFallbackSuggestion(proofQuality),
@@ -267,7 +247,7 @@ export default function ProofForm({
     Keyboard.dismiss();
     tapHaptic();
     const fallback = {
-      decision: 'accepted' as Decision,
+      decision: 'accepted' as ProofReviewDecision,
       reasoning: 'Local proof rules passed. Reward can be granted, but System review will still be stronger.',
       quality: 'accepted_weak' as ProofQuality,
       suggested_next_proof: 'Use System proof check later for stronger feedback and cleaner proof memory.',
@@ -288,7 +268,7 @@ export default function ProofForm({
     if (!result || acknowledgedRef.current) return;
     acknowledgedRef.current = true;
     setAcknowledged(true);
-    if (result) onSubmitted(result);
+    onSubmitted(result);
   }
 
   function handleEditProof() {
@@ -316,114 +296,37 @@ export default function ProofForm({
     setTimeout(() => void handleSubmit(), 80);
   }
 
-  const resultStatus = result ? proofStatusMeta({ decision: result.decision, quality: result.quality }) : null;
-  const resultBorderColor = resultStatus ? getProofStatusColor(resultStatus.tone) : '#DBF3FF';
-
   return (
     <View style={styles.panel}>
       <Text style={styles.bracketLabel}>[ SUBMIT / PROOF ]</Text>
       <Text style={styles.panelTitle}>{questTitle}</Text>
-      <View style={styles.requirementsBox}>
-        <Text style={styles.requirementsTitle}>PROOF NEEDED / {proofChecklist.strictnessLabel.toUpperCase()}</Text>
-        {proofRequirements.map((requirement, index) => (
-          <Text key={`${requirement}-${index}`} style={styles.requirements}>
-            {requirement}
-          </Text>
-        ))}
-      </View>
 
-      <ProofChecklist
-        items={proofChecklist.items.map((item) => ({
-          id: item.key,
-          label: item.label,
-          detail: item.detail,
-          level: item.level,
-          satisfied: item.satisfied,
-        }))}
+      <ProofRequirementPanel
+        strictnessLabel={proofChecklist.strictnessLabel}
+        requirements={proofRequirements}
+        checklistItems={checklistItems}
+        canSubmit={proofChecklist.canSubmit}
+        canEdit={canEdit}
+        missingRequired={proofChecklist.missingRequired}
       />
-      {!proofChecklist.canSubmit && canEdit ? (
-        <Text style={styles.missingProofText}>{proofChecklist.missingRequired[0]}</Text>
-      ) : null}
 
       {!result ? (
-        <>
-          <View style={styles.templateBox}>
-            <Text style={styles.templateTitle}>{proofChecklist.guideTitle}</Text>
-            {proofChecklist.guideLines.map((line) => (
-              <Text key={line} style={styles.templateLine}>
-                {line}
-              </Text>
-            ))}
-          </View>
-
-          <View style={styles.field}>
-            <Text style={styles.fieldLabel}>[ NOTE ]</Text>
-            <TextInput
-              value={note}
-              onChangeText={setNote}
-              editable={canEdit}
-              multiline
-              numberOfLines={4}
-              placeholder="Describe how you completed it..."
-              placeholderTextColor="rgba(186, 230, 253, 0.36)"
-              style={[styles.input, styles.inputMulti]}
-            />
-            <Text style={styles.helper}>
-              {hasPrefilledRetry ? 'Last proof note prefilled. Edit the weak part, then retry. ' : ''}
-              {note.trim().length}/{proofChecklist.noteMinimumChars} characters
-            </Text>
-          </View>
-
-          <View style={styles.field}>
-            <Text style={styles.fieldLabel}>Time spent (minutes)</Text>
-            <TextInput
-              value={timerMinutes}
-              onChangeText={(v) => setTimerMinutes(sanitizeMinutesInput(v))}
-              editable={canEdit}
-              keyboardType="decimal-pad"
-              placeholder="Example: 25"
-              placeholderTextColor="rgba(186, 230, 253, 0.36)"
-              style={styles.input}
-            />
-            <Text style={styles.helper}>Add minutes when the checklist asks for timer proof.</Text>
-          </View>
-
-          <View style={styles.field}>
-            <Text style={styles.fieldLabel}>[ PHOTO ]</Text>
-            {picker ? (
-              <View style={styles.photoActions}>
-                <Pressable
-                  onPress={handleTakePhoto}
-                  disabled={!canEdit || !picker.launchCameraAsync}
-                  style={({ pressed }) => [styles.ghostButton, styles.photoButton, pressed && styles.pressed]}
-                >
-                  <Text style={styles.ghostButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-                    CAMERA
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={handlePickPhoto}
-                  disabled={!canEdit}
-                  style={({ pressed }) => [styles.ghostButton, styles.photoButton, pressed && styles.pressed]}
-                >
-                  <Text style={styles.ghostButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-                    GALLERY
-                  </Text>
-                </Pressable>
-              </View>
-            ) : (
-              <View style={styles.lockedAttachment}>
-                <Text style={styles.lockedText}>PHOTO UPLOAD LOCKED</Text>
-                <Text style={styles.lockedSub}>Install expo-image-picker</Text>
-              </View>
-            )}
-            {photo ? (
-              <Text style={styles.helper} numberOfLines={1}>
-                {photo.storage_path ? 'Photo uploaded.' : 'Photo ready locally.'}
-              </Text>
-            ) : null}
-          </View>
-        </>
+        <ProofDraftPanel
+          note={note}
+          timerMinutes={timerMinutes}
+          guideTitle={proofChecklist.guideTitle}
+          guideLines={proofChecklist.guideLines}
+          noteMinimumChars={proofChecklist.noteMinimumChars}
+          hasPrefilledRetry={hasPrefilledRetry}
+          canEdit={canEdit}
+          canUsePhoto={Boolean(picker)}
+          canUseCamera={Boolean(picker?.launchCameraAsync)}
+          photo={photo}
+          onNoteChange={setNote}
+          onTimerMinutesChange={(value) => setTimerMinutes(sanitizeMinutesInput(value))}
+          onTakePhoto={handleTakePhoto}
+          onPickPhoto={handlePickPhoto}
+        />
       ) : null}
 
       {error && phase !== 'fallback' && !result ? <Text style={styles.errorText}>{error}</Text> : null}
@@ -432,61 +335,21 @@ export default function ProofForm({
       {phase === 'submitting' ? <Text style={styles.statusText}>CHECKING PROOF...</Text> : null}
 
       {phase === 'fallback' && !result ? (
-        <View style={styles.fallbackBlock}>
-          <Text style={styles.fallbackTitle}>System check unavailable</Text>
-          <Text style={styles.fallbackCopy}>{error ?? 'The proof was saved on this phone. Try System again or use local proof rules.'}</Text>
-          <Text style={styles.fallbackCopy}>Local rules only pass when the checklist is complete, and the result is marked weak until System review works.</Text>
-          <View style={styles.fallbackActions}>
-            <Pressable
-              onPress={handleRetryAiCheck}
-              disabled={!canSubmit}
-              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.secondaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>TRY SYSTEM AGAIN</Text>
-            </Pressable>
-            <Pressable
-              onPress={handleLocalAccept}
-              disabled={submitInFlightRef.current}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>LOCAL RULE CHECK</Text>
-            </Pressable>
-          </View>
-        </View>
+        <ProofFallbackPanel
+          message={error ?? 'The proof was saved on this phone. Try System again or use local proof rules.'}
+          canRetrySystem={canSubmit}
+          onRetrySystem={handleRetryAiCheck}
+          onLocalAccept={handleLocalAccept}
+        />
       ) : null}
 
       {result ? (
-        <View style={[styles.resultBlock, { borderColor: resultBorderColor }]}>
-          <ProofStatusPill decision={result.decision} quality={result.quality} />
-          <Text style={styles.resultReasoning}>{result.reasoning}</Text>
-          {result.suggested_next_proof ? (
-            <View style={styles.nextProofBox}>
-              <Text style={styles.nextProofLabel}>NEXT PROOF</Text>
-              <Text style={styles.nextProofText}>{result.suggested_next_proof}</Text>
-            </View>
-          ) : null}
-          <View style={styles.resultActions}>
-            {result.decision !== 'accepted' ? (
-              <Pressable
-                onPress={handleEditProof}
-                style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
-              >
-                <Text style={styles.secondaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
-                  EDIT PROOF
-                </Text>
-              </Pressable>
-            ) : null}
-            <Pressable
-              onPress={handleAcknowledge}
-              disabled={acknowledged}
-              style={({ pressed }) => [styles.primaryButton, acknowledged && styles.primaryButtonDisabled, pressed && styles.pressed]}
-            >
-              <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
-                {result.decision === 'accepted' ? 'COMPLETE QUEST' : 'CLOSE REVIEW'}
-              </Text>
-            </Pressable>
-          </View>
-        </View>
+        <ProofReviewResultPanel
+          result={result}
+          acknowledged={acknowledged}
+          onEditProof={handleEditProof}
+          onAcknowledge={handleAcknowledge}
+        />
       ) : null}
 
       {phase === 'idle' ? (
@@ -555,13 +418,6 @@ function getFallbackSuggestion(quality: ProofQuality) {
   return 'Retry with a clearer note, timer, or photo proof.';
 }
 
-function getProofStatusColor(tone: ReturnType<typeof proofStatusMeta>['tone']) {
-  if (tone === 'success') return '#5BFFA0';
-  if (tone === 'danger') return '#FF5C72';
-  if (tone === 'warning') return '#FBBF24';
-  return '#DBF3FF';
-}
-
 function sanitizeMinutesInput(value: string) {
   const cleaned = value.replace(/[^0-9.]/g, '');
   const parts = cleaned.split('.');
@@ -593,7 +449,7 @@ const styles = StyleSheet.create({
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 11,
     fontWeight: '800',
-    letterSpacing: 2,
+    letterSpacing: 0,
   },
   panelTitle: {
     color: '#DBF3FF',
@@ -601,240 +457,18 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '900',
   },
-  requirements: {
-    color: 'rgba(219, 243, 255, 0.62)',
-    fontFamily: 'JetBrainsMono_400Regular',
-    fontSize: 11,
-    lineHeight: 16,
-  },
-  requirementsBox: {
-    borderWidth: 1,
-    borderColor: 'rgba(125, 211, 252, 0.24)',
-    backgroundColor: 'rgba(14, 165, 233, 0.08)',
-    padding: 10,
-    gap: 4,
-  },
-  requirementsTitle: {
-    color: '#BAE6FD',
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-  },
-  missingProofText: {
-    color: '#FBBF24',
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 10,
-    letterSpacing: 1,
-    lineHeight: 15,
-  },
-  templateBox: {
-    borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.26)',
-    backgroundColor: 'rgba(251, 191, 36, 0.08)',
-    padding: 10,
-    gap: 4,
-  },
-  templateTitle: {
-    color: '#FDE68A',
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-  },
-  templateLine: {
-    color: 'rgba(253, 230, 138, 0.84)',
-    fontFamily: 'JetBrainsMono_400Regular',
-    fontSize: 11,
-    lineHeight: 16,
-  },
-  field: {
-    gap: 5,
-    marginTop: 4,
-  },
-  fieldLabel: {
-    color: '#BAE6FD',
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.6,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: 'rgba(125, 211, 252, 0.32)',
-    backgroundColor: 'rgba(7, 24, 48, 0.6)',
-    color: '#DBF3FF',
-    fontFamily: 'JetBrainsMono_400Regular',
-    fontSize: 13,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  inputMulti: {
-    minHeight: 72,
-    textAlignVertical: 'top',
-  },
-  helper: {
-    color: 'rgba(186, 230, 253, 0.5)',
-    fontFamily: 'JetBrainsMono_400Regular',
-    fontSize: 10,
-    letterSpacing: 1,
-  },
-  ghostButton: {
-    borderWidth: 1,
-    borderColor: 'rgba(125, 211, 252, 0.32)',
-    minHeight: 42,
-    paddingVertical: 10,
-    alignItems: 'center',
-    backgroundColor: 'rgba(7, 24, 48, 0.6)',
-  },
-  photoActions: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  photoButton: {
-    flex: 1,
-  },
-  ghostButtonText: {
-    color: '#BAE6FD',
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 11,
-    letterSpacing: 1.4,
-  },
-  lockedAttachment: {
-    borderWidth: 1,
-    borderColor: 'rgba(125, 211, 252, 0.18)',
-    borderStyle: 'dashed',
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    alignItems: 'center',
-    gap: 4,
-    opacity: 0.6,
-  },
-  lockedText: {
-    color: '#BAE6FD',
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 11,
-    letterSpacing: 1.4,
-  },
-  lockedSub: {
-    color: 'rgba(219, 243, 255, 0.5)',
-    fontFamily: 'JetBrainsMono_400Regular',
-    fontSize: 10,
-    letterSpacing: 1,
-  },
   errorText: {
     color: '#FF5C72',
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 11,
-    letterSpacing: 1.2,
+    letterSpacing: 0,
     marginTop: 4,
   },
   statusText: {
     color: '#FBBF24',
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 11,
-    letterSpacing: 1.6,
+    letterSpacing: 0,
     marginTop: 6,
-  },
-  fallbackBlock: {
-    marginTop: 6,
-    gap: 7,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 92, 114, 0.44)',
-    backgroundColor: 'rgba(127, 29, 29, 0.18)',
-    padding: 10,
-  },
-  fallbackTitle: {
-    color: '#FECACA',
-    fontFamily: 'ChakraPetch_700Bold',
-    fontSize: 13,
-    fontWeight: '900',
-  },
-  fallbackCopy: {
-    color: 'rgba(254, 202, 202, 0.86)',
-    fontFamily: 'JetBrainsMono_400Regular',
-    fontSize: 11,
-    lineHeight: 16,
-  },
-  fallbackActions: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 2,
-  },
-  resultBlock: {
-    marginTop: 10,
-    borderWidth: 1,
-    padding: 12,
-    gap: 8,
-    backgroundColor: 'rgba(7, 24, 48, 0.6)',
-  },
-  resultReasoning: {
-    color: '#DBF3FF',
-    fontFamily: 'JetBrainsMono_400Regular',
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  nextProofBox: {
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(107, 219, 255, 0.18)',
-    paddingTop: 7,
-    gap: 3,
-  },
-  nextProofLabel: {
-    color: '#BAE6FD',
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 9,
-    letterSpacing: 1.4,
-  },
-  nextProofText: {
-    color: '#FDE68A',
-    fontFamily: 'JetBrainsMono_600SemiBold',
-    fontSize: 11,
-    lineHeight: 16,
-  },
-  resultActions: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 4,
-  },
-  primaryButton: {
-    flex: 1,
-    minHeight: 44,
-    backgroundColor: '#38BDF8',
-    paddingVertical: 10,
-    paddingHorizontal: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryButtonDisabled: {
-    opacity: 0.45,
-  },
-  secondaryButton: {
-    flex: 1,
-    minHeight: 44,
-    borderWidth: 1,
-    borderColor: 'rgba(125, 211, 252, 0.45)',
-    backgroundColor: 'rgba(14, 165, 233, 0.12)',
-    paddingVertical: 10,
-    paddingHorizontal: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryButtonText: {
-    color: '#06121F',
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 11,
-    letterSpacing: 1.1,
-    textAlign: 'center',
-  },
-  secondaryButtonText: {
-    color: '#BAE6FD',
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 10,
-    letterSpacing: 1,
-    textAlign: 'center',
-  },
-  pressed: {
-    opacity: 0.7,
   },
 });

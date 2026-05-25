@@ -52,7 +52,7 @@ const styles = StyleSheet.create({
     color: '#06121F',
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 11,
-    letterSpacing: 1.1,
+    letterSpacing: 0,
     textAlign: 'center',
   },
   dangerButton: {
@@ -70,7 +70,7 @@ const styles = StyleSheet.create({
     color: '#FF5C72',
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 11,
-    letterSpacing: 1.1,
+    letterSpacing: 0,
     textAlign: 'center',
   },
   pressed: {

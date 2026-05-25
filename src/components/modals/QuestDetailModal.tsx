@@ -7,6 +7,7 @@ import { BracketLabel, StripeDivider } from '../app-shell/HudPrimitives';
 import { Overlay, SystemButton } from '../app-shell/ShellPrimitives';
 import type { ProofDecision, Quest } from '../../system';
 import { BossGateMoment } from '../moments';
+import { ProofStateCallout } from '../proof';
 
 export function QuestDetailModal({
   quest,
@@ -23,7 +24,6 @@ export function QuestDetailModal({
 }) {
   const [showProof, setShowProof] = useState(false);
   const proofNeedsWork = isProofNeedsWork(quest);
-  const proofIssueLabel = quest.proofDecision === 'rejected' ? 'PROOF REJECTED' : 'PROOF NEEDS MORE';
 
   return (
     <Overlay onClose={onClose}>
@@ -96,17 +96,12 @@ export function QuestDetailModal({
                 <Text style={styles.modalDesc}>{quest.description}</Text>
 
                 {proofNeedsWork ? (
-                  <View style={styles.modalProofIssuePanel}>
-                    <Text style={styles.modalProofIssueLabel}>{proofIssueLabel}</Text>
-                    <Text style={styles.modalProofIssueText}>
-                      {quest.suggestedNextProof ?? 'Retry with a clearer note, timer, or photo proof.'}
-                    </Text>
-                    {quest.proofNote ? (
-                      <Text style={styles.modalProofIssueNote} numberOfLines={3}>
-                        LAST NOTE / {quest.proofNote}
-                      </Text>
-                    ) : null}
-                  </View>
+                  <ProofStateCallout
+                    decision={quest.proofDecision}
+                    quality={quest.proofQuality}
+                    suggestedNextProof={quest.suggestedNextProof}
+                    lastNote={quest.proofNote}
+                  />
                 ) : null}
 
                 {quest.breakdown && quest.breakdown.length > 0 ? (

@@ -83,7 +83,7 @@ const styles = StyleSheet.create({
     color: '#FDE68A',
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 9,
-    letterSpacing: 0.8,
+    letterSpacing: 0,
   },
   checklistBadgeTextDone: {
     color: '#5BFFA0',
@@ -96,7 +96,7 @@ const styles = StyleSheet.create({
     color: '#DBF3FF',
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 11,
-    letterSpacing: 1,
+    letterSpacing: 0,
   },
   checklistDetail: {
     color: 'rgba(219, 243, 255, 0.62)',

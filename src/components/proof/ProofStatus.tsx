@@ -80,6 +80,6 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 12,
-    letterSpacing: 1.8,
+    letterSpacing: 0,
   },
 });
