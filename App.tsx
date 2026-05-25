@@ -1215,10 +1215,12 @@ function MainApp({
       setTimeout(() => {
         impactHaptic();
         setLevelUp(true);
-        triggerSystemDirective('level_up', {
-          questId: quest.id,
-          summary: `${quest.title} pushed the user past the next level threshold.`,
-        }, buildShareCardData(projectedState, 'level_up'));
+        if (!bossClear) {
+          triggerSystemDirective('level_up', {
+            questId: quest.id,
+            summary: `${quest.title} pushed the user past the next level threshold.`,
+          }, buildShareCardData(projectedState, 'level_up'));
+        }
       }, 520);
     }
 
@@ -1370,9 +1372,11 @@ function MainApp({
             try {
               onAllocateLevelUp(allocation);
               setLevelUp(false);
-              triggerSystemDirective('level_up', {
-                summary: `Level ${game.level} allocation confirmed by the user.`,
-              }, buildShareCardData(game, 'level_up'));
+              if (directiveShareCard?.kind !== 'boss_clear') {
+                triggerSystemDirective('level_up', {
+                  summary: `Level ${game.level} allocation confirmed by the user.`,
+                }, buildShareCardData(game, 'level_up'));
+              }
             } catch (error) {
               setFloatingText(error instanceof Error ? error.message : 'ALLOCATION DENIED');
               setTimeout(() => setFloatingText(null), 1800);

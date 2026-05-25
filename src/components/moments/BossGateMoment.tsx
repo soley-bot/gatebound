@@ -23,17 +23,22 @@ export function BossGateMoment({ quest }: Props) {
       <View style={styles.metrics}>
         <BossMetric label="RISK" value={String(quest.stake)} />
         <BossMetric label="EXP" value={`+${quest.xpReward}`} />
-        <BossMetric label="PROOF" value={quest.verify} />
       </View>
+      <BossMetric label="PROOF" value={quest.verify} wide />
     </MomentBackdrop>
   );
 }
 
-function BossMetric({ label, value }: { label: string; value: string }) {
+function BossMetric({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
   return (
-    <View style={styles.metric}>
+    <View style={[styles.metric, wide && styles.metricWide]}>
       <Text style={styles.metricLabel}>{label}</Text>
-      <Text style={styles.metricValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.58}>
+      <Text
+        style={[styles.metricValue, wide && styles.metricValueWide]}
+        numberOfLines={wide ? 2 : 1}
+        adjustsFontSizeToFit={!wide}
+        minimumFontScale={0.58}
+      >
         {value}
       </Text>
     </View>
@@ -85,6 +90,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 7,
   },
+  metricWide: {
+    marginTop: 7,
+    width: '100%',
+  },
   metricLabel: {
     color: 'rgba(255, 214, 220, 0.62)',
     fontFamily: 'JetBrainsMono_700Bold',
@@ -97,5 +106,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     letterSpacing: 0,
     marginTop: 2,
+  },
+  metricValueWide: {
+    fontSize: 11,
+    lineHeight: 15,
   },
 });

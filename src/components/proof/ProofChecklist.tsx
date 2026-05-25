@@ -46,6 +46,7 @@ function ProofChecklistRow({ item }: { item: ProofChecklistDisplayItem }) {
 function getProofIconType(item: ProofChecklistDisplayItem): ProofTypeIconType {
   const text = `${item.label} ${item.detail}`.toLowerCase();
 
+  if (item.id === 'supporting_signal') return 'screenshot';
   if (text.includes('photo') || text.includes('image')) return 'photo';
   if (text.includes('screen') || text.includes('upload')) return 'screenshot';
   if (text.includes('timer') || text.includes('minute') || text.includes('time')) return 'timer';
