@@ -8,8 +8,9 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
+    "test:mechanics-e2e": "tsc -p tsconfig.test.json && node .tmp-test/tests/mechanics-e2e.test.js",
     "test:system": "tsc -p tsconfig.test.json && node .tmp-test/tests/system.test.js",
-    "verify:expo": "npm run typecheck && npm run test:system && npx expo install --check"
+    "verify:expo": "npm run typecheck && npm run test:system && npm run test:mechanics-e2e && npx expo install --check"
   },
   "dependencies": {
     "@expo-google-fonts/chakra-petch": "^0.4.1",
