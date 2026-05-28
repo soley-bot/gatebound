@@ -233,6 +233,7 @@ export function reviewProof(input: {
   note: string;
   photo_path?: string;
   photo_metadata?: unknown;
+  evidence_items?: unknown;
   timer_seconds?: number;
   client_proof_rules?: unknown;
   quest?: {
@@ -530,7 +531,7 @@ export async function loadCloudState(): Promise<{ state: GameState | null; uploa
   };
 }
 
-export async function uploadProofPhoto(localUri: string, questId: string) {
+export async function uploadProofPhoto(localUri: string, questId: string, evidenceId?: string) {
   const client = requireSupabase();
   const { data: userData, error: userError } = await client.auth.getUser();
 
@@ -540,7 +541,11 @@ export async function uploadProofPhoto(localUri: string, questId: string) {
 
   const ext = localUri.split('.').pop()?.split('?')[0] ?? 'jpg';
   const contentType = getImageContentType(ext);
-  const path = `${userData.user.id}/${questId}-${Date.now()}.${ext}`;
+  const safeEvidenceId = typeof evidenceId === 'string'
+    ? evidenceId.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 64)
+    : Date.now().toString();
+  const uniqueEvidenceId = safeEvidenceId || Date.now().toString();
+  const path = `${userData.user.id}/${questId}-${uniqueEvidenceId}.${ext}`;
   const response = await fetch(localUri);
   const arrayBuffer = await response.arrayBuffer();
 

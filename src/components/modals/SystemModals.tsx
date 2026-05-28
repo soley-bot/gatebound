@@ -86,9 +86,10 @@ export function PenaltyModal({ details, onClose }: { details: GameState['lastPen
   );
 }
 
-export function StatInfoModal({ stat, onClose }: { stat: GameState['stats'][number]; onClose: () => void }) {
+export function StatInfoModal({ game, stat, onClose }: { game: GameState; stat: GameState['stats'][number]; onClose: () => void }) {
   const band = getStatBand(stat.value);
   const impact = getStatImpact(stat.key);
+  const currentEffects = getCurrentStatEffectLines(game, stat.key, stat.value);
   const details: Record<StatKey, { role: string; effects: string[] }> = {
     STR: {
       role: 'Strength powers physical effort and hard execution quests.',
@@ -136,6 +137,9 @@ export function StatInfoModal({ stat, onClose }: { stat: GameState['stats'][numb
           <DirectiveModalRow label="TITLE IMPACT" detail={impact.title} />
           <DirectiveModalRow label="MEMORY IMPACT" detail={impact.memory} />
           <DirectiveModalRow label="PENALTY IMPACT" detail={impact.penalty} />
+          {currentEffects.map((effect, index) => (
+            <DirectiveModalRow key={effect} label={`CURRENT ${index + 1}`} detail={effect} />
+          ))}
           {info.effects.map((effect, index) => (
             <DirectiveModalRow key={effect} label={`EFFECT ${index + 1}`} detail={effect} />
           ))}
@@ -144,6 +148,43 @@ export function StatInfoModal({ stat, onClose }: { stat: GameState['stats'][numb
       </PanelIn>
     </Overlay>
   );
+}
+
+function getCurrentStatEffectLines(game: GameState, key: StatKey, value: number) {
+  if (key === 'STR') {
+    return [
+      `Max Stamina contribution +${Math.max(0, value - 1) * 2}; current max ${game.maxStamina}.`,
+      'Overdrive charge count scales with OVERDRIVE skill level, not raw STR yet.',
+    ];
+  }
+  if (key === 'AGI') {
+    return [
+      `Skill cooldown reduction -${Math.min(8, Math.floor(value / 12))}h.`,
+      `Max Stamina contribution +${Math.max(0, value - 1) * 3}; current max ${game.maxStamina}.`,
+    ];
+  }
+  if (key === 'VIT') {
+    return [
+      `Max HP contribution +${Math.max(0, value - 1) * 5}; current max ${game.maxHp}.`,
+      `Unshielded HP damage reduction -${Math.min(99, Math.floor(value / 10))}.`,
+    ];
+  }
+  if (key === 'INT') {
+    return [
+      `Max MP contribution +${Math.max(0, value - 1) * 3}; current max ${game.maxMp}.`,
+      `Skill MP cost reduction -${Math.min(8, Math.floor(value / 10))}.`,
+    ];
+  }
+  if (key === 'SNS') {
+    return [
+      `Proof streak signal ${game.proofStreak}/10 toward PROOF BEARER.`,
+      `Memory proof types tracked: ${game.aiMemory.preferredProofTypes.length}.`,
+    ];
+  }
+  return [
+    `Daily clear signal ${game.completedCycles}/3 toward presence reward paths.`,
+    `Goals visible to quest planning: ${game.profile?.goals.length ?? 0}.`,
+  ];
 }
 
 function DirectiveModalRow({ label, detail }: { label: string; detail: string }) {

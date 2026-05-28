@@ -15,6 +15,21 @@ const proofSchema = {
   },
 };
 
+type NormalizedEvidenceItem = {
+  id: string;
+  type: 'image';
+  storage_path?: string;
+  uploaded: boolean;
+  local_only: boolean;
+  upload_status: 'uploaded' | 'uploading' | 'local' | 'failed';
+  source?: 'camera' | 'library';
+  picked_at?: number;
+  width?: number;
+  height?: number;
+  mime_type?: string;
+  file_size?: number;
+};
+
 function arrayBufferToBase64(buffer: ArrayBuffer) {
   const bytes = new Uint8Array(buffer);
   const chunkSize = 0x8000;
@@ -80,17 +95,28 @@ async function handleReviewProof(req: Request) {
 
   if (profileError) return jsonResponse({ error: profileError.message }, 400);
 
-  const attachments: Array<{ mimeType: string; base64: string }> = [];
-
-  const photoPath = normalizeProofPhotoPath(body.photo_path, auth.user.id);
-  if (photoPath === false) {
-    return jsonResponse({ error: 'Proof photo path is not allowed for this account.' }, 400);
+  const evidenceResult = normalizeProofEvidenceItems(
+    body.evidence_items ?? body.evidence_images,
+    body.photo_path,
+    body.photo_metadata,
+    auth.user.id,
+  );
+  if ('error' in evidenceResult) {
+    return jsonResponse({ error: evidenceResult.error }, 400);
   }
+  const evidenceItems = evidenceResult.items;
+  const firstUploadedEvidence = evidenceItems.find((item) => item.storage_path);
+  const firstEvidence = evidenceItems[0];
+  const photoPath = firstUploadedEvidence?.storage_path ?? null;
+  const attachments: Array<{ mimeType: string; base64: string }> = [];
+  const uploadedEvidenceItems = evidenceItems.filter((item): item is NormalizedEvidenceItem & { storage_path: string } =>
+    Boolean(item.storage_path),
+  );
 
-  if (photoPath) {
+  for (const evidence of uploadedEvidenceItems) {
     const { data: photo, error: photoError } = await service.storage
       .from('quest-proof')
-      .download(photoPath);
+      .download(evidence.storage_path);
 
     if (photoError || !photo) {
       return jsonResponse({ error: photoError?.message ?? 'Proof photo could not be loaded.' }, 400);
@@ -134,7 +160,9 @@ async function handleReviewProof(req: Request) {
       note: typeof body.note === 'string' ? body.note.slice(0, 1200) : '',
       timer_seconds: body.timer_seconds ?? null,
       photo_attached: attachments.length > 0,
-      photo_metadata: normalizePhotoMetadata(body.photo_metadata),
+      photo_count: attachments.length,
+      photo_metadata: firstEvidence ?? normalizePhotoMetadata(body.photo_metadata),
+      evidence_items: evidenceItems,
       client_proof_rules: normalizeClientProofRules(body.client_proof_rules),
     },
   };
@@ -203,7 +231,7 @@ async function handleReviewProof(req: Request) {
       .eq('quest_id', body.quest_id)
       .eq('user_id', auth.user.id);
     attemptNumber = (count ?? 0) + 1;
-    const photoMetadata = normalizePhotoMetadata(body.photo_metadata);
+    const photoMetadata = firstEvidence ?? normalizePhotoMetadata(body.photo_metadata);
     const { data: proofSubmission, error: proofInsertError } = await service.from('proof_submissions').insert({
       user_id: auth.user.id,
       quest_id: body.quest_id,
@@ -218,18 +246,44 @@ async function handleReviewProof(req: Request) {
       review_model: aiModel,
       attempt_number: attemptNumber,
       photo_source: photoMetadata.source ?? null,
-      photo_picked_at: photoMetadata.picked_at ? new Date(photoMetadata.picked_at).toISOString() : null,
+      photo_picked_at: toIsoTimestamp(photoMetadata.picked_at),
       photo_width: photoMetadata.width ?? null,
       photo_height: photoMetadata.height ?? null,
       photo_mime_type: photoMetadata.mime_type ?? null,
       photo_file_size: photoMetadata.file_size ?? null,
       client_proof_rules: normalizeClientProofRules(body.client_proof_rules),
+      evidence_images: evidenceItems,
     }).select('id').single();
 
     if (proofInsertError) {
       return jsonResponse({ error: proofInsertError.message }, 400);
     }
     proofSubmissionId = proofSubmission?.id;
+
+    if (proofSubmissionId && uploadedEvidenceItems.length > 0) {
+      const { error: evidenceInsertError } = await service.from('proof_submission_evidence').insert(
+        uploadedEvidenceItems
+          .map((item, index) => ({
+            user_id: auth.user.id,
+            quest_id: body.quest_id,
+            proof_submission_id: proofSubmissionId,
+            evidence_index: index,
+            evidence_type: 'image',
+            storage_path: item.storage_path,
+            source: item.source ?? null,
+            picked_at: toIsoTimestamp(item.picked_at),
+            width: item.width ?? null,
+            height: item.height ?? null,
+            mime_type: item.mime_type ?? null,
+            file_size: item.file_size ?? null,
+            upload_status: item.upload_status ?? 'uploaded',
+          })),
+      );
+
+      if (evidenceInsertError) {
+        return jsonResponse({ error: evidenceInsertError.message }, 400);
+      }
+    }
   } else if (profile) {
     await service.from('system_logs').insert({
       user_id: auth.user.id,
@@ -287,6 +341,106 @@ function normalizePhotoMetadata(input: unknown) {
   };
 }
 
+function normalizeProofEvidenceItems(
+  input: unknown,
+  legacyPhotoPath: unknown,
+  legacyPhotoMetadata: unknown,
+  userId: string,
+): { items: NormalizedEvidenceItem[] } | { error: string } {
+  const rawItems = Array.isArray(input) ? input : [];
+  const items: NormalizedEvidenceItem[] = [];
+
+  for (const raw of rawItems.slice(0, 3)) {
+    const normalized = normalizeProofEvidenceItem(raw, userId);
+    if ('error' in normalized) return normalized;
+    if (normalized.item) items.push(normalized.item);
+  }
+
+  if (items.length === 0) {
+    const legacyPath = normalizeProofPhotoPath(legacyPhotoPath, userId);
+    if (legacyPath === false) {
+      return { error: 'Proof photo path is not allowed for this account.' };
+    }
+
+    if (legacyPath) {
+      const metadata = normalizePhotoMetadata(legacyPhotoMetadata);
+      items.push({
+        id: `legacy-${legacyPath}`,
+        type: 'image',
+        storage_path: legacyPath,
+        uploaded: true,
+        local_only: false,
+        upload_status: 'uploaded',
+        source: normalizeEvidenceSource(metadata.source),
+        picked_at: metadata.picked_at,
+        width: metadata.width,
+        height: metadata.height,
+        mime_type: metadata.mime_type,
+        file_size: metadata.file_size,
+      });
+    }
+  }
+
+  return { items };
+}
+
+function normalizeProofEvidenceItem(raw: unknown, userId: string): { item: NormalizedEvidenceItem | null } | { error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { item: null };
+  const value = raw as Record<string, unknown>;
+  const storagePath = normalizeProofPhotoPath(value.storage_path, userId);
+
+  if (storagePath === false) {
+    return { error: 'Proof evidence path is not allowed for this account.' };
+  }
+
+  const metadata = normalizePhotoMetadata(value);
+  const uploadStatus = value.upload_status === 'uploaded'
+    || value.upload_status === 'uploading'
+    || value.upload_status === 'failed'
+    || value.upload_status === 'local'
+    ? value.upload_status
+    : storagePath
+    ? 'uploaded'
+    : 'local';
+
+  if (!storagePath && uploadStatus === 'failed') {
+    return {
+      item: {
+        id: typeof value.id === 'string' ? clampText(value.id, 'local-evidence', 80) : 'local-evidence',
+        type: 'image',
+        uploaded: false,
+        local_only: true,
+        upload_status: 'failed',
+        source: normalizeEvidenceSource(metadata.source),
+        picked_at: metadata.picked_at,
+        width: metadata.width,
+        height: metadata.height,
+        mime_type: metadata.mime_type,
+        file_size: metadata.file_size,
+      },
+    };
+  }
+
+  if (!storagePath) return { item: null };
+
+  return {
+    item: {
+      id: typeof value.id === 'string' ? clampText(value.id, 'evidence', 80) : `evidence-${storagePath}`,
+      type: 'image',
+      storage_path: storagePath,
+      uploaded: true,
+      local_only: false,
+      upload_status: uploadStatus === 'uploaded' ? 'uploaded' : uploadStatus,
+      source: normalizeEvidenceSource(metadata.source),
+      picked_at: metadata.picked_at,
+      width: metadata.width,
+      height: metadata.height,
+      mime_type: metadata.mime_type,
+      file_size: metadata.file_size,
+    },
+  };
+}
+
 function normalizeClientProofRules(input: unknown) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
   const encoded = JSON.stringify(input);
@@ -325,6 +479,15 @@ function normalizeDifficulty(value: unknown) {
 function clampText(value: unknown, fallback: string, maxLength: number) {
   const text = typeof value === 'string' && value.trim().length > 0 ? value.trim() : fallback;
   return text.length <= maxLength ? text : `${text.slice(0, Math.max(0, maxLength - 3)).trim()}...`;
+}
+
+function toIsoTimestamp(value: unknown) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return new Date(value).toISOString();
+}
+
+function normalizeEvidenceSource(value: unknown): 'camera' | 'library' | undefined {
+  return value === 'camera' || value === 'library' ? value : undefined;
 }
 
 function normalizeProofPhotoPath(value: unknown, userId: string) {

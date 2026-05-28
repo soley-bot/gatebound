@@ -89,6 +89,7 @@ export async function syncReviewProof(input: {
   note: string;
   photo_path?: string;
   photo_metadata?: unknown;
+  evidence_items?: unknown;
   timer_seconds?: number;
   client_proof_rules?: unknown;
   quest?: {

@@ -167,6 +167,7 @@ export function applySystemRewardDrops(
         unlocked: true,
         desc: 'A first class path formed from repeated proof.',
         effect: 'Class path flavor unlocked. No stat or XP change.',
+        effectType: 'identity',
         origin: 'system',
       },
     ];
@@ -189,6 +190,9 @@ export function applySystemRewardDrops(
         unlocked: true,
         desc: selected.desc,
         effect: selected.effect,
+        effectType: selected.effect.toLowerCase().includes('no stat') || selected.effect.toLowerCase().includes('flavor')
+          ? 'flavor'
+          : 'identity',
         origin: 'system',
       },
     ];

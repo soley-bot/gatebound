@@ -142,7 +142,12 @@ function mechanicsSnapshot(state: GameState) {
     level: state.level,
     rank: state.rank,
     hp: state.hp,
+    maxHp: state.maxHp,
     mp: state.mp,
+    maxMp: state.maxMp,
+    stamina: state.stamina,
+    maxStamina: state.maxStamina,
+    equippedTitleKey: state.equippedTitleKey,
     stats: state.stats.map((stat) => `${stat.key}:${stat.value}`).join('|'),
     questStatuses: state.quests.map((quest) => `${quest.id}:${quest.status}:${quest.difficulty}:${quest.xpReward}:${quest.stake}`).join('|'),
     proofStreak: state.proofStreak,
@@ -192,6 +197,7 @@ test('mechanics e2e: daily quest cycle clamps AI quests and advances only one cl
   ]);
   const beforeHp = state.hp;
   const beforeMp = state.mp;
+  const beforeStamina = state.stamina;
   const cleared = completeAllPending(state);
   const secondCycle = regenerateQuests(cleared);
   const secondClear = completeAllPending(secondCycle);
@@ -202,8 +208,9 @@ test('mechanics e2e: daily quest cycle clamps AI quests and advances only one cl
   assert.ok(cleared.xp >= 530);
   assert.ok(cleared.level > state.level);
   assert.ok(cleared.unallocatedStatPoints > 0);
-  assert.equal(cleared.hp, beforeHp);
-  assert.equal(cleared.mp, beforeMp - state.quests.length * 4);
+  assert.equal(cleared.hp, Math.min(cleared.maxHp, beforeHp + state.quests.length * 3));
+  assert.equal(cleared.mp, beforeMp);
+  assert.equal(cleared.stamina, beforeStamina - state.quests.length * 6);
   assert.equal(cleared.proofStreak, state.quests.length);
   assert.equal(cleared.dailyStreak, 1);
   assert.equal(cleared.completedCycles, 1);

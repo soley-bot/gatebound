@@ -21,6 +21,8 @@ import { loadPicker, type Picker } from './proof/picker';
 
 export type { ProofFormResult } from './proof';
 
+const MAX_EVIDENCE_ITEMS = 3;
+
 type Props = {
   questId: string;
   questTitle: string;
@@ -46,7 +48,7 @@ export default function ProofForm({
 }: Props) {
   const [note, setNote] = useState(initialNote ?? '');
   const [timerMinutes, setTimerMinutes] = useState(formatInitialTimerMinutes(initialTimerSeconds));
-  const [photo, setPhoto] = useState<ProofPhotoMetadata | null>(null);
+  const [photos, setPhotos] = useState<ProofPhotoMetadata[]>([]);
   const [picker] = useState<Picker | null>(() => loadPicker());
   const [phase, setPhase] = useState<'idle' | 'uploading' | 'submitting' | 'done' | 'fallback'>('idle');
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +72,8 @@ export default function ProofForm({
   }, {
     note,
     timerSeconds: currentTimerSeconds,
-    hasPhoto: Boolean(photo),
+    hasPhoto: photos.length > 0,
+    photoCount: photos.length,
   });
   const checklistItems = proofChecklist.items.map((item) => ({
     id: item.key,
@@ -86,10 +89,16 @@ export default function ProofForm({
   useEffect(() => {
     setNote(initialNote ?? '');
     setTimerMinutes(formatInitialTimerMinutes(initialTimerSeconds));
+    setPhotos([]);
   }, [questId, initialNote, initialTimerSeconds]);
 
   async function handlePickPhoto() {
     if (!picker) return;
+    if (photos.length >= MAX_EVIDENCE_ITEMS) {
+      setError('EVIDENCE LIMIT REACHED');
+      warningHaptic();
+      return;
+    }
     Keyboard.dismiss();
     tapHaptic();
     try {
@@ -101,11 +110,17 @@ export default function ProofForm({
           return;
         }
       }
-      const res = await picker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+      const remainingSlots = Math.max(0, MAX_EVIDENCE_ITEMS - photos.length);
+      const res = await picker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.8,
+        allowsMultipleSelection: remainingSlots > 1,
+        selectionLimit: remainingSlots,
+      });
       if (res && !res.canceled) {
-        const selectedPhoto = getPhotoMetadata(res, 'library');
-        if (selectedPhoto) {
-          setPhoto(selectedPhoto);
+        const selectedPhotos = getPhotoMetadataList(res, 'library', remainingSlots);
+        if (selectedPhotos.length > 0) {
+          setPhotos((current) => [...current, ...selectedPhotos].slice(0, MAX_EVIDENCE_ITEMS));
           successHaptic();
         }
       }
@@ -117,6 +132,11 @@ export default function ProofForm({
 
   async function handleTakePhoto() {
     if (!picker?.launchCameraAsync) return;
+    if (photos.length >= MAX_EVIDENCE_ITEMS) {
+      setError('EVIDENCE LIMIT REACHED');
+      warningHaptic();
+      return;
+    }
     Keyboard.dismiss();
     tapHaptic();
     try {
@@ -132,7 +152,7 @@ export default function ProofForm({
       if (res && !res.canceled) {
         const selectedPhoto = getPhotoMetadata(res, 'camera');
         if (selectedPhoto) {
-          setPhoto(selectedPhoto);
+          setPhotos((current) => [...current, selectedPhoto].slice(0, MAX_EVIDENCE_ITEMS));
           successHaptic();
         }
       }
@@ -142,6 +162,21 @@ export default function ProofForm({
     }
   }
 
+  function handleRemovePhoto(id: string) {
+    tapHaptic();
+    setPhotos((current) => current.filter((item) => item.id !== id));
+  }
+
+  function handleRetryPhoto(id: string) {
+    tapHaptic();
+    setPhotos((current) => current.map((item) =>
+      item.id === id
+        ? { ...item, upload_status: 'local', uploaded: false, local_only: true, upload_error: undefined, storage_path: undefined }
+        : item,
+    ));
+    setPhotoUploadError(null);
+  }
+
   async function handleSubmit() {
     if (!canSubmit || submitInFlightRef.current) return;
     submitInFlightRef.current = true;
@@ -149,31 +184,52 @@ export default function ProofForm({
     tapHaptic();
     setError(null);
     setPhotoUploadError(null);
-    let uploadWarning: string | undefined;
-    let photoPath: string | undefined;
+    let proofPhotos = photos;
 
-    if (photo) {
+    if (photos.length > 0) {
       setPhase('uploading');
-      try {
-        const upload = await uploadProofPhoto(photo.local_uri, questId);
-        if (upload.error || !upload.path) {
-          uploadWarning = upload.error ?? 'Photo upload failed.';
-          setPhotoUploadError(uploadWarning);
-          warningHaptic();
-        } else {
-          photoPath = upload.path;
+      const nextPhotos: ProofPhotoMetadata[] = [];
+
+      for (const item of photos) {
+        if (item.storage_path) {
+          nextPhotos.push({ ...item, uploaded: true, local_only: false, upload_status: 'uploaded' });
+          continue;
         }
-      } catch (uploadError) {
-        uploadWarning = uploadError instanceof Error ? uploadError.message : 'Photo upload failed.';
-        setPhotoUploadError(uploadWarning);
-        warningHaptic();
+
+        setPhotos((current) => current.map((photoItem) =>
+          photoItem.id === item.id ? { ...photoItem, upload_status: 'uploading', upload_error: undefined } : photoItem,
+        ));
+
+        try {
+          const upload = await uploadProofPhoto(item.local_uri, questId, item.id);
+          if (upload.error || !upload.path) {
+            const uploadWarning = upload.error ?? 'Evidence upload failed.';
+            nextPhotos.push(buildPhotoResult(item, undefined, uploadWarning));
+            warningHaptic();
+          } else {
+            nextPhotos.push(buildPhotoResult(item, upload.path));
+          }
+        } catch (uploadError) {
+          const uploadWarning = uploadError instanceof Error ? uploadError.message : 'Evidence upload failed.';
+          nextPhotos.push(buildPhotoResult(item, undefined, uploadWarning));
+          warningHaptic();
+        }
       }
+
+      proofPhotos = nextPhotos;
+      setPhotos(proofPhotos);
     }
 
     setPhase('submitting');
     const timerSeconds = currentTimerSeconds;
     const proofNote = note.trim();
-    const proofPhoto = buildPhotoResult(photo, photoPath, uploadWarning);
+    const uploadedPhotos = proofPhotos.filter((item) => item.storage_path);
+    const primaryPhoto = uploadedPhotos[0] ?? proofPhotos[0];
+    const photoPath = uploadedPhotos[0]?.storage_path;
+    const failedUploadCount = proofPhotos.filter((item) => item.upload_status === 'failed').length;
+    if (failedUploadCount > 0) {
+      setPhotoUploadError(`${failedUploadCount} evidence upload(s) stayed local.`);
+    }
     let response: {
       decision: string;
       reasoning: string;
@@ -190,7 +246,8 @@ export default function ProofForm({
         quest_id: questId,
         note: proofNote,
         photo_path: photoPath,
-        photo_metadata: proofPhoto,
+        photo_metadata: primaryPhoto,
+        evidence_items: proofPhotos,
         timer_seconds: timerSeconds,
         client_proof_rules: {
           strictness_label: proofChecklist.strictnessLabel,
@@ -225,8 +282,11 @@ export default function ProofForm({
       suggested_next_proof: response.suggested_next_proof ?? getFallbackSuggestion(proofQuality),
       note: proofNote,
       timer_seconds: timerSeconds,
-      has_local_photo: Boolean(proofPhoto),
-      photo: proofPhoto,
+      has_local_photo: proofPhotos.length > 0,
+      photo: primaryPhoto,
+      photos: proofPhotos,
+      evidence_items: proofPhotos,
+      evidence_count: proofPhotos.length,
       proof_submission_id: response.proof_submission_id,
       attempt_number: response.attempt_number,
       review_source: 'ai',
@@ -253,8 +313,11 @@ export default function ProofForm({
       suggested_next_proof: 'Use System proof check later for stronger feedback and cleaner proof memory.',
       note: note.trim(),
       timer_seconds: currentTimerSeconds,
-      has_local_photo: Boolean(photo),
-      photo: buildPhotoResult(photo, undefined, photoUploadError ?? undefined),
+      has_local_photo: photos.length > 0,
+      photo: photos[0],
+      photos,
+      evidence_items: photos,
+      evidence_count: photos.length,
       attempt_number: 1,
       review_source: 'local_rule' as const,
     };
@@ -321,11 +384,14 @@ export default function ProofForm({
           canEdit={canEdit}
           canUsePhoto={Boolean(picker)}
           canUseCamera={Boolean(picker?.launchCameraAsync)}
-          photo={photo}
+          photos={photos}
+          maxEvidenceItems={MAX_EVIDENCE_ITEMS}
           onNoteChange={setNote}
           onTimerMinutesChange={(value) => setTimerMinutes(sanitizeMinutesInput(value))}
           onTakePhoto={handleTakePhoto}
           onPickPhoto={handlePickPhoto}
+          onRemovePhoto={handleRemovePhoto}
+          onRetryPhoto={handleRetryPhoto}
         />
       ) : null}
 
@@ -376,9 +442,12 @@ function getPhotoMetadata(result: any, source: ProofPhotoMetadata['source']): Pr
   if (!uri) return null;
 
   return {
+    id: createEvidenceId(),
+    type: 'image',
     local_uri: uri,
     uploaded: false,
     local_only: true,
+    upload_status: 'local',
     source,
     picked_at: Date.now(),
     width: typeof asset.width === 'number' ? asset.width : undefined,
@@ -389,20 +458,32 @@ function getPhotoMetadata(result: any, source: ProofPhotoMetadata['source']): Pr
   };
 }
 
+function getPhotoMetadataList(result: any, source: ProofPhotoMetadata['source'], limit: number): ProofPhotoMetadata[] {
+  const assets: unknown[] = Array.isArray(result?.assets) ? result.assets : [result];
+
+  return assets
+    .slice(0, Math.max(0, limit))
+    .map((asset: unknown) => getPhotoMetadata(asset, source))
+    .filter((item): item is ProofPhotoMetadata => item !== null);
+}
+
 function buildPhotoResult(
-  photo: ProofPhotoMetadata | null,
+  photo: ProofPhotoMetadata,
   storagePath?: string,
   uploadError?: string,
-): ProofPhotoMetadata | undefined {
-  if (!photo) return undefined;
-
+): ProofPhotoMetadata {
   return {
     ...photo,
     storage_path: storagePath,
     uploaded: Boolean(storagePath),
     local_only: !storagePath,
+    upload_status: storagePath ? 'uploaded' : uploadError ? 'failed' : 'local',
     upload_error: uploadError,
   };
+}
+
+function createEvidenceId() {
+  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
 function getFallbackQuality(decision: string): ProofQuality {

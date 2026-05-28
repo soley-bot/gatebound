@@ -202,6 +202,7 @@ export const defaultTitles: Title[] = [
     unlocked: false,
     desc: 'Granted by a 7-day completion streak.',
     effect: '+5% EXP on accepted quests.',
+    effectType: 'mechanical',
     origin: 'core',
   },
   {
@@ -210,7 +211,8 @@ export const defaultTitles: Title[] = [
     icon: '◇',
     unlocked: false,
     desc: 'Granted after recovering from repeated failed quests.',
-    effect: 'Small resistance to in-app penalties.',
+    effect: 'Equipped: -1 HP damage from unshielded failures and resets.',
+    effectType: 'mechanical',
     origin: 'core',
   },
   {
@@ -219,7 +221,8 @@ export const defaultTitles: Title[] = [
     icon: '◐',
     unlocked: false,
     desc: 'Granted by completing late-night quest sets.',
-    effect: 'Improves time-related skill tuning.',
+    effect: 'Identity title. Marks late-cycle momentum; no stat mutation in v1.',
+    effectType: 'identity',
     origin: 'core',
   },
   {
@@ -228,7 +231,8 @@ export const defaultTitles: Title[] = [
     icon: '✧',
     unlocked: false,
     desc: 'Granted by a strong proof acceptance streak.',
-    effect: 'Improves proof leniency slightly.',
+    effect: 'Identity title. Marks strong proof habits; proof rules stay deterministic.',
+    effectType: 'identity',
     origin: 'core',
   },
 ];

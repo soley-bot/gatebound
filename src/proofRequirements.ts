@@ -17,6 +17,7 @@ export type ProofEvidenceInput = {
   note?: string;
   timerSeconds?: number;
   hasPhoto?: boolean;
+  photoCount?: number;
 };
 
 export type ProofChecklistItem = {
@@ -46,7 +47,8 @@ export function buildProofChecklist(
   const joined = `${input.title ?? ''} ${input.description ?? ''} ${requirements.join(' ')}`.toLowerCase();
   const noteText = evidence.note?.trim() ?? '';
   const timerSeconds = Number.isFinite(evidence.timerSeconds) ? Math.max(0, Number(evidence.timerSeconds)) : 0;
-  const hasPhoto = Boolean(evidence.hasPhoto);
+  const photoCount = Number.isFinite(evidence.photoCount) ? Math.max(0, Math.trunc(Number(evidence.photoCount))) : 0;
+  const hasPhoto = Boolean(evidence.hasPhoto) || photoCount > 0;
   const hardOrHighStake = input.difficulty === 'hard' || input.difficulty === 'boss' || (input.stake ?? 0) >= 4;
   const retryNeedsProof = input.previousDecision === 'rejected'
     || input.previousDecision === 'needs_more_evidence'
@@ -90,8 +92,8 @@ export function buildProofChecklist(
       key: 'photo',
       label: postLikeQuest || photoIntent ? 'Photo or screenshot' : 'Photo',
       detail: photoLevel === 'required'
-        ? 'Attach a screenshot or photo that shows the finished work.'
-        : 'Attach one if it makes the result easier to judge.',
+        ? 'Attach at least one screenshot or photo that shows the finished work. Up to 3 images can support the proof.'
+        : 'Attach up to 3 images if they make the result easier to judge.',
       level: photoLevel,
       satisfied: hasPhoto,
       missingText: 'Attach a photo or screenshot.',

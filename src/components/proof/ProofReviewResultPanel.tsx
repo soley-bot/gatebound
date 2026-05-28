@@ -23,6 +23,9 @@ export function ProofReviewResultPanel({
     <View style={[styles.resultBlock, { borderColor: resultBorderColor }]}>
       <ProofStatusPill decision={result.decision} quality={result.quality} />
       <Text style={styles.resultReasoning}>{result.reasoning}</Text>
+      <Text style={styles.evidenceSummary}>
+        EVIDENCE / {result.evidence_count} item(s) / {result.evidence_items.some((item) => item.storage_path) ? 'uploaded proof present' : 'local only'}
+      </Text>
       <Text style={styles.resultGuidance}>{resultStatus.guidance}</Text>
       {result.suggested_next_proof ? (
         <View style={styles.nextProofBox}>
@@ -81,6 +84,12 @@ const styles = StyleSheet.create({
     fontFamily: 'JetBrainsMono_400Regular',
     fontSize: 11,
     lineHeight: 16,
+  },
+  evidenceSummary: {
+    color: 'rgba(186, 230, 253, 0.62)',
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 10,
+    letterSpacing: 0,
   },
   nextProofBox: {
     borderTopWidth: 1,

@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { ProofPhotoMetadata } from './types';
 
@@ -12,11 +12,14 @@ type Props = {
   canEdit: boolean;
   canUsePhoto: boolean;
   canUseCamera: boolean;
-  photo: ProofPhotoMetadata | null;
+  photos: ProofPhotoMetadata[];
+  maxEvidenceItems: number;
   onNoteChange: (value: string) => void;
   onTimerMinutesChange: (value: string) => void;
   onTakePhoto: () => void;
   onPickPhoto: () => void;
+  onRemovePhoto: (id: string) => void;
+  onRetryPhoto: (id: string) => void;
 };
 
 export function ProofDraftPanel({
@@ -29,12 +32,17 @@ export function ProofDraftPanel({
   canEdit,
   canUsePhoto,
   canUseCamera,
-  photo,
+  photos,
+  maxEvidenceItems,
   onNoteChange,
   onTimerMinutesChange,
   onTakePhoto,
   onPickPhoto,
+  onRemovePhoto,
+  onRetryPhoto,
 }: Props) {
+  const canAttachMore = canEdit && photos.length < maxEvidenceItems;
+
   return (
     <>
       <View style={styles.templateBox}>
@@ -79,13 +87,16 @@ export function ProofDraftPanel({
       </View>
 
       <View style={styles.field}>
-        <Text style={styles.fieldLabel}>[ PHOTO ]</Text>
+        <View style={styles.evidenceHeader}>
+          <Text style={styles.fieldLabel}>[ EVIDENCE ]</Text>
+          <Text style={styles.evidenceCount}>{photos.length}/{maxEvidenceItems}</Text>
+        </View>
         {canUsePhoto ? (
           <View style={styles.photoActions}>
             <Pressable
               onPress={onTakePhoto}
-              disabled={!canEdit || !canUseCamera}
-              style={({ pressed }) => [styles.ghostButton, styles.photoButton, pressed && styles.pressed]}
+              disabled={!canAttachMore || !canUseCamera}
+              style={({ pressed }) => [styles.ghostButton, styles.photoButton, (!canAttachMore || !canUseCamera) && styles.disabledButton, pressed && styles.pressed]}
             >
               <Text style={styles.ghostButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
                 CAMERA
@@ -93,8 +104,8 @@ export function ProofDraftPanel({
             </Pressable>
             <Pressable
               onPress={onPickPhoto}
-              disabled={!canEdit}
-              style={({ pressed }) => [styles.ghostButton, styles.photoButton, pressed && styles.pressed]}
+              disabled={!canAttachMore}
+              style={({ pressed }) => [styles.ghostButton, styles.photoButton, !canAttachMore && styles.disabledButton, pressed && styles.pressed]}
             >
               <Text style={styles.ghostButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
                 GALLERY
@@ -107,14 +118,59 @@ export function ProofDraftPanel({
             <Text style={styles.lockedSub}>Install expo-image-picker</Text>
           </View>
         )}
-        {photo ? (
-          <Text style={styles.helper} numberOfLines={1}>
-            {photo.storage_path ? 'Photo uploaded.' : 'Photo ready locally.'}
-          </Text>
+        <Text style={styles.helper}>
+          Attach up to {maxEvidenceItems} local images. Uploaded images are private proof files.
+        </Text>
+        {photos.length > 0 ? (
+          <View style={styles.evidenceList}>
+            {photos.map((photo, index) => (
+              <View key={photo.id} style={styles.evidenceRow}>
+                {photo.local_uri ? (
+                  <Image source={{ uri: photo.local_uri }} style={styles.evidenceThumb} />
+                ) : (
+                  <View style={styles.evidenceThumbFallback}>
+                    <Text style={styles.evidenceThumbText}>{index + 1}</Text>
+                  </View>
+                )}
+                <View style={styles.evidenceBody}>
+                  <Text style={styles.evidenceLabel} numberOfLines={1}>
+                    {photo.source.toUpperCase()} / {getEvidenceStatusLabel(photo)}
+                  </Text>
+                  <Text style={styles.evidenceMeta} numberOfLines={1}>
+                    {photo.storage_path ? 'Uploaded proof object' : photo.local_only ? 'Local on this phone' : 'Waiting for upload'}
+                  </Text>
+                  {photo.upload_error ? <Text style={styles.evidenceError} numberOfLines={1}>{photo.upload_error}</Text> : null}
+                </View>
+                {photo.upload_status === 'failed' ? (
+                  <Pressable
+                    onPress={() => onRetryPhoto(photo.id)}
+                    disabled={!canEdit}
+                    style={({ pressed }) => [styles.evidenceAction, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.evidenceActionText}>RETRY</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  onPress={() => onRemovePhoto(photo.id)}
+                  disabled={!canEdit}
+                  style={({ pressed }) => [styles.evidenceAction, pressed && styles.pressed]}
+                >
+                  <Text style={styles.evidenceActionText}>REMOVE</Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
         ) : null}
       </View>
     </>
   );
+}
+
+function getEvidenceStatusLabel(photo: ProofPhotoMetadata) {
+  if (photo.upload_status === 'uploaded') return 'UPLOADED';
+  if (photo.upload_status === 'uploading') return 'UPLOADING';
+  if (photo.upload_status === 'failed') return 'UPLOAD FAILED';
+  return 'LOCAL';
 }
 
 const styles = StyleSheet.create({
@@ -173,6 +229,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
   },
+  evidenceHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  evidenceCount: {
+    color: '#FDE68A',
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 10,
+    letterSpacing: 0,
+  },
   photoButton: {
     flex: 1,
   },
@@ -188,6 +256,76 @@ const styles = StyleSheet.create({
     color: '#BAE6FD',
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 11,
+    letterSpacing: 0,
+  },
+  disabledButton: {
+    opacity: 0.46,
+  },
+  evidenceList: {
+    gap: 7,
+    marginTop: 4,
+  },
+  evidenceRow: {
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.22)',
+    backgroundColor: 'rgba(2, 10, 24, 0.5)',
+    minHeight: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 7,
+  },
+  evidenceThumb: {
+    width: 40,
+    height: 40,
+    backgroundColor: 'rgba(7, 24, 48, 0.9)',
+  },
+  evidenceThumbFallback: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.32)',
+    backgroundColor: 'rgba(7, 24, 48, 0.9)',
+  },
+  evidenceThumbText: {
+    color: '#BAE6FD',
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 12,
+  },
+  evidenceBody: {
+    flex: 1,
+    minWidth: 0,
+  },
+  evidenceLabel: {
+    color: '#DBF3FF',
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 10,
+  },
+  evidenceMeta: {
+    marginTop: 2,
+    color: 'rgba(186, 230, 253, 0.52)',
+    fontFamily: 'JetBrainsMono_400Regular',
+    fontSize: 9,
+  },
+  evidenceError: {
+    marginTop: 2,
+    color: '#FF5C72',
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 9,
+  },
+  evidenceAction: {
+    minHeight: 30,
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.26)',
+    paddingHorizontal: 7,
+  },
+  evidenceActionText: {
+    color: '#BAE6FD',
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 8,
     letterSpacing: 0,
   },
   lockedAttachment: {

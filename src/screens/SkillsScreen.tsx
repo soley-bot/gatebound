@@ -55,12 +55,16 @@ const fonts = {
 export default function SkillsScreen({
   game,
   onUseSkill,
+  onEquipTitle,
 }: {
   game: GameState;
   onUseSkill: (skillKey: SkillKey, questId?: string) => void;
+  onEquipTitle: (titleKey: string) => void;
 }) {
   const activeSkills = game.skills.filter((skill) => skill.type === 'active');
-  const equippedTitle = game.titles.find((title) => title.unlocked);
+  const passiveSkills = game.skills.filter((skill) => skill.type === 'passive' && skill.unlocked);
+  const equippedTitle = game.titles.find((title) => title.key === game.equippedTitleKey && title.unlocked)
+    ?? game.titles.find((title) => title.unlocked);
   const pendingQuests = game.quests.filter((quest) => quest.status === 'pending');
   const [selectedSection, setSelectedSection] = useState<SkillSection>('class');
   const [targetingSkill, setTargetingSkill] = useState<SkillKey | null>(null);
@@ -114,7 +118,7 @@ export default function SkillsScreen({
     },
     skills: {
       label: 'ACTIVE SKILLS',
-      value: `${unlockedSkills}/${activeSkills.length} unlocked`,
+      value: `${unlockedSkills}/${activeSkills.length} active / ${passiveSkills.length} passive`,
       meta: 'LIST',
     },
     equipped: {
@@ -135,6 +139,8 @@ export default function SkillsScreen({
       : 0;
     const blockedReason = !skill.unlocked
       ? `LOCKED / ${skill.unlockRequirement}`
+      : skill.type !== 'active'
+      ? 'PASSIVE / ALWAYS ON'
       : onCooldown
       ? `COOLDOWN / ${cooldownRemaining}m`
       : recoveredMp < effectiveCost
@@ -328,6 +334,41 @@ export default function SkillsScreen({
                 </Pressable>
               );
             })}
+            {passiveSkills.length > 0 ? (
+              <Text style={styles.passiveSectionLabel}>PASSIVE ARTIFACTS</Text>
+            ) : null}
+            {passiveSkills.map((skill) => {
+              const branch = getSkillBranchFlavor(skill);
+              return (
+                <Pressable
+                  key={skill.key}
+                  onPress={() => setSelectedArtifact({ kind: 'skill', key: skill.key })}
+                  style={({ pressed }) => [
+                    styles.artifactSkillRow,
+                    styles.passiveSkillRow,
+                    pressed && styles.artifactPressed,
+                  ]}
+                >
+                  <PulseIconFrame active={false} style={styles.activeSkillIcon}>
+                    <SystemIcon name={getSkillIconName(skill)} size={21} color="#FDE68A" />
+                  </PulseIconFrame>
+                  <View style={styles.artifactTileBody}>
+                    <View style={styles.artifactLineTop}>
+                      <Text style={styles.skillName} numberOfLines={1}>{skill.name} / PASSIVE</Text>
+                      <Text style={styles.artifactState}>ON</Text>
+                    </View>
+                    <View style={styles.skillBranchRow}>
+                      <Text style={styles.skillBranchName} numberOfLines={1}>{branch.name}</Text>
+                      <Text style={styles.skillBranchTag} numberOfLines={1}>{branch.badge}</Text>
+                    </View>
+                    <Text style={styles.artifactMeta} numberOfLines={1}>
+                      {skill.desc.replace(/^Passive\.\s*/i, '')}
+                    </Text>
+                  </View>
+                  <SystemIcon name="chevron-right" size={18} color="rgba(186, 230, 253, 0.48)" />
+                </Pressable>
+              );
+            })}
           </View>
         </Panel>
       ) : null}
@@ -354,6 +395,10 @@ export default function SkillsScreen({
           game={game}
           artifact={{ kind: 'title', item: selectedTitle }}
           onClose={() => setSelectedArtifact(null)}
+          onEquipTitle={(titleKey) => {
+            onEquipTitle(titleKey);
+            setSelectedArtifact(null);
+          }}
         />
       ) : null}
 
@@ -668,6 +713,18 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.14,
     shadowRadius: 12,
+  },
+  passiveSkillRow: {
+    borderColor: 'rgba(253, 230, 138, 0.24)',
+    backgroundColor: 'rgba(253, 230, 138, 0.06)',
+  },
+  passiveSectionLabel: {
+    marginTop: 4,
+    color: 'rgba(253, 230, 138, 0.74)',
+    fontFamily: fonts.monoBold,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0,
   },
   artifactTileBody: {
     flex: 1,

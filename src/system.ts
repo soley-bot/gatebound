@@ -18,6 +18,7 @@ import type {
   PenaltyDetails,
   PressureLevel,
   Profile,
+  ProofEvidenceItem,
   ProofDecision,
   ProofStyle,
   ProofType,
@@ -153,6 +154,7 @@ export type {
   PenaltyDetails,
   PressureLevel,
   Profile,
+  ProofEvidenceItem,
   ProofDecision,
   ProofStyle,
   ProofType,
@@ -184,9 +186,53 @@ export type {
 
 
 export const AWAKENING_QUEST_ID = 'awakening-trial-declare-gate';
+const BASE_RESOURCE_MAX = 100;
+const HP_PER_VIT = 5;
+const MP_PER_INT = 3;
+const STAMINA_PER_AGI = 3;
+const STAMINA_PER_STR = 2;
+const STAMINA_RECOVERY_PER_HOUR = 12;
+const COMPLETION_STAMINA_COST = 6;
 
 function capLogs(logs: LogEntry[]): LogEntry[] {
   return logs.length > LOG_CAP ? logs.slice(0, LOG_CAP) : logs;
+}
+
+function getResourceCaps(stateOrStats: Pick<GameState, 'stats'> | Stat[]) {
+  const stats = Array.isArray(stateOrStats) ? stateOrStats : stateOrStats.stats;
+  const value = (key: StatKey) => stats.find((stat) => stat.key === key)?.value ?? 0;
+
+  return {
+    maxHp: BASE_RESOURCE_MAX + Math.max(0, value('VIT') - 1) * HP_PER_VIT,
+    maxMp: BASE_RESOURCE_MAX + Math.max(0, value('INT') - 1) * MP_PER_INT,
+    maxStamina: BASE_RESOURCE_MAX
+      + Math.max(0, value('AGI') - 1) * STAMINA_PER_AGI
+      + Math.max(0, value('STR') - 1) * STAMINA_PER_STR,
+  };
+}
+
+function applyFreshResourceCaps<T extends Pick<GameState, 'stats'>>(state: T) {
+  const caps = getResourceCaps(state.stats);
+
+  return {
+    ...state,
+    ...caps,
+    hp: caps.maxHp,
+    mp: caps.maxMp,
+    stamina: caps.maxStamina,
+  };
+}
+
+function calculateHpDamage(state: GameState, baseDamage: number) {
+  const vitality = getStatValue(state, 'VIT');
+  const titleReduction = state.equippedTitleKey === 'IRON_WILL' ? 1 : 0;
+  const reduction = Math.min(Math.max(0, baseDamage - 1), Math.floor(vitality / 10) + titleReduction);
+
+  return Math.max(1, baseDamage - reduction);
+}
+
+function spendStamina(state: GameState, amount: number) {
+  return Math.max(0, state.stamina - Math.max(0, amount));
 }
 
 export function createEmptyState(): GameState {
@@ -208,6 +254,9 @@ export function createEmptyState(): GameState {
     maxHp: 100,
     mp: 100,
     maxMp: 100,
+    stamina: 100,
+    maxStamina: 100,
+    equippedTitleKey: null,
     activeTab: 'Status',
     scanComplete: false,
     questCycle: 0,
@@ -241,7 +290,7 @@ export function initializeProfile(profile: Profile): GameState {
   const systemProtocol = createSystemProtocol(normalizedProfile, stats);
   const quests = generateQuests(normalizedProfile, 1, stats);
 
-  return {
+  return recalculateDerivedState(applyFreshResourceCaps({
     ...base,
     profile: normalizedProfile,
     systemProtocol,
@@ -254,7 +303,7 @@ export function initializeProfile(profile: Profile): GameState {
       createLog('SYS', 'PROFILE SCAN COMPLETE. Parameters recorded.'),
       createLog('AI', `User ${normalizedProfile.name}. First quests created for ${normalizedProfile.focus}.`),
     ]),
-  };
+  }));
 }
 
 export function createAwakeningState(profile: Profile): GameState {
@@ -302,7 +351,7 @@ export function createAwakeningState(profile: Profile): GameState {
     },
   };
 
-  return recalculateDerivedState({
+  return recalculateDerivedState(applyFreshResourceCaps({
     ...base,
     profile: normalizedProfile,
     systemProtocol,
@@ -316,7 +365,7 @@ export function createAwakeningState(profile: Profile): GameState {
       createLog('SYS', 'AWAKENING TRIAL OPENED. Submit one proof to declare your gate.'),
       createLog('AI', 'The System will not assign a full quest load until it observes the first signal.'),
     ],
-  });
+  }));
 }
 
 export function initializeProfileWithQuests(
@@ -333,7 +382,7 @@ export function initializeProfileWithQuests(
   const dueAt = calculateCycleDeadline(Date.now(), normalizedProfile.dailyMinutes);
   const quests = generatedQuests.map((quest, index) => createQuestFromGeneratedInput(quest, 1, index, dueAt));
 
-  return recalculateDerivedState({
+  return recalculateDerivedState(applyFreshResourceCaps({
     ...base,
     profile: normalizedProfile,
     systemProtocol,
@@ -346,7 +395,7 @@ export function initializeProfileWithQuests(
       createLog('AI', `System quests created. ${quests.length} quest(s) received from The System.`),
       createLog('SYS', 'PROFILE SCAN COMPLETE. Remote parameters recorded.'),
     ],
-  });
+  }));
 }
 
 export function createQuestFromGeneratedInput(
@@ -476,7 +525,7 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
     xp: nextXp,
     level: nextLevel,
     hp: Math.min(state.maxHp, state.hp + 3),
-    mp: Math.max(0, state.mp - 4),
+    stamina: spendStamina(state, COMPLETION_STAMINA_COST),
     activeEffects: {
       ...state.activeEffects,
       overdriveCharges: Math.max(0, state.activeEffects.overdriveCharges - 1),
@@ -550,6 +599,76 @@ export function recordProofReview(
   };
 }
 
+function normalizeProofEvidenceItems(
+  input: unknown,
+  legacyPhotoPath?: string,
+  legacyHasLocalPhoto?: boolean,
+): ProofEvidenceItem[] {
+  const source = Array.isArray(input) ? input : [];
+  const items = source
+    .map((raw, index) => normalizeProofEvidenceItem(raw, index))
+    .filter((item): item is ProofEvidenceItem => item !== null)
+    .slice(0, 3);
+
+  if (items.length > 0) return items;
+
+  const trimmedPath = typeof legacyPhotoPath === 'string' ? legacyPhotoPath.trim() : '';
+  if (!trimmedPath && !legacyHasLocalPhoto) return [];
+
+  return [{
+    id: trimmedPath ? `legacy-${trimmedPath}` : `legacy-local-${Date.now()}`,
+    type: 'image',
+    storage_path: trimmedPath || undefined,
+    uploaded: Boolean(trimmedPath),
+    local_only: !trimmedPath,
+    upload_status: trimmedPath ? 'uploaded' : 'local',
+    source: 'library',
+    picked_at: Date.now(),
+  }];
+}
+
+function normalizeProofEvidenceItem(raw: unknown, index: number): ProofEvidenceItem | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const item = raw as Partial<ProofEvidenceItem> & Record<string, unknown>;
+  const localUri = typeof item.local_uri === 'string' && item.local_uri.trim().length > 0
+    ? item.local_uri.trim()
+    : undefined;
+  const storagePath = typeof item.storage_path === 'string' && item.storage_path.trim().length > 0
+    ? item.storage_path.trim()
+    : undefined;
+
+  if (!localUri && !storagePath) return null;
+
+  const uploadStatus = item.upload_status === 'uploaded'
+    || item.upload_status === 'uploading'
+    || item.upload_status === 'failed'
+    || item.upload_status === 'local'
+    ? item.upload_status
+    : storagePath
+    ? 'uploaded'
+    : 'local';
+
+  return {
+    id: typeof item.id === 'string' && item.id.trim().length > 0
+      ? item.id.trim()
+      : `${Date.now()}-${index}`,
+    type: 'image',
+    ...(localUri ? { local_uri: localUri } : {}),
+    ...(storagePath ? { storage_path: storagePath } : {}),
+    uploaded: typeof item.uploaded === 'boolean' ? item.uploaded : Boolean(storagePath),
+    local_only: typeof item.local_only === 'boolean' ? item.local_only : !storagePath,
+    upload_status: uploadStatus,
+    source: item.source === 'camera' || item.source === 'library' ? item.source : 'library',
+    picked_at: Number.isFinite(item.picked_at) ? Number(item.picked_at) : Date.now(),
+    ...(Number.isFinite(item.width) ? { width: Math.max(0, Math.trunc(Number(item.width))) } : {}),
+    ...(Number.isFinite(item.height) ? { height: Math.max(0, Math.trunc(Number(item.height))) } : {}),
+    ...(typeof item.file_name === 'string' ? { file_name: item.file_name.slice(0, 120) } : {}),
+    ...(Number.isFinite(item.file_size) ? { file_size: Math.max(0, Math.trunc(Number(item.file_size))) } : {}),
+    ...(typeof item.mime_type === 'string' ? { mime_type: item.mime_type.slice(0, 80) } : {}),
+    ...(typeof item.upload_error === 'string' ? { upload_error: item.upload_error.slice(0, 180) } : {}),
+  };
+}
+
 function applyProofToQuest(
   quest: Quest,
   proof: QuestCompletionProof | undefined,
@@ -564,6 +683,19 @@ function applyProofToQuest(
     };
   }
 
+  const evidenceItems = normalizeProofEvidenceItems(
+    proof.evidenceItems,
+    proof.photoPath ?? quest.proofPhotoPath,
+    proof.hasLocalPhoto ?? quest.hasLocalPhoto,
+  );
+  const proofPhotoPath = proof.photoPath?.trim()
+    || evidenceItems.find((item) => item.storage_path)?.storage_path
+    || quest.proofPhotoPath;
+  const hasLocalPhoto = proof.hasLocalPhoto
+    ?? (evidenceItems.length > 0
+      ? evidenceItems.some((item) => item.local_only || item.upload_status !== 'uploaded')
+      : quest.hasLocalPhoto);
+
   return {
     ...quest,
     proofDecision: proof.decision ?? fallbackDecision,
@@ -574,8 +706,10 @@ function applyProofToQuest(
     proofSource: proof.reviewSource ?? quest.proofSource,
     proofSubmissionId: proof.proofSubmissionId ?? quest.proofSubmissionId,
     proofAttemptCount: proof.attemptNumber ?? quest.proofAttemptCount,
-    proofPhotoPath: proof.photoPath?.trim() || quest.proofPhotoPath,
-    hasLocalPhoto: proof.hasLocalPhoto ?? quest.hasLocalPhoto,
+    proofPhotoPath,
+    hasLocalPhoto,
+    proofEvidenceItems: evidenceItems.length > 0 ? evidenceItems : quest.proofEvidenceItems,
+    proofEvidenceCount: proof.evidenceCount ?? (evidenceItems.length > 0 ? evidenceItems.length : quest.proofEvidenceCount),
     proofReviewedAt: proof.reviewedAt ?? timestamp,
   };
 }
@@ -626,8 +760,8 @@ export function failQuest(state: GameState, questId: string): GameState {
     unallocatedStatPoints: nextAllocation.unallocatedStatPoints,
     unallocatedSkillPoints: nextAllocation.unallocatedSkillPoints,
     pendingAllocation: nextAllocation.pendingAllocation,
-    hp: Math.max(1, state.hp - quest.stake * 7),
-    mp: Math.max(0, state.mp - quest.stake * 5),
+    hp: Math.max(1, state.hp - calculateHpDamage(state, quest.stake * 7)),
+    stamina: spendStamina(state, quest.stake * 4),
     dailyStreak: 0,
     proofStreak: 0,
     bossStreak: quest.difficulty === 'boss' ? 0 : state.bossStreak,
@@ -663,6 +797,8 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
   const unshieldedQuests = pendingQuests.slice(shieldedCount);
   const failedBossQuest = pendingQuests.some((quest) => quest.difficulty === 'boss');
   const appliedPenaltyXp = unshieldedQuests.reduce((sum, quest) => sum + calculateQuestPenalty(state, quest), 0);
+  const hpDamage = unshieldedQuests.reduce((sum) => sum + calculateHpDamage(state, 8), 0);
+  const staminaDamage = unshieldedQuests.length * 5;
   const nextXp = Math.max(0, state.xp - appliedPenaltyXp);
   const nextLevel = calculateLevel(nextXp);
   const nextAllocation = clearAllocationAfterLevelDrop(state, nextLevel);
@@ -698,8 +834,8 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
     unallocatedStatPoints: nextAllocation.unallocatedStatPoints,
     unallocatedSkillPoints: nextAllocation.unallocatedSkillPoints,
     pendingAllocation: nextAllocation.pendingAllocation,
-    hp: Math.max(1, state.hp - pendingQuests.length * 8),
-    mp: Math.max(0, state.mp - pendingQuests.length * 6),
+    hp: hpDamage > 0 ? Math.max(1, state.hp - hpDamage) : state.hp,
+    stamina: spendStamina(state, staminaDamage),
     activeEffects: {
       ...state.activeEffects,
       shieldCharges: Math.max(0, state.activeEffects.shieldCharges - pendingQuests.length),
@@ -749,7 +885,7 @@ function closeOverduePendingQuests(state: GameState, timestamp: number): GameSta
 }
 
 export function useSkill(state: GameState, skillKey: SkillKey, questId?: string, timestamp = Date.now()): GameState {
-  const settledState = recoverMp(closeOverduePendingQuests(state, timestamp), timestamp);
+  const settledState = recoverResources(closeOverduePendingQuests(state, timestamp), timestamp);
   const skill = settledState.skills.find((item) => item.key === skillKey);
 
   if (!skill || !skill.unlocked) {
@@ -770,6 +906,17 @@ export function useSkill(state: GameState, skillKey: SkillKey, questId?: string,
 
   const mpCost = calculateSkillMpCost(settledState, skill);
   const cooldownHours = calculateSkillCooldownHours(settledState, skill);
+  const targetQuest = skillKey === 'BREAKDOWN' || skillKey === 'REROLL'
+    ? getPendingSkillTarget(settledState, questId)
+    : undefined;
+
+  if ((skillKey === 'BREAKDOWN' || skillKey === 'REROLL') && !targetQuest) {
+    return settledState;
+  }
+
+  if (skillKey === 'TIME_EXTEND' && !settledState.quests.some((quest) => quest.status === 'pending')) {
+    return settledState;
+  }
 
   if (settledState.mp < mpCost) {
     throw new Error(`Not enough MP for ${skillKey}.`);
@@ -807,28 +954,25 @@ export function useSkill(state: GameState, skillKey: SkillKey, questId?: string,
   }
 
   if (skillKey === 'TIME_EXTEND') {
+    const extendHours = getTimeExtendHours(skill);
     nextState = {
       ...nextState,
       quests: nextState.quests.map((quest) =>
-        quest.status === 'pending' ? { ...quest, dueAt: quest.dueAt + 2 * 60 * 60 * 1000 } : quest,
+        quest.status === 'pending' ? { ...quest, dueAt: quest.dueAt + extendHours * 60 * 60 * 1000 } : quest,
       ),
-      logs: [createLog('SYS', 'TIME EXTEND ACCEPTED. Active deadlines moved by +2 hours.'), ...nextState.logs],
+      logs: [createLog('SYS', `TIME EXTEND ACCEPTED. Active deadlines moved by +${extendHours} hours.`), ...nextState.logs],
     };
   }
 
   if (skillKey === 'BREAKDOWN') {
-    const targetId = questId ?? nextState.quests.find((quest) => quest.status === 'pending')?.id;
+    const targetId = targetQuest?.id;
     nextState = {
       ...nextState,
       quests: nextState.quests.map((quest) =>
         quest.id === targetId && quest.status === 'pending'
           ? {
               ...quest,
-              breakdown: [
-                `Prepare the environment for ${quest.title}.`,
-                'Execute one focused block with distractions removed.',
-                'Submit proof before the failure window closes.',
-              ],
+              breakdown: buildBreakdownSteps(quest, skill.level),
             }
           : quest,
       ),
@@ -837,11 +981,11 @@ export function useSkill(state: GameState, skillKey: SkillKey, questId?: string,
   }
 
   if (skillKey === 'REROLL') {
-    const targetId = questId ?? nextState.quests.find((quest) => quest.status === 'pending')?.id;
+    const targetId = targetQuest?.id;
     nextState = {
       ...nextState,
       quests: nextState.quests.map((quest) =>
-        quest.id === targetId && quest.status === 'pending' ? createRerollQuest(quest, nextState.questCycle) : quest,
+        quest.id === targetId && quest.status === 'pending' ? createRerollQuest(quest, nextState.questCycle, skill.level) : quest,
       ),
       logs: [createLog('AI', 'Reroll complete. One quest was replaced with a smaller quest.'), ...nextState.logs],
     };
@@ -850,14 +994,48 @@ export function useSkill(state: GameState, skillKey: SkillKey, questId?: string,
   return recalculateDerivedState(nextState);
 }
 
-function recoverMp(state: GameState, timestamp: number): GameState {
-  if (getRecoveredMp(state, timestamp) === state.mp) {
+function getPendingSkillTarget(state: GameState, questId?: string) {
+  if (questId) {
+    return state.quests.find((quest) => quest.id === questId && quest.status === 'pending');
+  }
+
+  return state.quests.find((quest) => quest.status === 'pending');
+}
+
+function buildBreakdownSteps(quest: Quest, level: number) {
+  const steps = [
+    `Prepare the environment for ${quest.title}.`,
+    'Execute one focused block with distractions removed.',
+    'Submit proof before the failure window closes.',
+  ];
+
+  if (level >= 2) {
+    steps.splice(2, 0, 'Capture the finish state before moving to the next task.');
+  }
+
+  if (level >= 3) {
+    steps.splice(1, 0, 'Name the blocker and the smallest fallback action.');
+  }
+
+  return steps;
+}
+
+function getTimeExtendHours(skill: Skill) {
+  return Math.max(1, skill.level) * 2;
+}
+
+function recoverResources(state: GameState, timestamp: number): GameState {
+  const recoveredMp = getRecoveredMp(state, timestamp);
+  const recoveredStamina = getRecoveredStamina(state, timestamp);
+
+  if (recoveredMp === state.mp && recoveredStamina === state.stamina) {
     return { ...state, lastTickAt: timestamp };
   }
 
   return {
     ...state,
-    mp: getRecoveredMp(state, timestamp),
+    mp: recoveredMp,
+    stamina: recoveredStamina,
     lastTickAt: timestamp,
   };
 }
@@ -866,6 +1044,12 @@ export function getRecoveredMp(state: Pick<GameState, 'mp' | 'maxMp' | 'lastTick
   const lastTickAt = state.lastTickAt ?? timestamp;
   const elapsedHours = Math.floor(Math.max(0, timestamp - lastTickAt) / (60 * 60 * 1000));
   return Math.min(state.maxMp, state.mp + elapsedHours * 8);
+}
+
+export function getRecoveredStamina(state: Pick<GameState, 'stamina' | 'maxStamina' | 'lastTickAt'>, timestamp = Date.now()) {
+  const lastTickAt = state.lastTickAt ?? timestamp;
+  const elapsedHours = Math.floor(Math.max(0, timestamp - lastTickAt) / (60 * 60 * 1000));
+  return Math.min(state.maxStamina, state.stamina + elapsedHours * STAMINA_RECOVERY_PER_HOUR);
 }
 
 function hasActiveSkillHandler(skillKey: SkillKey) {
@@ -916,6 +1100,21 @@ function normalizeSavedQuest(raw: unknown, index: number): Quest | null {
   const difficulty = normalizeQuestDifficulty(quest.difficulty);
   const verify = normalizeQuestVerify(quest);
   const dueAt = normalizeQuestDueAt(quest.dueAt ?? quest.due_at);
+  const legacyProofPhotoPath = typeof quest.proofPhotoPath === 'string'
+    ? quest.proofPhotoPath
+    : typeof quest.proof_photo_path === 'string'
+    ? quest.proof_photo_path
+    : undefined;
+  const legacyHasLocalPhoto = typeof quest.hasLocalPhoto === 'boolean'
+    ? quest.hasLocalPhoto
+    : typeof quest.has_local_photo === 'boolean'
+    ? quest.has_local_photo
+    : undefined;
+  const evidenceItems = normalizeProofEvidenceItems(
+    quest.proofEvidenceItems ?? quest.proof_evidence_items ?? quest.evidence_items,
+    legacyProofPhotoPath,
+    legacyHasLocalPhoto,
+  );
 
   return {
     id: normalizeText(quest.id, `restored-quest-${index + 1}`),
@@ -938,8 +1137,9 @@ function normalizeSavedQuest(raw: unknown, index: number): Quest | null {
     ...(quest.proofSource === 'ai' || quest.proofSource === 'local' || quest.proofSource === 'local_rule' || quest.proofSource === 'legacy' ? { proofSource: quest.proofSource } : {}),
     ...(typeof quest.proofSubmissionId === 'string' ? { proofSubmissionId: quest.proofSubmissionId } : {}),
     ...(Number.isFinite(quest.proofAttemptCount) ? { proofAttemptCount: Math.max(0, Math.trunc(Number(quest.proofAttemptCount))) } : {}),
-    ...(typeof quest.proofPhotoPath === 'string' ? { proofPhotoPath: quest.proofPhotoPath } : {}),
-    ...(typeof quest.hasLocalPhoto === 'boolean' ? { hasLocalPhoto: quest.hasLocalPhoto } : {}),
+    ...(legacyProofPhotoPath ? { proofPhotoPath: legacyProofPhotoPath } : {}),
+    ...(typeof legacyHasLocalPhoto === 'boolean' ? { hasLocalPhoto: legacyHasLocalPhoto } : {}),
+    ...(evidenceItems.length > 0 ? { proofEvidenceItems: evidenceItems, proofEvidenceCount: evidenceItems.length } : {}),
     ...(Number.isFinite(quest.proofReviewedAt) ? { proofReviewedAt: Number(quest.proofReviewedAt) } : {}),
     ...(Array.isArray(quest.breakdown)
       ? { breakdown: quest.breakdown.map((item) => replaceHardStarterText(item)).filter(Boolean).slice(0, 6) }
@@ -1042,10 +1242,11 @@ export function getSkillEffectSummary(state: GameState, skillKey: SkillKey) {
     `AGI lowers cooldown (${cooldown}/${skill.cooldownHours}h).`,
   ];
 
-  if (skillKey === 'SHIELD') parts.push('VIT improves failure resistance.');
-  if (skillKey === 'OVERDRIVE') parts.push('STR improves execution pressure rewards.');
-  if (skillKey === 'BREAKDOWN') parts.push('SNS improves breakdown clarity.');
-  if (skillKey === 'TIME_EXTEND') parts.push('SNS improves deadline control.');
+  if (skillKey === 'SHIELD') parts.push(`Level ${skill.level} adds ${Math.max(1, skill.level)} shield charge(s). VIT lowers HP damage.`);
+  if (skillKey === 'OVERDRIVE') parts.push(`Level ${skill.level} stores ${Math.max(1, skill.level)} boosted completion charge(s).`);
+  if (skillKey === 'BREAKDOWN') parts.push(`Level ${skill.level} creates ${buildBreakdownSteps({ title: 'the quest' } as Quest, skill.level).length} execution step(s).`);
+  if (skillKey === 'TIME_EXTEND') parts.push(`Level ${skill.level} adds +${getTimeExtendHours(skill)} hours to pending deadlines.`);
+  if (skillKey === 'REROLL') parts.push(`Level ${skill.level} lowers replacement stake by ${Math.max(1, skill.level)}.`);
 
   return parts.join(' ');
 }
@@ -1061,8 +1262,18 @@ export function buildSystemContext(state: GameState) {
     protocol,
     rank: state.rank,
     level: state.level,
-    title: state.titles.find((title) => title.unlocked)?.name ?? 'UNRANKED HUNTER',
+    title: state.titles.find((title) => title.key === state.equippedTitleKey && title.unlocked)?.name
+      ?? state.titles.find((title) => title.unlocked)?.name
+      ?? 'UNRANKED HUNTER',
     statScale: '0-100',
+    resources: {
+      hp: state.hp,
+      maxHp: state.maxHp,
+      mp: state.mp,
+      maxMp: state.maxMp,
+      stamina: state.stamina,
+      maxStamina: state.maxStamina,
+    },
     stats: state.stats.map((stat) => ({
       ...stat,
       band: getStatBand(stat.value).label,
@@ -1177,15 +1388,18 @@ function createQuestFromLocalDraft(quest: LocalQuestDraft, cycle: number, index:
   };
 }
 
-function createRerollQuest(previous: Quest, cycle: number): Quest {
+function createRerollQuest(previous: Quest, cycle: number, level: number): Quest {
+  const scale = Math.max(1, level);
+  const xpMultiplier = Math.max(0.55, 0.85 - scale * 0.1);
+
   return {
     ...previous,
     id: `${previous.id}-reroll-${Date.now()}`,
     title: 'Smaller Quest',
-    description: `Replace ${previous.title} with a smaller action with proof before reset.`,
-    xpReward: clampXp('normal', Math.max(80, Math.round(previous.xpReward * 0.8))),
-    stake: Math.max(1, previous.stake - 1),
-    reasoning: 'The System rerolled the quest while keeping the pressure fair.',
+    description: `Replace ${previous.title} with a smaller level ${scale} action with proof before reset.`,
+    xpReward: clampXp('normal', Math.max(80, Math.round(previous.xpReward * xpMultiplier))),
+    stake: Math.max(1, previous.stake - scale),
+    reasoning: `The System rerolled the quest with level ${scale} pressure reduction.`,
     status: 'pending',
     difficulty: 'normal',
     proofDecision: 'not_submitted',
@@ -1198,13 +1412,53 @@ function recalculateDerivedState(state: GameState): GameState {
   const rank = calculateRank(state);
   const unlockedTitles = unlockTitles(state);
   const rewardState = applySystemRewardDrops({ ...state, rank, titles: unlockedTitles }, createLog);
-  const nextMemory = createMemoryFromState({ ...rewardState, rank });
+  const resourceCaps = getResourceCaps(rewardState);
+  const equippedTitle = getNormalizedEquippedTitleKey(rewardState);
+  const resourceState = {
+    ...rewardState,
+    ...resourceCaps,
+    hp: clampResource(rewardState.hp, resourceCaps.maxHp),
+    mp: clampResource(rewardState.mp, resourceCaps.maxMp, 0),
+    stamina: clampResource(rewardState.stamina, resourceCaps.maxStamina, 0),
+    equippedTitleKey: equippedTitle,
+  };
+  const nextMemory = createMemoryFromState({ ...resourceState, rank });
 
   return {
-    ...rewardState,
+    ...resourceState,
     rank,
     aiMemory: nextMemory,
   };
+}
+
+function clampResource(value: unknown, max: number, min = 1) {
+  const numeric = Number(value);
+  const safe = Number.isFinite(numeric) ? numeric : max;
+  return Math.max(min, Math.min(max, Math.round(safe)));
+}
+
+function getNormalizedEquippedTitleKey(state: Pick<GameState, 'titles' | 'equippedTitleKey'>) {
+  if (state.equippedTitleKey && state.titles.some((title) => title.key === state.equippedTitleKey && title.unlocked)) {
+    return state.equippedTitleKey;
+  }
+
+  return state.titles.find((title) => title.unlocked)?.key ?? null;
+}
+
+export function equipTitle(state: GameState, titleKey: TitleKey): GameState {
+  const title = state.titles.find((item) => item.key === titleKey);
+  if (!title || !title.unlocked) {
+    throw new Error('Title is locked.');
+  }
+
+  return recalculateDerivedState({
+    ...state,
+    equippedTitleKey: titleKey,
+    logs: [
+      createLog('SYS', `TITLE EQUIPPED. ${title.name} is now the active identity signal.`),
+      ...state.logs,
+    ],
+  });
 }
 
 function hasTitle(state: GameState, titleKey: TitleKey) {
@@ -1364,7 +1618,10 @@ function mergeTitles(titles: Title[]) {
     !defaultTitles.some((defaultTitle) => defaultTitle.key === title.key) &&
     typeof title.key === 'string' &&
     typeof title.name === 'string',
-  );
+  ).map((title) => ({
+    ...title,
+    effectType: title.effectType ?? 'flavor' as const,
+  }));
 
   return [...coreTitles, ...generatedTitles];
 }

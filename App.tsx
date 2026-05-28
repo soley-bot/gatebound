@@ -141,6 +141,7 @@ import {
   createLog,
   createQuestFromGeneratedInput,
   createStarterProfile,
+  equipTitle,
   getNewlyUnlockedTitles,
   getRecoveredMp,
   getSystemEvolutionCandidates,
@@ -803,6 +804,9 @@ export default function App() {
               onUseSkill={(skillKey, questId) => {
                 commitGameState((state) => useSkill(state, skillKey, questId));
               }}
+              onEquipTitle={(titleKey) => {
+                commitGameState((state) => equipTitle(state, titleKey));
+              }}
               onDailyReset={() => {
                 commitGameState((state) => runDailyReset(state));
               }}
@@ -985,6 +989,8 @@ function toQuestCompletionProof(review?: ProofFormResult): QuestCompletionProof 
     attemptNumber: review.attempt_number,
     photoPath: review.photo?.storage_path,
     hasLocalPhoto: review.has_local_photo,
+    evidenceItems: review.evidence_items,
+    evidenceCount: review.evidence_count,
   };
 }
 
@@ -998,6 +1004,7 @@ function MainApp({
   onRecordProofReview,
   onAllocateLevelUp,
   onUseSkill,
+  onEquipTitle,
   onDailyReset,
   onApplyDirective,
   onApplyEvolutionFlavor,
@@ -1022,6 +1029,7 @@ function MainApp({
   onRecordProofReview: (questId: string, proof: QuestCompletionProof) => void;
   onAllocateLevelUp: (allocation: AllocationInput) => void;
   onUseSkill: (skillKey: SkillKey, questId?: string) => void;
+  onEquipTitle: (titleKey: string) => void;
   onDailyReset: () => void;
   onApplyDirective: (directive: SystemDirective) => void;
   onApplyEvolutionFlavor: (flavor: SystemEvolutionFlavor) => void;
@@ -1150,6 +1158,8 @@ function MainApp({
     const recoveredMp = getRecoveredMp(game, Date.now());
     const blockedReason = !skill.unlocked
       ? `LOCKED / ${skill.unlockRequirement}`
+      : skill.type !== 'active'
+      ? 'PASSIVE / ALWAYS ON'
       : onCooldown
       ? `COOLDOWN / ${cooldownRemaining}m`
       : recoveredMp < effectiveCost
@@ -1267,6 +1277,7 @@ function MainApp({
         {game.activeTab === 'Skills' ? (
           <SkillsScreen
             game={game}
+            onEquipTitle={onEquipTitle}
             onUseSkill={(skillKey, questId) => {
               try {
                 onUseSkill(skillKey, questId);

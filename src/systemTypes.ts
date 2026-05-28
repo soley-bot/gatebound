@@ -21,6 +21,8 @@ export type ProofStyle = 'note' | 'photo' | 'timer' | 'mixed';
 export type ProofType = 'note' | 'photo' | 'timer' | 'screenshot';
 export type MotivatingTone = 'firm' | 'steady' | 'recovery' | 'urgent';
 export type FailureReason = 'proof_rejected' | 'missed_reset' | 'quest_too_large' | 'boss_gate';
+export type ProofEvidenceType = 'image';
+export type ProofEvidenceUploadStatus = 'local' | 'uploading' | 'uploaded' | 'failed';
 
 export type Profile = {
   name: string;
@@ -62,6 +64,8 @@ export type Quest = {
   proofAttemptCount?: number;
   proofPhotoPath?: string;
   hasLocalPhoto?: boolean;
+  proofEvidenceItems?: ProofEvidenceItem[];
+  proofEvidenceCount?: number;
   proofReviewedAt?: number;
   breakdown?: string[];
   rewardProfile?: AiRewardProfile;
@@ -86,7 +90,27 @@ export type QuestCompletionProof = {
   attemptNumber?: number;
   photoPath?: string;
   hasLocalPhoto?: boolean;
+  evidenceItems?: ProofEvidenceItem[];
+  evidenceCount?: number;
   reviewedAt?: number;
+};
+
+export type ProofEvidenceItem = {
+  id: string;
+  type: ProofEvidenceType;
+  local_uri?: string;
+  storage_path?: string;
+  uploaded: boolean;
+  local_only: boolean;
+  upload_status: ProofEvidenceUploadStatus;
+  source: 'camera' | 'library';
+  picked_at: number;
+  width?: number;
+  height?: number;
+  file_name?: string;
+  file_size?: number;
+  mime_type?: string;
+  upload_error?: string;
 };
 
 export type GeneratedQuestInput = {
@@ -256,6 +280,7 @@ export type Title = {
   unlocked: boolean;
   desc: string;
   effect: string;
+  effectType?: 'mechanical' | 'identity' | 'flavor';
   origin?: 'core' | 'system' | 'ai';
 };
 
@@ -338,6 +363,9 @@ export type GameState = {
   maxHp: number;
   mp: number;
   maxMp: number;
+  stamina: number;
+  maxStamina: number;
+  equippedTitleKey: TitleKey | null;
   activeTab: TabKey;
   scanComplete: boolean;
   questCycle: number;

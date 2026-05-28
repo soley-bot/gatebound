@@ -1,7 +1,7 @@
 # Gatebound Logic Consistency Audit
 
-Last updated: 2026-05-21
-Checkpoint base: `15f69d8 fix: audit mechanics consistency`
+Last updated: 2026-05-28
+Checkpoint base: `9d4b5fc test: add Gatebound mechanics contract e2e`
 
 ## Purpose
 
@@ -52,11 +52,28 @@ The main rule is still: deterministic code owns mechanics. AI may flavor or sugg
 
 ### Supabase Mutation Functions
 
-- `complete-quest` now mirrors local reward basics: clamped XP, Overdrive, level calculation, HP/MP changes, proof streak, daily clear, boss streak, rank recalculation, and allocation merge behavior.
-- `use-skill` now mirrors local INT MP discount, AGI cooldown reduction, Time Extend, Breakdown, Reroll, Shield, and Overdrive behavior more closely.
-- `run-daily-reset` now mirrors local expired-quest reset penalties more closely: shielded quest ordering, XP loss, stat loss, HP/MP loss, level/rank recalculation, boss streak reset, and selected expired quest updates.
+- Remote mutation functions previously mirrored local reward basics, but the current Stamina/resource/title pass should be treated as phone-authoritative until those functions are refreshed and transaction-tested.
 - `allocate-level-up` now validates exact point spend, available balances, stat clamp, and skill max level before applying allocation.
 - Local daily reset now resets boss streak when an unfinished boss quest fails, matching single boss failure behavior.
+
+### Mechanics Contract Coverage
+
+- `tests/mechanics-e2e.test.ts` now covers high-signal local mechanics chains and is included in `npm run verify:expo`.
+- `tests/system.test.ts` now covers multi-evidence proof storage/backfill, Stamina mutation and recovery, shielded resource penalties, explicit equipped title behavior, and skill level scaling.
+
+### Proof Evidence Contract
+
+- Local proof now supports note, optional timer, and up to 3 image evidence items.
+- Legacy `photo_path` remains readable as the first uploaded proof image.
+- Remote proof files are represented by `proof_submission_evidence`; local phone file URIs are not meant to become durable backend data.
+
+### Local Resource Contract
+
+- HP is the survivability/consequence meter.
+- MP is the System skill currency.
+- Stamina is the daily effort capacity.
+- VIT increases max HP and reduces HP damage; INT increases max MP and lowers skill costs; STR/AGI increase max Stamina, and AGI also lowers cooldowns.
+- `BREAKDOWN`, `REROLL`, and `TIME_EXTEND` return without MP spend when no pending quest/deadline can be changed.
 
 ## Current Source Of Truth
 
@@ -65,7 +82,10 @@ The app is currently local-first. The phone-side state in `src/system.ts` is the
 - completing quests
 - applying reset penalties
 - using skills
+- recovering MP and Stamina
 - calculating level and rank
+- deriving HP/MP/Stamina caps from stats
+- equipping titles
 - applying title/skill/class rewards
 - preserving local state
 
@@ -78,7 +98,7 @@ Cloud backup exists, and AI functions read compact context, but the main app doe
 The current remote schema does not have a reliable unlocked-title state. Because of that:
 
 - `complete-quest` cannot apply the local `THE_PERSISTENT` XP multiplier.
-- `run-daily-reset` cannot apply the local `IRON_WILL` penalty resistance.
+- `run-daily-reset` cannot apply the local equipped-title `IRON_WILL` HP damage resistance.
 
 Do not invent title effects remotely until title ownership is stored in the database or backed up in a queryable state.
 
@@ -116,5 +136,5 @@ Do not mix it back into active deadline calculation without changing tests and c
 1. Decide whether cloud should be a backup layer or a second mechanics engine.
 2. If backup-only: keep remote mutation functions deployed but do not wire them into the primary local flow.
 3. If server mechanics: move multi-write mutations into transaction-safe RPCs.
-4. Add a small "mechanics contract" test set for XP, reset, skill cost, cooldown, rank, and deadlines.
+4. Keep `npm run verify:expo` as the local gate before mechanics commits.
 5. Keep AI payloads as read-only summaries of mechanics, not alternate rules.

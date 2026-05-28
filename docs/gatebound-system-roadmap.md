@@ -1,7 +1,7 @@
 # Gatebound System Roadmap
 
-Last updated: 2026-05-22
-Current checkpoint: balanced quest mix and System memory UI in progress
+Last updated: 2026-05-28
+Current checkpoint: mechanics completion pass - multi-evidence proof, Stamina, explicit equipped titles, and expanded mechanics tests
 Latest APK workflow run: `25988608216` passed and uploaded `gatebound-release-apk`.
 
 ## Product Intent
@@ -20,7 +20,7 @@ That means the user should feel like The System is alive, smart, and personal. U
 
 - Create a zero-input starter profile so the user can begin without filling a long form.
 - Let the user choose System personality: Monarch, Tactician, Mentor, or Rival.
-- Track rank, level, XP, HP, MP, stats, titles, skills, proof streaks, daily streaks, boss streaks, and completed cycles.
+- Track rank, level, XP, HP, MP, Stamina, stats, titles, equipped title, skills, proof streaks, daily streaks, boss streaks, and completed cycles.
 - Generate daily quests locally and through remote AI.
 - Keep public/non-allowlisted local mode playable without remote AI.
 - Provide enough deterministic local quest, proof, reset, reward, boss, and evolution variation for roughly 7-14 days of early use.
@@ -32,6 +32,10 @@ That means the user should feel like The System is alive, smart, and personal. U
 - Keep progress local-first on the phone, with manual cloud back-up and cloud restore prompts after sign-in.
 - Avoid completing quests or granting XP unless proof is accepted and linked to an AI proof record or deterministic local-rule check.
 - Convert System proof instructions into an adaptive checklist so easy quests stay light and hard/high-stake quests require clearer proof.
+- Treat MP as System skill currency and Stamina as daily effort capacity. Quest completion spends Stamina, not MP.
+- Derive max HP from VIT, max MP from INT, and max Stamina from STR/AGI.
+- Keep `BREAKDOWN`, `REROLL`, and `TIME_EXTEND` from spending MP when no pending quest/deadline can actually change.
+- Mechanics E2E coverage is now part of `npm run verify:expo`; the baseline contract checkpoint was committed as `9d4b5fc`.
 
 ### AI Features
 
@@ -44,6 +48,7 @@ That means the user should feel like The System is alive, smart, and personal. U
   - needs more detail
   - rejected
 - AI proof reviews now return/stash proof attempt metadata so the database can show retries and final accepted proof links.
+- Proof review accepts the local beta evidence contract: note, optional timer, and up to 3 image evidence items while keeping legacy `photo_path` readable.
 - AI chat can answer normally while staying in The System personality.
 - AI chat can return safe local action suggestions.
 - AI can generate System directives after major events:
@@ -70,8 +75,9 @@ That means the user should feel like The System is alive, smart, and personal. U
 
 ### Phone Features
 
-- Optional photo proof through camera/media picker.
+- Optional proof evidence through camera/media picker, capped at 3 images per proof attempt.
 - Proof UI shows required, recommended, and optional proof items before submission.
+- Proof UI shows local-only, uploaded, failed-upload, retry, remove, and evidence count states.
 - Optional local notification reminder.
 - Opening flow can request optional camera, photo, and reminder access without blocking the first quest.
 - Settings includes permission recovery for camera, photos, and alerts if the user declines at first launch.
@@ -90,7 +96,7 @@ That means the user should feel like The System is alive, smart, and personal. U
 - Status, Quests, Skills, Chat, Log, and Settings screens exist.
 - Status page shows compact rank, resources, awakening unlocks, current mission, attributes, class path, and local memory signals.
 - Player-facing copy uses The System language; implementation may still use AI internally for remote generation, review, and flavoring.
-- Skills page shows titles, skills, branches, and evolution signals.
+- Skills page shows titles, explicit equipped title state, active skills, passive System artifacts, branches, and evolution signals.
 - Chat page is more compact and normal-chat friendly.
 - Settings includes account/back-up, System personality, phone reminders, and app/about panels.
 - Dev/admin Settings can manage the remote System allowlist.
@@ -114,14 +120,17 @@ These parts must stay deterministic and testable. AI should not directly control
 - XP rewards and XP ranges.
 - Level calculation.
 - Rank calculation.
-- HP, MP, max HP, max MP.
+- HP, MP, Stamina, max HP, max MP, max Stamina.
 - Stat values and stat point allocation.
+- Equipped title state and title mechanical effects.
 - Skill point allocation.
 - Skill costs.
 - Skill cooldowns.
+- Skill level scaling for Reroll, Shield, Overdrive, Time Extend, and Breakdown.
 - Skill activation rules.
 - Quest completion state.
 - Adaptive proof checklist rules.
+- Evidence item cap, legacy proof photo backfill, and private proof path ownership.
 - Accepted proof record requirement for remote quest completion.
 - Quest failure state.
 - Daily reset timing.

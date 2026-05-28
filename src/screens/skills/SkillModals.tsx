@@ -39,6 +39,7 @@ export function ArtifactDetailModal({
   artifact,
   onClose,
   onActivate,
+  onEquipTitle,
 }: {
   game: GameState;
   artifact:
@@ -46,12 +47,15 @@ export function ArtifactDetailModal({
     | { kind: 'skill'; item: GameState['skills'][number]; runtime: SkillRuntime };
   onClose: () => void;
   onActivate?: () => void;
+  onEquipTitle?: (titleKey: string) => void;
 }) {
   if (artifact.kind === 'title') {
     const title = artifact.item;
     const progress = getTitleProgress(game, title.key);
     const progressPct = Math.min(100, Math.round((progress.current / progress.target) * 100));
     const mysteryName = title.unlocked ? title.name : '??? TITLE';
+    const isEquipped = game.equippedTitleKey === title.key;
+    const canEquip = title.unlocked && !isEquipped && Boolean(onEquipTitle);
 
     return (
       <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.9)">
@@ -75,10 +79,21 @@ export function ArtifactDetailModal({
               label="PROGRESS"
               detail={title.unlocked ? 'Unlocked.' : getTitleUnlockClue(game, title.key)}
             />
+            <DirectiveModalRow label="EFFECT TYPE" detail={(title.effectType ?? 'flavor').toUpperCase()} />
+            <DirectiveModalRow label="EQUIPPED" detail={isEquipped ? 'Active identity signal.' : 'Not equipped.'} />
             <DirectiveModalRow label="PATH" detail={getTitleEvolutionDetail(title)} />
             <DirectiveModalRow label="CLUE" detail={title.unlocked ? title.desc : `${progress.current}/${progress.target} ${progress.label}`} />
           </Panel>
-          <SystemButton label="Close" onPress={onClose} />
+          <SystemButton
+            label={canEquip ? 'Equip title' : 'Close'}
+            onPress={() => {
+              if (canEquip) {
+                onEquipTitle?.(title.key);
+                return;
+              }
+              onClose();
+            }}
+          />
         </PanelIn>
       </Overlay>
     );

@@ -1,4 +1,5 @@
 import type { ProofQuality } from '../../proofReview';
+import type { ProofEvidenceItem } from '../../system';
 
 export type ProofReviewDecision = 'accepted' | 'rejected' | 'needs_more_evidence';
 
@@ -14,20 +15,7 @@ export type ProofQuestPayload = {
   proof_quality?: ProofQuality;
 };
 
-export type ProofPhotoMetadata = {
-  local_uri: string;
-  storage_path?: string;
-  uploaded: boolean;
-  local_only: boolean;
-  source: 'camera' | 'library';
-  picked_at: number;
-  width?: number;
-  height?: number;
-  file_name?: string;
-  file_size?: number;
-  mime_type?: string;
-  upload_error?: string;
-};
+export type ProofPhotoMetadata = ProofEvidenceItem & { local_uri: string };
 
 export type ProofFormResult = {
   decision: ProofReviewDecision;
@@ -38,6 +26,9 @@ export type ProofFormResult = {
   timer_seconds?: number;
   has_local_photo: boolean;
   photo?: ProofPhotoMetadata;
+  photos?: ProofPhotoMetadata[];
+  evidence_items: ProofPhotoMetadata[];
+  evidence_count: number;
   proof_submission_id?: string;
   attempt_number?: number;
   review_source: 'ai' | 'local' | 'local_rule';

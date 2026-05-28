@@ -90,8 +90,9 @@ export function StatusOverviewScreen({
             </View>
           </View>
           <View style={styles.statusResourceStack}>
-            <ResourceBar label="HP" value={game.hp} max={100} color="#FF5C72" />
-            <ResourceBar label="MP" value={game.mp} max={100} color="#6BDBFF" />
+            <ResourceBar label="HP" value={game.hp} max={game.maxHp} color="#FF5C72" />
+            <ResourceBar label="MP" value={game.mp} max={game.maxMp} color="#6BDBFF" />
+            <ResourceBar label="STA" value={game.stamina} max={game.maxStamina} color="#5BFFA0" suffix="DAILY EFFORT" />
             <ResourceBar label="EXP" value={Math.round(xpProgress * 100)} max={100} color="#FFD24D" suffix={`NEXT LV / ${200 - (game.xp % 200)}`} />
           </View>
           <Pressable
@@ -166,7 +167,7 @@ export function StatusOverviewScreen({
           </View>
         </DisclosurePanel>
       </ScrollView>
-      {selectedStat ? <StatInfoModal stat={selectedStat} onClose={() => setSelectedStat(null)} /> : null}
+      {selectedStat ? <StatInfoModal game={game} stat={selectedStat} onClose={() => setSelectedStat(null)} /> : null}
     </>
   );
 }

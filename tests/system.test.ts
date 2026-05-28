@@ -16,6 +16,7 @@ import {
   createEmptyState,
   createSystemProtocol,
   createStarterProfile,
+  equipTitle,
   failQuest,
   getBossGateFlavorCandidates,
   getNewlyUnlockedTitles,
@@ -23,6 +24,7 @@ import {
   getSkillEffectSummary,
   getSkillUnlockClue,
   getRecoveredMp,
+  getRecoveredStamina,
   getStatBand,
   getSystemMemoryPanelItems,
   getSystemMemorySummary,
@@ -735,6 +737,19 @@ test('useSkill applies gameplay effects and cooldowns', () => {
   assert.throws(() => useSkill(used, 'OVERDRIVE'));
 });
 
+test('quest completion spends Stamina while MP remains skill currency', () => {
+  const state = {
+    ...activeState(),
+    mp: 44,
+    stamina: 40,
+  };
+  const completed = completeWithProof(state, state.quests[0].id);
+
+  assert.equal(completed.mp, state.mp);
+  assert.equal(completed.stamina, state.stamina - 6);
+  assert.ok(completed.hp >= state.hp);
+});
+
 test('runDailyReset fails unfinished quests and applies in-app consequences', () => {
   const timestamp = new Date('2026-05-15T21:00:00.000Z').getTime();
   const base = activeState();
@@ -790,6 +805,26 @@ test('runDailyReset uses shield charges on only the first failed quests', () => 
   assert.equal(reset.activeEffects.shieldCharges, 0);
   assert.ok(reset.lastPenalty?.xpLost);
   assert.ok((reset.lastPenalty?.statLosses.length ?? 0) > 0);
+});
+
+test('shielded daily reset blocks HP and Stamina penalties for shielded quests', () => {
+  const timestamp = new Date('2026-05-15T21:00:00.000Z').getTime();
+  const base = activeState();
+  const state = {
+    ...base,
+    hp: 80,
+    stamina: 70,
+    activeEffects: {
+      ...base.activeEffects,
+      shieldCharges: 1,
+    },
+    quests: [{ ...base.quests[0], dueAt: timestamp - 1 }],
+  };
+  const reset = runDailyReset(state, timestamp);
+
+  assert.equal(reset.hp, state.hp);
+  assert.equal(reset.stamina, state.stamina);
+  assert.equal(reset.lastPenalty?.xpLost, 0);
 });
 
 test('runDailyReset resets boss streak when an unfinished boss quest fails', () => {
@@ -1251,6 +1286,21 @@ test('adaptive proof checklist keeps simple quests light and hard quests stronge
   assert.equal(postWithPhoto.canSubmit, true);
 });
 
+test('adaptive proof checklist treats any evidence image as the photo signal', () => {
+  const checklist = buildProofChecklist({
+    title: 'Post a launch screenshot',
+    difficulty: 'hard',
+    stake: 5,
+    verificationRequirements: ['required screenshot: final posted state'],
+  }, {
+    note: 'Posted the launch update and captured the final screen.',
+    photoCount: 2,
+  });
+
+  assert.equal(checklist.canSubmit, true);
+  assert.ok(checklist.items.find((item) => item.key === 'photo')?.detail.includes('Up to 3'));
+});
+
 test('recordProofReview stores non-accepted proof without completing quest', () => {
   const state = activeState();
   const reviewed = recordProofReview(state, state.quests[0].id, {
@@ -1366,6 +1416,59 @@ test('completeQuest stores accepted proof metadata for local memory', () => {
   assert.equal(completed.quests[0].proofQuality, 'accepted_weak');
   assert.equal(completed.quests[0].proofSource, 'local_rule');
   assert.equal(completed.quests[0].hasLocalPhoto, true);
+});
+
+test('completeQuest stores capped evidence items while preserving legacy photo path', () => {
+  const state = activeState();
+  const completed = completeQuest(state, state.quests[0].id, acceptedProof({
+    photoPath: 'user-1/quest-proof-a.jpg',
+    hasLocalPhoto: true,
+    evidenceItems: [
+      {
+        id: 'evidence-a',
+        type: 'image',
+        local_uri: 'file:///local-a.jpg',
+        storage_path: 'user-1/quest-proof-a.jpg',
+        uploaded: true,
+        local_only: false,
+        upload_status: 'uploaded',
+        source: 'camera',
+        picked_at: 1000,
+      },
+      {
+        id: 'evidence-b',
+        type: 'image',
+        local_uri: 'file:///local-b.jpg',
+        uploaded: false,
+        local_only: true,
+        upload_status: 'local',
+        source: 'library',
+        picked_at: 2000,
+      },
+    ],
+  }));
+
+  assert.equal(completed.quests[0].proofPhotoPath, 'user-1/quest-proof-a.jpg');
+  assert.equal(completed.quests[0].proofEvidenceCount, 2);
+  assert.equal(completed.quests[0].proofEvidenceItems?.[0].storage_path, 'user-1/quest-proof-a.jpg');
+  assert.equal(completed.quests[0].proofEvidenceItems?.[1].local_only, true);
+  assert.equal(completed.quests[0].hasLocalPhoto, true);
+});
+
+test('normalizeSavedState backfills legacy photo proof into evidence items', () => {
+  const state = activeState();
+  const restored = normalizeSavedState({
+    ...state,
+    quests: [{
+      ...state.quests[0],
+      proofPhotoPath: 'user-1/legacy-proof.jpg',
+      hasLocalPhoto: false,
+    }],
+  });
+
+  assert.equal(restored.quests[0].proofPhotoPath, 'user-1/legacy-proof.jpg');
+  assert.equal(restored.quests[0].proofEvidenceCount, 1);
+  assert.equal(restored.quests[0].proofEvidenceItems?.[0].upload_status, 'uploaded');
 });
 
 test('chat response allows only safe local actions', () => {
@@ -1621,6 +1724,57 @@ test('new title unlocks are detected after deterministic progression', () => {
   const unlocked = getNewlyUnlockedTitles(state, completed);
 
   assert.ok(unlocked.some((title) => title.key === 'PROOF_BEARER'));
+});
+
+test('equipped title state is explicit and mechanical titles can affect penalties', () => {
+  const active = activeState();
+  const base = {
+    ...active,
+    hp: 80,
+    failedQuestCount: 3,
+    titles: active.titles.map((title) =>
+      title.key === 'IRON_WILL' ? { ...title, unlocked: true } : title,
+    ),
+  };
+  const normal = failQuest({ ...base, equippedTitleKey: null }, base.quests[0].id);
+  const equipped = failQuest(equipTitle(base, 'IRON_WILL'), base.quests[0].id);
+
+  assert.equal(equipped.equippedTitleKey, 'IRON_WILL');
+  assert.ok(equipped.hp > normal.hp);
+});
+
+test('active skill levels scale deterministic effects', () => {
+  const now = new Date('2026-05-17T20:00:00+07:00').getTime();
+  const base = activeState();
+  const timeState = {
+    ...base,
+    mp: 100,
+    skills: base.skills.map((skill) =>
+      skill.key === 'TIME_EXTEND' ? { ...skill, unlocked: true, level: 2, cooldownUntil: null } : skill,
+    ),
+  };
+  const breakdownState = {
+    ...base,
+    mp: 100,
+    skills: base.skills.map((skill) =>
+      skill.key === 'BREAKDOWN' ? { ...skill, unlocked: true, level: 3, cooldownUntil: null } : skill,
+    ),
+  };
+  const rerollState = {
+    ...base,
+    mp: 100,
+    skills: base.skills.map((skill) =>
+      skill.key === 'REROLL' ? { ...skill, unlocked: true, level: 2, cooldownUntil: null } : skill,
+    ),
+  };
+
+  const extended = useSkill(timeState, 'TIME_EXTEND', undefined, now);
+  const brokenDown = useSkill(breakdownState, 'BREAKDOWN', breakdownState.quests[0].id, now);
+  const rerolled = useSkill(rerollState, 'REROLL', rerollState.quests[0].id, now);
+
+  assert.equal(extended.quests[0].dueAt, timeState.quests[0].dueAt + 4 * 60 * 60 * 1000);
+  assert.equal(brokenDown.quests[0].breakdown?.length, 5);
+  assert.equal(rerolled.quests[0].stake, Math.max(1, rerollState.quests[0].stake - 2));
 });
 
 test('AI reward flavor can rename system drops without changing mechanics', () => {
@@ -2224,6 +2378,18 @@ test('getRecoveredMp exposes the same recovery value used by skill activation', 
   };
 
   assert.equal(getRecoveredMp(state, now), 37);
+});
+
+test('getRecoveredStamina recovers daily effort deterministically', () => {
+  const now = new Date('2026-05-17T20:00:00+07:00').getTime();
+  const state = {
+    ...activeState(),
+    stamina: 10,
+    maxStamina: 60,
+    lastTickAt: now - 3 * 60 * 60 * 1000,
+  };
+
+  assert.equal(getRecoveredStamina(state, now), 46);
 });
 
 test('early progression requires more than two normal quests to reach level 2', () => {
