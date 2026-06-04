@@ -220,16 +220,39 @@ export default function ProofForm({
       setPhotos(proofPhotos);
     }
 
-    setPhase('submitting');
     const timerSeconds = currentTimerSeconds;
     const proofNote = note.trim();
-    const uploadedPhotos = proofPhotos.filter((item) => item.storage_path);
-    const primaryPhoto = uploadedPhotos[0] ?? proofPhotos[0];
-    const photoPath = uploadedPhotos[0]?.storage_path;
+    const uploadedPhotos = getStorageBackedProofPhotos(proofPhotos);
+    const primaryPhoto = uploadedPhotos[0];
+    const photoPath = primaryPhoto?.storage_path;
     const failedUploadCount = proofPhotos.filter((item) => item.upload_status === 'failed').length;
     if (failedUploadCount > 0) {
       setPhotoUploadError(`${failedUploadCount} evidence upload(s) stayed local.`);
     }
+    const systemProofChecklist = buildProofChecklist({
+      title: questTitle,
+      description: quest?.description,
+      difficulty: quest?.difficulty,
+      stake: quest?.stake,
+      verificationRequirements: proofRequirements,
+      previousDecision: quest?.proof_decision,
+      previousQuality: quest?.proof_quality,
+    }, {
+      note: proofNote,
+      timerSeconds,
+      hasPhoto: uploadedPhotos.length > 0,
+      photoCount: uploadedPhotos.length,
+    });
+
+    if (!systemProofChecklist.canSubmit) {
+      setError(formatUploadedProofError(systemProofChecklist.missingRequired, failedUploadCount));
+      setPhase('fallback');
+      submitInFlightRef.current = false;
+      warningHaptic();
+      return;
+    }
+
+    setPhase('submitting');
     let response: {
       decision: string;
       reasoning: string;
@@ -247,12 +270,12 @@ export default function ProofForm({
         note: proofNote,
         photo_path: photoPath,
         photo_metadata: primaryPhoto,
-        evidence_items: proofPhotos,
+        evidence_items: uploadedPhotos,
         timer_seconds: timerSeconds,
         client_proof_rules: {
-          strictness_label: proofChecklist.strictnessLabel,
-          required_missing: proofChecklist.missingRequired,
-          checklist: proofChecklist.items.map((item) => ({
+          strictness_label: systemProofChecklist.strictnessLabel,
+          required_missing: systemProofChecklist.missingRequired,
+          checklist: systemProofChecklist.items.map((item) => ({
             key: item.key,
             label: item.label,
             level: item.level,
@@ -282,11 +305,11 @@ export default function ProofForm({
       suggested_next_proof: response.suggested_next_proof ?? getFallbackSuggestion(proofQuality),
       note: proofNote,
       timer_seconds: timerSeconds,
-      has_local_photo: proofPhotos.length > 0,
+      has_local_photo: proofPhotos.some((item) => item.local_only || item.upload_status !== 'uploaded'),
       photo: primaryPhoto,
-      photos: proofPhotos,
-      evidence_items: proofPhotos,
-      evidence_count: proofPhotos.length,
+      photos: uploadedPhotos,
+      evidence_items: uploadedPhotos,
+      evidence_count: uploadedPhotos.length,
       proof_submission_id: response.proof_submission_id,
       attempt_number: response.attempt_number,
       review_source: 'ai',
@@ -434,6 +457,21 @@ function formatProofError(error?: string) {
   if (/limit/i.test(error)) return 'Daily System check limit reached. Local proof rules can still check the required items.';
   if (/network|fetch|timeout/i.test(error)) return 'Network issue. Try System again or use local proof rules.';
   return error.length > 120 ? `${error.slice(0, 117).trim()}...` : error;
+}
+
+function getStorageBackedProofPhotos(photos: ProofPhotoMetadata[]) {
+  return photos.filter((photo) => {
+    const storagePath = typeof photo.storage_path === 'string' ? photo.storage_path.trim() : '';
+    return storagePath.length > 0 && photo.uploaded && !photo.local_only && photo.upload_status === 'uploaded';
+  });
+}
+
+function formatUploadedProofError(missingRequired: string[], failedUploadCount: number) {
+  const missing = missingRequired[0] ?? 'Required proof is missing.';
+  if (failedUploadCount > 0) {
+    return `${missing} Required image proof did not upload. Try System again to retry upload, or use local proof rules for local-only proof.`;
+  }
+  return `${missing} Add uploaded evidence before System review, or use local proof rules if the checklist is complete.`;
 }
 
 function getPhotoMetadata(result: any, source: ProofPhotoMetadata['source']): ProofPhotoMetadata | null {

@@ -1,5 +1,8 @@
 import { corsHeaders, createServiceClient, jsonResponse, requireUser } from '../_shared/http.ts';
 
+const mechanicsAuthorityWarning =
+  'Projection only: local src/system.ts owns HP/MP/Stamina mechanics until remote stamina/title schema and transaction tests exist.';
+
 const difficultyPenaltyRatio: Record<string, number> = {
   easy: 0.25,
   normal: 0.4,
@@ -143,8 +146,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       xp: nextXp,
       level: nextLevel,
       rank: rankForProgress(nextLevel, Number(profile.completed_cycles ?? 0), nextBossStreak),
-      hp: Math.max(1, Number(profile.hp) - quests.length * 8),
-      mp: Math.max(0, Number(profile.mp) - quests.length * 6),
+      hp: unshieldedQuests.length > 0 ? Math.max(1, Number(profile.hp) - unshieldedQuests.length * 8) : Number(profile.hp),
+      // Local reset spends Stamina only for unshielded failed quests. Remote profile rows do not have
+      // stamina/max_stamina scalars yet, so this function must not spend MP as a stale substitute.
       daily_streak: 0,
       proof_streak: 0,
       boss_streak: nextBossStreak,
@@ -174,5 +178,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     },
   ]);
 
-  return jsonResponse({ failed_count: quests.length, xp_lost: xpLoss });
+  return jsonResponse({
+    failed_count: quests.length,
+    unshielded_count: unshieldedQuests.length,
+    xp_lost: xpLoss,
+    mechanics_authority: 'local',
+    warning: mechanicsAuthorityWarning,
+  });
 });

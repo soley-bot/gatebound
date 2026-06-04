@@ -1,7 +1,6 @@
 import {
   allocateRemoteLevelUp,
   backupLocalState,
-  completeRemoteQuest,
   generateBossGate,
   generateDailyQuests,
   generateRewardFlavor,
@@ -9,7 +8,6 @@ import {
   generateSystemDirective,
   manageAiAllowlist,
   reviewProof,
-  runRemoteDailyReset,
   systemChat,
   useRemoteSkill,
   AiAllowedUser,
@@ -22,13 +20,19 @@ import { canBackupCloudState } from './cloudState';
 import { normalizeSystemDirective } from './systemDirector';
 import { normalizeProofReview, type ProofReview } from './proofReview';
 
+const projectionOnlyRemoteMutations = new Set<string>();
+
+function warnProjectionOnlyRemoteMutation(name: string) {
+  if (projectionOnlyRemoteMutations.has(name)) return;
+  projectionOnlyRemoteMutations.add(name);
+  console.warn(`[sync] ${name} skipped: local src/system.ts owns HP/MP/Stamina mechanics; remote mutation function is projection-only.`);
+}
+
 export async function syncCompleteQuest(questId: string, proofSubmissionId?: string): Promise<void> {
+  void questId;
+  void proofSubmissionId;
   if (!isSupabaseConfigured) return;
-  try {
-    await completeRemoteQuest(questId, proofSubmissionId);
-  } catch (err) {
-    console.warn('[sync] syncCompleteQuest failed:', err);
-  }
+  warnProjectionOnlyRemoteMutation('syncCompleteQuest');
 }
 
 export async function syncAllocateLevelUp(allocation: AllocationInput): Promise<void> {
@@ -51,11 +55,7 @@ export async function syncUseSkill(skillKey: SkillKey, questId?: string): Promis
 
 export async function syncDailyReset(): Promise<void> {
   if (!isSupabaseConfigured) return;
-  try {
-    await runRemoteDailyReset();
-  } catch (err) {
-    console.warn('[sync] syncDailyReset failed:', err);
-  }
+  warnProjectionOnlyRemoteMutation('syncDailyReset');
 }
 
 export async function syncLocalStateBackup(state: GameState): Promise<{ error: string | null }> {

@@ -235,6 +235,12 @@ function spendStamina(state: GameState, amount: number) {
   return Math.max(0, state.stamina - Math.max(0, amount));
 }
 
+function requireStaminaForCompletion(state: GameState) {
+  if (state.stamina < COMPLETION_STAMINA_COST) {
+    throw new Error(`LOW STAMINA / NEED ${COMPLETION_STAMINA_COST}`);
+  }
+}
+
 export function createEmptyState(): GameState {
   const stats = cloneStats(defaultStats);
 
@@ -475,6 +481,8 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
       hasLocalPhoto: proof?.hasLocalPhoto,
     });
   }
+
+  requireStaminaForCompletion(state);
 
   const completedAt = Date.now();
   const titleMultiplier = hasTitle(state, 'THE_PERSISTENT') ? 1.05 : 1;

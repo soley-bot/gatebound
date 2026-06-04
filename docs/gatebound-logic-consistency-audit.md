@@ -1,6 +1,6 @@
 # Gatebound Logic Consistency Audit
 
-Last updated: 2026-05-28
+Last updated: 2026-06-04
 Checkpoint base: `9d4b5fc test: add Gatebound mechanics contract e2e`
 
 ## Purpose
@@ -53,6 +53,9 @@ The main rule is still: deterministic code owns mechanics. AI may flavor or sugg
 ### Supabase Mutation Functions
 
 - Remote mutation functions previously mirrored local reward basics, but the current Stamina/resource/title pass should be treated as phone-authoritative until those functions are refreshed and transaction-tested.
+- `complete-quest` and `run-daily-reset` no longer spend MP for quest completion or reset penalties. MP remains the System skill currency in `use-skill`.
+- Because profile scalar rows still do not expose Stamina/max Stamina or reliable equipped-title state, `complete-quest` and `run-daily-reset` are projection-only/stale and must not be wired as authoritative mechanics.
+- `syncCompleteQuest` and `syncDailyReset` intentionally skip those remote functions so future app code does not accidentally bypass the local HP/MP/Stamina contract in `src/system.ts`.
 - `allocate-level-up` now validates exact point spend, available balances, stat clamp, and skill max level before applying allocation.
 - Local daily reset now resets boss streak when an unfinished boss quest fails, matching single boss failure behavior.
 
@@ -89,7 +92,7 @@ The app is currently local-first. The phone-side state in `src/system.ts` is the
 - applying title/skill/class rewards
 - preserving local state
 
-Cloud backup exists, and AI functions read compact context, but the main app does not currently call remote mutation functions for quest completion, skill use, or daily reset.
+Cloud backup exists, and AI functions read compact context, but the main app does not currently call remote mutation functions for quest completion or daily reset. Remote skill use can still spend MP when explicitly invoked because MP is the skill currency.
 
 ## Remaining Caveats Before Remote Mechanics Sync
 
@@ -112,6 +115,15 @@ Risk:
 - this matters if remote mechanics become authoritative
 
 Future hardening should move each mutation into a transaction-safe Postgres RPC or an equivalent server-side transaction pattern.
+
+### Remote Stamina Scalars Are Still Missing
+
+The scalar `profiles` schema still has HP and MP, but not Stamina/max Stamina or equipped-title fields. Until that changes:
+
+- do not subtract MP to represent quest effort or reset fatigue
+- do not fake Stamina in `active_effects`
+- do not make `complete-quest` or `run-daily-reset` authoritative from app code
+- use cloud `system_state` backup as the durable full-state source
 
 ### Function Tests Are Still Thin
 

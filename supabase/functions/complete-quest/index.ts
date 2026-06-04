@@ -1,5 +1,8 @@
 import { corsHeaders, createServiceClient, jsonResponse, requireUser } from '../_shared/http.ts';
 
+const mechanicsAuthorityWarning =
+  'Projection only: local src/system.ts owns HP/MP/Stamina mechanics until remote stamina/title schema and transaction tests exist.';
+
 const xpRanges: Record<string, { min: number; max: number }> = {
   easy: { min: 40, max: 70 },
   normal: { min: 80, max: 140 },
@@ -107,6 +110,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const activeEffects = profile.active_effects ?? {};
   const overdriveCharges = Number(activeEffects.overdriveCharges ?? 0);
   // Local THE_PERSISTENT title grants +5% XP, but remote schema has no reliable unlocked-title state yet.
+  // Local completion also spends Stamina. Remote profile rows do not have stamina/max_stamina scalars yet,
+  // so this function must not pretend to be authoritative by spending MP as a substitute.
   const xpReward = Math.round(clampXp(String(quest.difficulty), Number(quest.xp_reward)) * (overdriveCharges > 0 ? 1.5 : 1));
   const nextXp = Number(profile.xp) + xpReward;
   const nextLevel = levelForXp(nextXp);
@@ -151,7 +156,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
       level: nextLevel,
       rank: rankForProgress(nextLevel, nextCompletedCycles, nextBossStreak),
       hp: Math.min(1000, Number(profile.hp) + 3),
-      mp: Math.max(0, Number(profile.mp) - 4),
       unallocated_stat_points: Number(profile.unallocated_stat_points) + reward.statPoints,
       unallocated_skill_points: Number(profile.unallocated_skill_points) + reward.skillPoints,
       daily_streak: Number(profile.daily_streak) + (dailyClear ? 1 : 0),
@@ -216,5 +220,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
     },
   ]);
 
-  return jsonResponse({ quest_id: quest.id, xp_reward: xpReward, level: nextLevel, allocation: reward, daily_clear: dailyClear });
+  return jsonResponse({
+    quest_id: quest.id,
+    xp_reward: xpReward,
+    level: nextLevel,
+    allocation: reward,
+    daily_clear: dailyClear,
+    mechanics_authority: 'local',
+    warning: mechanicsAuthorityWarning,
+  });
 });

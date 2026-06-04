@@ -740,7 +740,7 @@ test('useSkill applies gameplay effects and cooldowns', () => {
 test('quest completion spends Stamina while MP remains skill currency', () => {
   const state = {
     ...activeState(),
-    mp: 44,
+    mp: 0,
     stamina: 40,
   };
   const completed = completeWithProof(state, state.quests[0].id);
@@ -748,6 +748,19 @@ test('quest completion spends Stamina while MP remains skill currency', () => {
   assert.equal(completed.mp, state.mp);
   assert.equal(completed.stamina, state.stamina - 6);
   assert.ok(completed.hp >= state.hp);
+});
+
+test('quest completion is blocked when daily Stamina capacity is too low', () => {
+  const state = {
+    ...activeState(),
+    mp: 100,
+    stamina: 5,
+  };
+
+  assert.throws(() => completeWithProof(state, state.quests[0].id));
+  assert.equal(state.quests[0].status, 'pending');
+  assert.equal(state.xp, activeState().xp);
+  assert.equal(state.mp, 100);
 });
 
 test('runDailyReset fails unfinished quests and applies in-app consequences', () => {
