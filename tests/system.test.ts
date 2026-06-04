@@ -71,6 +71,7 @@ import {
   getNextGateOpenAt,
   shouldAutoGenerateQuestCycle,
 } from '../src/gateRollover';
+import { getSystemTheme, systemThemes } from '../src/systemTheme';
 
 const assert = {
   equal(actual: unknown, expected: unknown) {
@@ -2440,4 +2441,17 @@ test('System reward pools include broader title and passive skill paths', () => 
   assert.ok(passiveSkillDropPools.some((pool) => pool.id === 'TACTICAL_MIND'));
   assert.ok(passiveSkillDropPools.some((pool) => pool.id === 'MOMENTUM_STEP'));
   assert.ok(passiveSkillDropPools.some((pool) => pool.id === 'ANCHOR_FIELD'));
+});
+
+test('System persona themes are distinct presentation-only alignments', () => {
+  const themeKeys = Object.keys(systemThemes);
+  assert.deepEqual(themeKeys.sort(), ['MENTOR', 'MONARCH', 'RIVAL', 'TACTICIAN']);
+  assert.equal(getSystemTheme(undefined).key, 'TACTICIAN');
+
+  const accents = new Set(themeKeys.map((key) => systemThemes[key as keyof typeof systemThemes].accent));
+  const motifs = new Set(themeKeys.map((key) => systemThemes[key as keyof typeof systemThemes].motif));
+  const frames = new Set(themeKeys.map((key) => systemThemes[key as keyof typeof systemThemes].frame));
+  assert.equal(accents.size, themeKeys.length);
+  assert.equal(motifs.size, themeKeys.length);
+  assert.equal(frames.size, themeKeys.length);
 });

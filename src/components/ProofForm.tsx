@@ -6,6 +6,7 @@ import { successHaptic, tapHaptic, warningHaptic } from '../deviceFeedback';
 import type { ProofQuality } from '../proofReview';
 import { buildProofChecklist, normalizeRequirementText } from '../proofRequirements';
 import { syncReviewProof } from '../sync';
+import { useSystemTheme } from './app-shell/SystemThemeProvider';
 import {
   ProofActionRow,
   ProofDraftPanel,
@@ -46,6 +47,7 @@ export default function ProofForm({
   onSubmitted,
   onCancel,
 }: Props) {
+  const theme = useSystemTheme();
   const [note, setNote] = useState(initialNote ?? '');
   const [timerMinutes, setTimerMinutes] = useState(formatInitialTimerMinutes(initialTimerSeconds));
   const [photos, setPhotos] = useState<ProofPhotoMetadata[]>([]);
@@ -383,9 +385,18 @@ export default function ProofForm({
   }
 
   return (
-    <View style={styles.panel}>
-      <Text style={styles.bracketLabel}>[ SUBMIT / PROOF ]</Text>
-      <Text style={styles.panelTitle}>{questTitle}</Text>
+    <View
+      style={[
+        styles.panel,
+        {
+          borderColor: theme.accentGlow,
+          backgroundColor: theme.panel,
+          borderRadius: theme.panelRadius,
+        },
+      ]}
+    >
+      <Text style={[styles.bracketLabel, { color: theme.text }]}>[ {theme.surfaceNoun.toUpperCase()} / PROOF ]</Text>
+      <Text style={[styles.panelTitle, { color: theme.text }]}>{questTitle}</Text>
 
       <ProofRequirementPanel
         strictnessLabel={proofChecklist.strictnessLabel}

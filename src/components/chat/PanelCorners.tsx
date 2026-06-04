@@ -1,21 +1,27 @@
 import { StyleSheet, View } from 'react-native';
 
-const ACCENT = '#6BDBFF';
+import { useSystemTheme } from '../app-shell/SystemThemeProvider';
 
 const cornerBase = {
   position: 'absolute' as const,
   width: 10,
   height: 10,
-  borderColor: ACCENT,
 };
 
 export function PanelCorners() {
+  const theme = useSystemTheme();
+  const cornerStyle = {
+    borderColor: theme.text,
+    width: theme.cornerSize,
+    height: theme.cornerSize,
+  };
+
   return (
     <>
-      <View style={styles.cornerTL} />
-      <View style={styles.cornerTR} />
-      <View style={styles.cornerBL} />
-      <View style={styles.cornerBR} />
+      <View style={[styles.cornerTL, cornerStyle, { borderTopWidth: theme.cornerWeight, borderLeftWidth: theme.cornerWeight }]} />
+      <View style={[styles.cornerTR, cornerStyle, { borderTopWidth: theme.cornerWeight, borderRightWidth: theme.cornerWeight }]} />
+      <View style={[styles.cornerBL, cornerStyle, { borderBottomWidth: theme.cornerWeight, borderLeftWidth: theme.cornerWeight }]} />
+      <View style={[styles.cornerBR, cornerStyle, { borderBottomWidth: theme.cornerWeight, borderRightWidth: theme.cornerWeight }]} />
     </>
   );
 }
@@ -25,29 +31,20 @@ const styles = StyleSheet.create({
     ...cornerBase,
     top: -1,
     left: -1,
-    borderTopWidth: 2,
-    borderLeftWidth: 2,
   },
   cornerTR: {
     ...cornerBase,
     top: -1,
     right: -1,
-    borderTopWidth: 2,
-    borderRightWidth: 2,
   },
   cornerBL: {
     ...cornerBase,
     bottom: -1,
     left: -1,
-    borderBottomWidth: 2,
-    borderLeftWidth: 2,
   },
   cornerBR: {
     ...cornerBase,
     bottom: -1,
     right: -1,
-    borderBottomWidth: 2,
-    borderRightWidth: 2,
   },
 });
-

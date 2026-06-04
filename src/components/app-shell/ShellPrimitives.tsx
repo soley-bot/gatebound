@@ -3,6 +3,7 @@ import { Animated, Pressable, Text, View } from 'react-native';
 
 import { styles } from '../../appStyles';
 import { usePanelIn } from '../system';
+import { useSystemTheme } from './SystemThemeProvider';
 
 export function Overlay({
   children,
@@ -13,6 +14,8 @@ export function Overlay({
   onClose: () => void;
   dimColor?: string;
 }) {
+  const theme = useSystemTheme();
+
   return (
     <View style={styles.overlay} pointerEvents="box-none">
       <Pressable
@@ -32,11 +35,14 @@ export function Panel({
   children,
   tone = 'pending',
   compact,
+  animate = true,
 }: {
   children: ReactNode;
   tone?: 'pending' | 'complete' | 'failed';
   compact?: boolean;
+  animate?: boolean;
 }) {
+  const theme = useSystemTheme();
   const toneStyle = {
     pending: styles.panelPending,
     complete: styles.panelComplete,
@@ -46,7 +52,23 @@ export function Panel({
   const animatedStyle = usePanelIn();
 
   return (
-    <Animated.View style={[styles.panel, compact && styles.panelCompact, toneStyle, animatedStyle]}>
+    <Animated.View
+      style={[
+        styles.panel,
+        compact && styles.panelCompact,
+        toneStyle,
+        {
+          backgroundColor: theme.panel,
+          borderColor: tone === 'pending' ? theme.accentGlow : undefined,
+          borderRadius: theme.panelRadius,
+          borderLeftWidth: theme.frame === 'clash' ? 3 : 1,
+          borderTopWidth: theme.frame === 'decree' ? 2 : 1,
+          shadowColor: theme.shadow,
+          padding: compact ? Math.max(10, 12 + theme.panelInset) : 16 + theme.panelInset,
+        },
+        animate && animatedStyle,
+      ]}
+    >
       <CornerBrackets />
       {children}
     </Animated.View>
@@ -54,12 +76,16 @@ export function Panel({
 }
 
 function CornerBrackets() {
+  const theme = useSystemTheme();
+
   return (
     <View pointerEvents="none" style={styles.cornerLayer}>
-      <View style={[styles.cornerMark, styles.cornerTopLeft]} />
-      <View style={[styles.cornerMark, styles.cornerTopRight]} />
-      <View style={[styles.cornerMark, styles.cornerBottomLeft]} />
-      <View style={[styles.cornerMark, styles.cornerBottomRight]} />
+      <View style={[styles.cornerMark, styles.cornerTopLeft, { borderColor: theme.text }]} />
+      <View style={[styles.cornerMark, styles.cornerTopRight, { borderColor: theme.text }]} />
+      <View style={[styles.cornerMark, styles.cornerBottomLeft, { borderColor: theme.text }]} />
+      <View style={[styles.cornerMark, styles.cornerBottomRight, { borderColor: theme.text }]} />
+      {theme.frame === 'decree' ? <View style={[styles.themePanelCrest, { backgroundColor: theme.accent }]} /> : null}
+      {theme.frame === 'clash' ? <View style={[styles.themePanelSlash, { backgroundColor: theme.accentGlow }]} /> : null}
     </View>
   );
 }
@@ -77,6 +103,8 @@ export function SystemButton({
   compact?: boolean;
   flush?: boolean;
 }) {
+  const theme = useSystemTheme();
+
   return (
     <Pressable
       onPress={onPress}
@@ -88,11 +116,16 @@ export function SystemButton({
         compact && styles.compactButton,
         flush && styles.flushButton,
         disabled && styles.disabledButton,
+        {
+          borderColor: theme.textMuted,
+          backgroundColor: theme.accent,
+          borderRadius: theme.frame === 'guide' ? 8 : theme.panelRadius,
+        },
         pressed && !disabled && styles.buttonPressed,
       ]}
     >
       <Text
-        style={styles.primaryButtonText}
+        style={[styles.primaryButtonText, { color: theme.accentText }]}
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.68}
@@ -112,6 +145,8 @@ export function DangerButton({
   onPress: () => void;
   disabled?: boolean;
 }) {
+  const theme = useSystemTheme();
+
   return (
     <Pressable
       onPress={onPress}
@@ -121,11 +156,15 @@ export function DangerButton({
       style={({ pressed }) => [
         styles.dangerButton,
         disabled && styles.disabledButton,
+        {
+          borderColor: theme.danger,
+          backgroundColor: `${theme.danger}33`,
+        },
         pressed && !disabled && styles.buttonPressed,
       ]}
     >
       <Text
-        style={styles.dangerButtonText}
+        style={[styles.dangerButtonText, { color: theme.danger }]}
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.68}

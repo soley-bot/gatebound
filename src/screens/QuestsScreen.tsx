@@ -6,6 +6,7 @@ import { BracketLabel, StripeDivider } from '../components/app-shell/HudPrimitiv
 import { SegmentedControl, type SegmentOption } from '../components/app-shell/SegmentedControl';
 import { Panel, SystemButton } from '../components/app-shell/ShellPrimitives';
 import { ProofStateCallout } from '../components/proof';
+import { useSystemTheme } from '../components/app-shell/SystemThemeProvider';
 import { useCountdown } from '../hooks/useCountdown';
 import { calculateCycleDeadline, type GameState, type Quest } from '../system';
 
@@ -24,6 +25,7 @@ export function QuestsScreen({
 }) {
   const [expandedClosedQuestId, setExpandedClosedQuestId] = useState<string | null>(null);
   const [questFilter, setQuestFilter] = useState<QuestFilter>('active');
+  const theme = useSystemTheme();
   const now = Date.now();
   const pendingCount = game.quests.filter((quest) => quest.status === 'pending').length;
   const completedCount = game.quests.filter((quest) => quest.status === 'complete').length;
@@ -82,7 +84,7 @@ export function QuestsScreen({
       <Panel>
         <View style={styles.questHeader}>
           <View style={styles.questHeaderTitleBlock}>
-            <BracketLabel>DAILY / QUEST / LOG</BracketLabel>
+            <BracketLabel>{theme.questLabel}</BracketLabel>
             <Text style={styles.questCycleTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>{timerTitle}</Text>
           </View>
           <View style={styles.timerBlock}>
@@ -94,16 +96,16 @@ export function QuestsScreen({
         <View style={styles.questProgressRow}>
           <Text style={styles.questProgressLabel}>COMPLETED</Text>
           <View style={styles.questProgressTrack}>
-            <View style={[styles.questProgressFill, { width: `${(completedCount / totalCount) * 100}%` }]} />
+            <View style={[styles.questProgressFill, { width: `${(completedCount / totalCount) * 100}%`, backgroundColor: theme.accent }]} />
           </View>
-          <Text style={styles.questProgressCount}>{completedCount}/{game.quests.length}</Text>
+          <Text style={[styles.questProgressCount, { color: theme.text }]}>{completedCount}/{game.quests.length}</Text>
           {failedCount > 0 ? <Text style={styles.questProgressFailed}>FAILED {failedCount}</Text> : null}
         </View>
       </Panel>
 
       <Panel>
         <View style={styles.objectivesPanelInner}>
-          <BracketLabel>QUEST / FILTER</BracketLabel>
+          <BracketLabel>{theme.surfaceNoun.toUpperCase()} / FILTER</BracketLabel>
           <View style={styles.questList}>
             <SegmentedControl
               options={questFilterOptions}
@@ -123,6 +125,12 @@ export function QuestsScreen({
                 <QuestRow
                   key={quest.id}
                   quest={quest}
+                  frame={theme.frame}
+                  accent={theme.accent}
+                  accentSoft={theme.accentSoft}
+                  accentGlow={theme.accentGlow}
+                  text={theme.text}
+                  textMuted={theme.textMuted}
                   isExpanded={expandedClosedQuestId === quest.id}
                   onOpen={() => {
                     if (quest.status === 'pending') {
@@ -140,7 +148,7 @@ export function QuestsScreen({
 
       {allComplete || allClosedWithFailures || game.quests.length === 0 || countdown.expired ? (
         <Panel>
-          <BracketLabel>DAILY / CONTROL</BracketLabel>
+          <BracketLabel>{theme.controlLabel}</BracketLabel>
           <Text style={styles.bodyText}>{controlCopy}</Text>
           <SystemButton
             label={controlLabel}
@@ -176,10 +184,22 @@ function getQuestFilterEmptyCopy(filter: QuestFilter) {
 
 function QuestRow({
   quest,
+  frame,
+  accent,
+  accentSoft,
+  accentGlow,
+  text,
+  textMuted,
   isExpanded,
   onOpen,
 }: {
   quest: Quest;
+  frame: 'decree' | 'grid' | 'guide' | 'clash';
+  accent: string;
+  accentSoft: string;
+  accentGlow: string;
+  text: string;
+  textMuted: string;
   isExpanded: boolean;
   onOpen: () => void;
 }) {
@@ -201,6 +221,13 @@ function QuestRow({
       onPress={onOpen}
       style={({ pressed }) => [
         styles.questRow,
+        {
+          borderBottomColor: accentSoft,
+          borderLeftWidth: frame === 'clash' ? 3 : 0,
+          borderLeftColor: accent,
+          borderRadius: frame === 'guide' ? 8 : 0,
+          backgroundColor: frame === 'decree' ? accentSoft : undefined,
+        },
         isComplete && styles.questRowDone,
         isFailed && styles.questRowFailed,
         proofNeedsWork && styles.questRowProofIssue,
@@ -210,6 +237,7 @@ function QuestRow({
       <View style={styles.questTopRow}>
         <View style={[
           styles.questCheckBox,
+          { borderColor: accentGlow, backgroundColor: accentSoft },
           isComplete && styles.questCheckBoxDone,
           isFailed && styles.questCheckBoxFailed,
           proofNeedsWork && styles.questCheckBoxProofIssue,
@@ -217,23 +245,24 @@ function QuestRow({
           <Text style={styles.questCheckText}>{isComplete ? 'OK' : isFailed || proofNeedsWork ? '!' : ''}</Text>
         </View>
         <View style={styles.questTitleBlock}>
-          <Text style={styles.questTitle} numberOfLines={2}>{quest.title}</Text>
+          <Text style={[styles.questTitle, { color: text }]} numberOfLines={2}>{quest.title}</Text>
           <View style={styles.questMetaRow}>
-            <Text style={styles.questTarget} numberOfLines={2}>{quest.statKey} / {quest.reasoning.split('.')[0].toUpperCase()}</Text>
-            <Text style={styles.questProgressText}>[{progress}/{goal}]</Text>
+            <Text style={[styles.questTarget, { color: textMuted }]} numberOfLines={2}>{quest.statKey} / {quest.reasoning.split('.')[0].toUpperCase()}</Text>
+            <Text style={[styles.questProgressText, { color: text }]}>[{progress}/{goal}]</Text>
             <View style={[
               styles.questStatusPill,
+              { borderColor: accentGlow, backgroundColor: accentSoft },
               isComplete && styles.questStatusPillComplete,
               isFailed && styles.questStatusPillFailed,
               proofNeedsWork && styles.questStatusPillProofIssue,
             ]}>
-              <Text style={styles.questStatusPillText}>{statusLabel}</Text>
+              <Text style={[styles.questStatusPillText, { color: text }]}>{statusLabel}</Text>
             </View>
           </View>
         </View>
         <View style={styles.rewardBlock}>
           <Text style={styles.rewardMiniLabel}>REWARD</Text>
-          <Text style={styles.rewardMiniValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>+{quest.xpReward} EXP</Text>
+          <Text style={[styles.rewardMiniValue, { color: accent }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>+{quest.xpReward} EXP</Text>
         </View>
       </View>
       {proofNeedsWork ? (

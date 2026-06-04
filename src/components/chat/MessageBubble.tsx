@@ -1,12 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { ChatMessage } from './types';
-
-const PRIMARY = '#38BDF8';
-const TEXT = '#DBF3FF';
-const LABEL = '#BAE6FD';
-const SYSTEM_ACCENT = '#C4B5FD';
-const ERROR = '#FF5C72';
-const ACCENT = '#6BDBFF';
+import { useSystemTheme } from '../app-shell/SystemThemeProvider';
 
 export function MessageBubble({
   message,
@@ -15,6 +9,7 @@ export function MessageBubble({
   message: ChatMessage;
   onAction?: (message: ChatMessage) => void;
 }) {
+  const theme = useSystemTheme();
   const isUser = message.role === 'user';
 
   return (
@@ -24,6 +19,13 @@ export function MessageBubble({
           styles.bubble,
           isUser ? styles.bubbleUser : styles.bubbleSystem,
           message.error && styles.bubbleError,
+          {
+            backgroundColor: isUser ? theme.accentSoft : theme.surface,
+            borderColor: message.error ? theme.danger : isUser ? theme.accentGlow : theme.secondary,
+            borderLeftColor: message.error ? theme.danger : theme.accent,
+            borderRadius: theme.frame === 'guide' ? 8 : theme.panelRadius,
+            borderLeftWidth: isUser ? 1 : theme.frame === 'clash' ? 4 : 3,
+          },
         ]}
       >
         <Text
@@ -31,23 +33,28 @@ export function MessageBubble({
             styles.bubbleLabel,
             isUser ? styles.labelUser : styles.labelSystem,
             message.error && styles.labelError,
+            { color: message.error ? theme.danger : isUser ? theme.accent : theme.secondary },
           ]}
         >
-          {isUser ? 'YOU' : message.source === 'local' ? 'SYS / LOCAL' : 'SYS / REMOTE'}
+          {isUser ? 'YOU' : message.source === 'local' ? `${theme.surfaceNoun.toUpperCase()} / LOCAL` : `${theme.surfaceNoun.toUpperCase()} / REMOTE`}
         </Text>
-        <Text style={[styles.bubbleText, message.error && styles.textError]}>{message.text}</Text>
+        <Text style={[styles.bubbleText, { color: message.error ? theme.danger : theme.text }]}>{message.text}</Text>
         {message.nextAction ? (
-          <View style={styles.nextActionBox}>
-            <Text style={styles.bubbleLabel}>NEXT /</Text>
-            <Text style={styles.nextActionText}>{message.nextAction}</Text>
+          <View style={[styles.nextActionBox, { borderTopColor: theme.accentSoft }]}>
+            <Text style={[styles.bubbleLabel, { color: theme.textMuted }]}>NEXT /</Text>
+            <Text style={[styles.nextActionText, { color: theme.secondary }]}>{message.nextAction}</Text>
           </View>
         ) : null}
         {message.action && !isUser ? (
           <Pressable
             onPress={() => onAction?.(message)}
-            style={({ pressed }) => [styles.actionButton, pressed && styles.actionButtonPressed]}
+            style={({ pressed }) => [
+              styles.actionButton,
+              { borderColor: theme.accentGlow, backgroundColor: theme.accentSoft },
+              pressed && styles.actionButtonPressed,
+            ]}
           >
-            <Text style={styles.actionButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
+            <Text style={[styles.actionButtonText, { color: theme.accent }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
               {message.action.label}
             </Text>
           </Pressable>
@@ -58,11 +65,25 @@ export function MessageBubble({
 }
 
 export function TypingBubble() {
+  const theme = useSystemTheme();
+
   return (
     <View style={[styles.row, styles.rowLeft]}>
-      <View style={[styles.bubble, styles.bubbleSystem, styles.bubbleTyping]}>
-        <Text style={[styles.bubbleLabel, styles.labelSystem]}>SYS /</Text>
-        <Text style={styles.typingText}>ANALYZING...</Text>
+      <View
+        style={[
+          styles.bubble,
+          styles.bubbleSystem,
+          styles.bubbleTyping,
+          {
+            backgroundColor: theme.surface,
+            borderColor: theme.secondary,
+            borderLeftColor: theme.accent,
+            borderRadius: theme.frame === 'guide' ? 8 : theme.panelRadius,
+          },
+        ]}
+      >
+        <Text style={[styles.bubbleLabel, { color: theme.secondary }]}>{theme.surfaceNoun.toUpperCase()} /</Text>
+        <Text style={[styles.typingText, { color: theme.textMuted }]}>ANALYZING...</Text>
       </View>
     </View>
   );
@@ -88,18 +109,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(2, 12, 26, 0.72)',
   },
   bubbleUser: {
-    borderColor: PRIMARY,
     minWidth: 76,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
   },
   bubbleSystem: {
-    borderColor: SYSTEM_ACCENT,
     borderLeftWidth: 3,
-    borderLeftColor: ACCENT,
   },
   bubbleError: {
-    borderColor: ERROR,
-    borderLeftColor: ERROR,
   },
   bubbleTyping: {
     opacity: 0.85,
@@ -111,22 +126,17 @@ const styles = StyleSheet.create({
     letterSpacing: 1.1,
   },
   labelUser: {
-    color: PRIMARY,
   },
   labelSystem: {
-    color: SYSTEM_ACCENT,
   },
   labelError: {
-    color: ERROR,
   },
   bubbleText: {
-    color: TEXT,
     fontFamily: 'JetBrainsMono_400Regular',
     fontSize: 12,
     lineHeight: 17,
   },
   textError: {
-    color: ERROR,
   },
   nextActionBox: {
     marginTop: 6,
@@ -136,7 +146,6 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   nextActionText: {
-    color: '#FDE68A',
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 11,
     lineHeight: 16,
@@ -145,8 +154,6 @@ const styles = StyleSheet.create({
     marginTop: 6,
     minHeight: 34,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.55)',
-    backgroundColor: 'rgba(56, 189, 248, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 9,
@@ -155,14 +162,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(56, 189, 248, 0.28)',
   },
   actionButtonText: {
-    color: PRIMARY,
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 10,
     letterSpacing: 1,
     textAlign: 'center',
   },
   typingText: {
-    color: LABEL,
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 10,
     fontWeight: '800',

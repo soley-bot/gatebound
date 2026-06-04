@@ -1,5 +1,6 @@
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { useSystemTheme } from '../app-shell/SystemThemeProvider';
 import type { ProofPhotoMetadata } from './types';
 
 type Props = {
@@ -41,21 +42,22 @@ export function ProofDraftPanel({
   onRemovePhoto,
   onRetryPhoto,
 }: Props) {
+  const theme = useSystemTheme();
   const canAttachMore = canEdit && photos.length < maxEvidenceItems;
 
   return (
     <>
-      <View style={styles.templateBox}>
-        <Text style={styles.templateTitle}>{guideTitle}</Text>
+      <View style={[styles.templateBox, { borderColor: theme.secondarySoft, backgroundColor: theme.secondarySoft, borderRadius: theme.panelRadius }]}>
+        <Text style={[styles.templateTitle, { color: theme.secondary }]}>{guideTitle}</Text>
         {guideLines.map((line) => (
-          <Text key={line} style={styles.templateLine}>
+          <Text key={line} style={[styles.templateLine, { color: theme.textMuted }]}>
             {line}
           </Text>
         ))}
       </View>
 
       <View style={styles.field}>
-        <Text style={styles.fieldLabel}>[ NOTE ]</Text>
+        <Text style={[styles.fieldLabel, { color: theme.text }]}>[ NOTE ]</Text>
         <TextInput
           value={note}
           onChangeText={onNoteChange}
@@ -63,80 +65,127 @@ export function ProofDraftPanel({
           multiline
           numberOfLines={4}
           placeholder="Describe how you completed it..."
-          placeholderTextColor="rgba(186, 230, 253, 0.36)"
-          style={[styles.input, styles.inputMulti]}
+          placeholderTextColor={theme.textMuted}
+          style={[
+            styles.input,
+            styles.inputMulti,
+            {
+              borderColor: theme.accentSoft,
+              backgroundColor: theme.surface,
+              color: theme.text,
+              borderRadius: theme.panelRadius,
+            },
+          ]}
         />
-        <Text style={styles.helper}>
+        <Text style={[styles.helper, { color: theme.textMuted }]}>
           {hasPrefilledRetry ? 'Last proof note prefilled. Edit the weak part, then retry. ' : ''}
           {note.trim().length}/{noteMinimumChars} characters
         </Text>
       </View>
 
       <View style={styles.field}>
-        <Text style={styles.fieldLabel}>Time spent (minutes)</Text>
+        <Text style={[styles.fieldLabel, { color: theme.text }]}>Time spent (minutes)</Text>
         <TextInput
           value={timerMinutes}
           onChangeText={onTimerMinutesChange}
           editable={canEdit}
           keyboardType="decimal-pad"
           placeholder="Example: 25"
-          placeholderTextColor="rgba(186, 230, 253, 0.36)"
-          style={styles.input}
+          placeholderTextColor={theme.textMuted}
+          style={[
+            styles.input,
+            {
+              borderColor: theme.accentSoft,
+              backgroundColor: theme.surface,
+              color: theme.text,
+              borderRadius: theme.panelRadius,
+            },
+          ]}
         />
-        <Text style={styles.helper}>Add minutes when the checklist asks for timer proof.</Text>
+        <Text style={[styles.helper, { color: theme.textMuted }]}>Add minutes when the checklist asks for timer proof.</Text>
       </View>
 
       <View style={styles.field}>
         <View style={styles.evidenceHeader}>
-          <Text style={styles.fieldLabel}>[ EVIDENCE ]</Text>
-          <Text style={styles.evidenceCount}>{photos.length}/{maxEvidenceItems}</Text>
+          <Text style={[styles.fieldLabel, { color: theme.text }]}>[ EVIDENCE ]</Text>
+          <Text style={[styles.evidenceCount, { color: theme.secondary }]}>{photos.length}/{maxEvidenceItems}</Text>
         </View>
         {canUsePhoto ? (
           <View style={styles.photoActions}>
             <Pressable
               onPress={onTakePhoto}
               disabled={!canAttachMore || !canUseCamera}
-              style={({ pressed }) => [styles.ghostButton, styles.photoButton, (!canAttachMore || !canUseCamera) && styles.disabledButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.ghostButton,
+                styles.photoButton,
+                {
+                  borderColor: theme.accentSoft,
+                  backgroundColor: theme.surface,
+                  borderRadius: theme.panelRadius,
+                },
+                (!canAttachMore || !canUseCamera) && styles.disabledButton,
+                pressed && styles.pressed,
+              ]}
             >
-              <Text style={styles.ghostButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+              <Text style={[styles.ghostButtonText, { color: theme.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
                 CAMERA
               </Text>
             </Pressable>
             <Pressable
               onPress={onPickPhoto}
               disabled={!canAttachMore}
-              style={({ pressed }) => [styles.ghostButton, styles.photoButton, !canAttachMore && styles.disabledButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.ghostButton,
+                styles.photoButton,
+                {
+                  borderColor: theme.accentSoft,
+                  backgroundColor: theme.surface,
+                  borderRadius: theme.panelRadius,
+                },
+                !canAttachMore && styles.disabledButton,
+                pressed && styles.pressed,
+              ]}
             >
-              <Text style={styles.ghostButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+              <Text style={[styles.ghostButtonText, { color: theme.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
                 GALLERY
               </Text>
             </Pressable>
           </View>
         ) : (
-          <View style={styles.lockedAttachment}>
-            <Text style={styles.lockedText}>PHOTO UPLOAD LOCKED</Text>
-            <Text style={styles.lockedSub}>Install expo-image-picker</Text>
+          <View style={[styles.lockedAttachment, { borderColor: theme.accentSoft, borderRadius: theme.panelRadius }]}>
+            <Text style={[styles.lockedText, { color: theme.text }]}>PHOTO UPLOAD LOCKED</Text>
+            <Text style={[styles.lockedSub, { color: theme.textMuted }]}>Install expo-image-picker</Text>
           </View>
         )}
-        <Text style={styles.helper}>
+        <Text style={[styles.helper, { color: theme.textMuted }]}>
           Attach up to {maxEvidenceItems} local images. Uploaded images are private proof files.
         </Text>
         {photos.length > 0 ? (
           <View style={styles.evidenceList}>
             {photos.map((photo, index) => (
-              <View key={photo.id} style={styles.evidenceRow}>
+              <View
+                key={photo.id}
+                style={[
+                  styles.evidenceRow,
+                  {
+                    borderColor: theme.accentSoft,
+                    backgroundColor: theme.surface,
+                    borderRadius: theme.panelRadius,
+                  },
+                ]}
+              >
                 {photo.local_uri ? (
                   <Image source={{ uri: photo.local_uri }} style={styles.evidenceThumb} />
                 ) : (
-                  <View style={styles.evidenceThumbFallback}>
-                    <Text style={styles.evidenceThumbText}>{index + 1}</Text>
+                  <View style={[styles.evidenceThumbFallback, { borderColor: theme.accentSoft, backgroundColor: theme.surfaceStrong, borderRadius: theme.panelRadius }]}>
+                    <Text style={[styles.evidenceThumbText, { color: theme.text }]}>{index + 1}</Text>
                   </View>
                 )}
                 <View style={styles.evidenceBody}>
-                  <Text style={styles.evidenceLabel} numberOfLines={1}>
+                  <Text style={[styles.evidenceLabel, { color: theme.text }]} numberOfLines={1}>
                     {photo.source.toUpperCase()} / {getEvidenceStatusLabel(photo)}
                   </Text>
-                  <Text style={styles.evidenceMeta} numberOfLines={1}>
+                  <Text style={[styles.evidenceMeta, { color: theme.textMuted }]} numberOfLines={1}>
                     {photo.storage_path ? 'Uploaded proof object' : photo.local_only ? 'Local on this phone' : 'Waiting for upload'}
                   </Text>
                   {photo.upload_error ? <Text style={styles.evidenceError} numberOfLines={1}>{photo.upload_error}</Text> : null}
@@ -145,17 +194,17 @@ export function ProofDraftPanel({
                   <Pressable
                     onPress={() => onRetryPhoto(photo.id)}
                     disabled={!canEdit}
-                    style={({ pressed }) => [styles.evidenceAction, pressed && styles.pressed]}
+                    style={({ pressed }) => [styles.evidenceAction, { borderColor: theme.accentSoft, borderRadius: theme.panelRadius }, pressed && styles.pressed]}
                   >
-                    <Text style={styles.evidenceActionText}>RETRY</Text>
+                    <Text style={[styles.evidenceActionText, { color: theme.text }]}>RETRY</Text>
                   </Pressable>
                 ) : null}
                 <Pressable
                   onPress={() => onRemovePhoto(photo.id)}
                   disabled={!canEdit}
-                  style={({ pressed }) => [styles.evidenceAction, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.evidenceAction, { borderColor: theme.accentSoft, borderRadius: theme.panelRadius }, pressed && styles.pressed]}
                 >
-                  <Text style={styles.evidenceActionText}>REMOVE</Text>
+                  <Text style={[styles.evidenceActionText, { color: theme.text }]}>REMOVE</Text>
                 </Pressable>
               </View>
             ))}

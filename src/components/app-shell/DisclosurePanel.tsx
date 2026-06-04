@@ -2,12 +2,14 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Panel } from './ShellPrimitives';
+import { useSystemTheme } from './SystemThemeProvider';
 
 type Props = {
   title: string;
   summary?: string;
   meta?: string;
   defaultOpen?: boolean;
+  animate?: boolean;
   children: ReactNode;
 };
 
@@ -16,12 +18,14 @@ export function DisclosurePanel({
   summary,
   meta,
   defaultOpen = false,
+  animate = true,
   children,
 }: Props) {
   const [open, setOpen] = useState(defaultOpen);
+  const theme = useSystemTheme();
 
   return (
-    <Panel compact>
+    <Panel compact animate={animate}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
@@ -29,15 +33,15 @@ export function DisclosurePanel({
         style={({ pressed }) => [styles.header, pressed && styles.headerPressed]}
       >
         <View style={styles.headerCopy}>
-          <Text style={styles.title}>[ {title} ]</Text>
-          {summary ? <Text style={styles.summary} numberOfLines={2}>{summary}</Text> : null}
+          <Text style={[styles.title, { color: theme.text }]}>[ {title} ]</Text>
+          {summary ? <Text style={[styles.summary, { color: theme.textMuted }]} numberOfLines={2}>{summary}</Text> : null}
         </View>
-        <View style={[styles.statePill, open && styles.statePillOpen]}>
-          <Text style={[styles.stateText, open && styles.stateTextOpen]}>{open ? 'OPEN' : 'VIEW'}</Text>
+        <View style={[styles.statePill, { borderColor: theme.accentSoft, borderRadius: theme.panelRadius }, open && { backgroundColor: theme.accentDim, borderColor: theme.accentGlow }]}>
+          <Text style={[styles.stateText, { color: open ? theme.accent : theme.textMuted }]}>{open ? 'OPEN' : 'VIEW'}</Text>
         </View>
-        {meta ? <Text style={styles.meta} numberOfLines={1}>{meta}</Text> : null}
+        {meta ? <Text style={[styles.meta, { color: theme.secondary }]} numberOfLines={1}>{meta}</Text> : null}
       </Pressable>
-      {open ? <View style={styles.body}>{children}</View> : null}
+      {open ? <View style={[styles.body, { borderTopColor: theme.accentSoft }]}>{children}</View> : null}
     </Panel>
   );
 }

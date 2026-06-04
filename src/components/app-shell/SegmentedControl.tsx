@@ -1,5 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useSystemTheme } from './SystemThemeProvider';
+
 export type SegmentOption<T extends string> = {
   key: T;
   label: string;
@@ -14,8 +16,20 @@ type Props<T extends string> = {
 };
 
 export function SegmentedControl<T extends string>({ options, value, onChange, wrap = false }: Props<T>) {
+  const theme = useSystemTheme();
+
   return (
-    <View style={[styles.frame, wrap && styles.frameWrap]}>
+    <View
+      style={[
+        styles.frame,
+        wrap && styles.frameWrap,
+        {
+          backgroundColor: theme.surface,
+          borderColor: theme.accentSoft,
+          borderRadius: theme.frame === 'guide' ? 8 : theme.panelRadius,
+        },
+      ]}
+    >
       {options.map((option) => {
         const selected = option.key === value;
 
@@ -28,12 +42,16 @@ export function SegmentedControl<T extends string>({ options, value, onChange, w
             style={({ pressed }) => [
               styles.segment,
               wrap && styles.segmentWrapped,
-              selected && styles.segmentSelected,
+              selected && {
+                backgroundColor: theme.accentSoft,
+                borderColor: theme.accentGlow,
+                borderRadius: theme.frame === 'guide' ? 6 : 0,
+              },
               pressed && styles.segmentPressed,
             ]}
           >
             <Text
-              style={[styles.label, selected && styles.labelSelected]}
+              style={[styles.label, { color: selected ? theme.text : theme.textMuted }]}
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.68}
@@ -41,7 +59,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, w
               {option.label}
             </Text>
             {option.meta ? (
-              <Text style={[styles.meta, selected && styles.metaSelected]} numberOfLines={1}>
+              <Text style={[styles.meta, { color: selected ? theme.secondary : theme.textMuted }]} numberOfLines={1}>
                 {option.meta}
               </Text>
             ) : null}

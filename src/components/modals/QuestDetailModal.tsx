@@ -5,6 +5,7 @@ import { styles } from '../../appStyles';
 import ProofForm, { type ProofFormResult } from '../ProofForm';
 import { BracketLabel, StripeDivider } from '../app-shell/HudPrimitives';
 import { Overlay, SystemButton } from '../app-shell/ShellPrimitives';
+import { useSystemTheme } from '../app-shell/SystemThemeProvider';
 import type { ProofDecision, Quest } from '../../system';
 import { BossGateMoment } from '../moments';
 import { ProofStateCallout } from '../proof';
@@ -22,6 +23,7 @@ export function QuestDetailModal({
   onProofReviewed: (decision: ProofDecision, review?: ProofFormResult) => void;
   onVerify: (review?: ProofFormResult) => void;
 }) {
+  const theme = useSystemTheme();
   const [showProof, setShowProof] = useState(false);
   const proofNeedsWork = isProofNeedsWork(quest);
 
@@ -35,7 +37,7 @@ export function QuestDetailModal({
         <View style={[styles.modalCard, showProof ? styles.proofModalCard : styles.questModalCard]}>
           <View style={styles.modalShell}>
             <View style={styles.modalTopRow}>
-              <BracketLabel>{showProof ? 'SUBMIT / PROOF' : 'QUEST / DETAILS'}</BracketLabel>
+              <BracketLabel>{showProof ? `${theme.surfaceNoun.toUpperCase()} / PROOF` : `${theme.surfaceNoun.toUpperCase()} / QUEST`}</BracketLabel>
               <Pressable onPress={onClose} style={styles.closeButton}>
                 <Text style={styles.closeButtonText}>X</Text>
               </Pressable>
@@ -115,7 +117,7 @@ export function QuestDetailModal({
 
                 <View style={styles.rewardGrid}>
                   <RewardCell label="EXP" value={`+${quest.xpReward}`} color="#FFD24D" />
-                  <RewardCell label="STAT" value={quest.statKey} color="#C8F2FF" />
+                  <RewardCell label="STAT" value={quest.statKey} color={theme.text} />
                   <RewardCell label="RISK" value={String(quest.stake)} color="#FF5C72" />
                   <RewardCell label="DIFFICULTY" value={quest.difficulty.toUpperCase()} color="#C4B5FD" />
                 </View>

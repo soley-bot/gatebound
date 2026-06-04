@@ -5,6 +5,7 @@ import { styles } from '../appStyles';
 import { DisclosurePanel } from '../components/app-shell/DisclosurePanel';
 import { BracketLabel } from '../components/app-shell/HudPrimitives';
 import { Panel } from '../components/app-shell/ShellPrimitives';
+import { useSystemTheme } from '../components/app-shell/SystemThemeProvider';
 import { StatInfoModal } from '../components/modals/SystemModals';
 import { SystemIcon } from '../components/system';
 import {
@@ -25,6 +26,7 @@ export function StatusOverviewScreen({
   onOpenShareCard: () => void;
 }) {
   const [selectedStat, setSelectedStat] = useState<GameState['stats'][number] | null>(null);
+  const theme = useSystemTheme();
   const xpProgress = (game.xp % 200) / 200;
   const profile = game.profile;
   const statPointTotal = game.stats.reduce((sum, stat) => sum + stat.value, 0);
@@ -50,9 +52,9 @@ export function StatusOverviewScreen({
   return (
     <>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.screenContent, styles.statusCompactContent]}>
-        <Panel compact>
+        <Panel compact animate={false}>
           <View style={styles.identityHeader}>
-            <BracketLabel>STATUS / WINDOW</BracketLabel>
+            <BracketLabel>{theme.statusLabel}</BracketLabel>
             <Text style={styles.idText}>ID / 0028-{String(game.questCycle).padStart(3, '0')}</Text>
           </View>
           <View style={styles.statusHunterRow}>
@@ -62,13 +64,13 @@ export function StatusOverviewScreen({
               <Text style={[styles.identityName, styles.statusRankName]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.74}>
                 {game.rank}-Rank / Lv. {game.level}
               </Text>
-              <Text style={styles.identityTitle}>{context.title}</Text>
+              <Text style={[styles.identityTitle, { color: theme.accent }]}>{context.title}</Text>
               <Text style={styles.statusOperatorInline} numberOfLines={1}>USER / {profile?.name ?? 'Unknown User'}</Text>
               <Text style={styles.statusOperatorInline} numberOfLines={1}>CLASS / {context.protocol.playerClass}</Text>
             </View>
             <View style={styles.statusPersonaStack}>
               <Text style={styles.identityLabel}>SYS</Text>
-              <Text style={styles.personaBadge} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62}>
+              <Text style={[styles.personaBadge, { color: theme.secondary }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62}>
                 {persona.name}
               </Text>
             </View>
@@ -91,20 +93,28 @@ export function StatusOverviewScreen({
           </View>
           <View style={styles.statusResourceStack}>
             <ResourceBar label="HP" value={game.hp} max={game.maxHp} color="#FF5C72" />
-            <ResourceBar label="MP" value={game.mp} max={game.maxMp} color="#6BDBFF" />
+            <ResourceBar label="MP" value={game.mp} max={game.maxMp} color={theme.accent} />
             <ResourceBar label="STA" value={game.stamina} max={game.maxStamina} color="#5BFFA0" suffix="DAILY EFFORT" />
             <ResourceBar label="EXP" value={Math.round(xpProgress * 100)} max={100} color="#FFD24D" suffix={`NEXT LV / ${200 - (game.xp % 200)}`} />
           </View>
           <Pressable
             onPress={onOpenShareCard}
-            style={({ pressed }) => [styles.shareStatusButton, pressed && styles.shareStatusButtonPressed]}
+            style={({ pressed }) => [
+              styles.shareStatusButton,
+              {
+                backgroundColor: theme.accent,
+                borderColor: theme.accentGlow,
+                borderRadius: theme.panelRadius,
+              },
+              pressed && styles.shareStatusButtonPressed,
+            ]}
           >
-            <SystemIcon name="share-variant" size={16} color="#082F49" />
-            <Text style={styles.shareStatusButtonText}>Share status</Text>
+            <SystemIcon name="share-variant" size={16} color={theme.accentText} />
+            <Text style={[styles.shareStatusButtonText, { color: theme.accentText }]}>Share status</Text>
           </Pressable>
         </Panel>
 
-        <Panel compact>
+        <Panel compact animate={false}>
           <View style={styles.identityHeader}>
             <BracketLabel>CURRENT / MISSION</BracketLabel>
             <Text style={styles.idText}>DUE / {cycleLabel}</Text>
@@ -126,9 +136,10 @@ export function StatusOverviewScreen({
         </Panel>
 
         <DisclosurePanel
-          title="SYSTEM / AWAKENING"
+          title={`${theme.surfaceNoun.toUpperCase()} / AWAKENING`}
           summary={awakeningSummary}
           meta={awakeningPhase.toUpperCase()}
+          animate={false}
         >
           <Text style={styles.statusArcLabel} numberOfLines={1}>{getAwakeningPhaseTitle(awakeningPhase)}</Text>
           <Text style={styles.bodyText} numberOfLines={2}>{getAwakeningPhaseCopy(awakeningPhase)}</Text>
@@ -144,9 +155,10 @@ export function StatusOverviewScreen({
         </DisclosurePanel>
 
         <DisclosurePanel
-          title="SYSTEM / MEMORY"
+          title={`${theme.surfaceNoun.toUpperCase()} / MEMORY`}
           summary={memorySummary}
           meta="LOCAL"
+          animate={false}
         >
           <View style={styles.memoryGrid}>
             {memoryItems.map((item) => (
@@ -156,9 +168,10 @@ export function StatusOverviewScreen({
         </DisclosurePanel>
 
         <DisclosurePanel
-          title="ATTRIBUTES"
+          title={`${theme.surfaceNoun.toUpperCase()} / ATTRIBUTES`}
           summary={attributesSummary}
           meta={`SKILL ${game.unallocatedSkillPoints}`}
+          animate={false}
         >
           <View style={styles.compactStatGrid}>
             {game.stats.map((stat) => (
@@ -252,7 +265,7 @@ function ResourceBar({
   suffix?: string;
 }) {
   const pct = Math.max(0, Math.min(100, Math.round((value / max) * 100)));
-  const fill = useRef(new Animated.Value(0)).current;
+  const fill = useRef(new Animated.Value(pct)).current;
 
   useEffect(() => {
     Animated.timing(fill, {

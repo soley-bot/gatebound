@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
+import { useSystemTheme } from '../app-shell/SystemThemeProvider';
 import { ProofChecklist, type ProofChecklistDisplayItem } from './ProofChecklist';
 
 type Props = {
@@ -19,12 +20,22 @@ export function ProofRequirementPanel({
   canEdit,
   missingRequired,
 }: Props) {
+  const theme = useSystemTheme();
   return (
     <>
-      <View style={styles.requirementsBox}>
-        <Text style={styles.requirementsTitle}>PROOF NEEDED / {strictnessLabel.toUpperCase()}</Text>
+      <View
+        style={[
+          styles.requirementsBox,
+          {
+            borderColor: theme.accentSoft,
+            backgroundColor: theme.accentDim,
+            borderRadius: theme.panelRadius,
+          },
+        ]}
+      >
+        <Text style={[styles.requirementsTitle, { color: theme.text }]}>PROOF NEEDED / {strictnessLabel.toUpperCase()}</Text>
         {requirements.map((requirement, index) => (
-          <Text key={`${requirement}-${index}`} style={styles.requirements}>
+          <Text key={`${requirement}-${index}`} style={[styles.requirements, { color: theme.textMuted }]}>
             {requirement}
           </Text>
         ))}

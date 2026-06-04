@@ -20,6 +20,7 @@ import {
   SegmentedControl,
   type SegmentOption,
 } from '../components/app-shell/SegmentedControl';
+import { useSystemTheme } from '../components/app-shell/SystemThemeProvider';
 import {
   ArtifactDetailModal,
   SkillConfirmModal,
@@ -61,6 +62,7 @@ export default function SkillsScreen({
   onUseSkill: (skillKey: SkillKey, questId?: string) => void;
   onEquipTitle: (titleKey: string) => void;
 }) {
+  const theme = useSystemTheme();
   const activeSkills = game.skills.filter((skill) => skill.type === 'active');
   const passiveSkills = game.skills.filter((skill) => skill.type === 'passive' && skill.unlocked);
   const equippedTitle = game.titles.find((title) => title.key === game.equippedTitleKey && title.unlocked)
@@ -183,25 +185,25 @@ export default function SkillsScreen({
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
       <Panel>
         <View style={styles.skillPanelHeaderRow}>
-          <BracketLabel>SKILL MATRIX</BracketLabel>
-          <Text style={styles.artifactCount}>{sectionReadout.meta}</Text>
+          <BracketLabel>{theme.surfaceNoun} / MATRIX</BracketLabel>
+          <Text style={[styles.artifactCount, { color: theme.textMuted }]}>{sectionReadout.meta}</Text>
         </View>
         <SegmentedControl
           options={sectionOptions}
           value={visibleSection}
           onChange={setSelectedSection}
         />
-        <View style={styles.sectionReadout}>
+        <View style={[styles.sectionReadout, { borderColor: theme.accentSoft, backgroundColor: theme.surface }]}>
           <View style={styles.sectionReadoutCopy}>
-            <Text style={styles.sectionReadoutLabel}>{sectionReadout.label}</Text>
-            <Text style={styles.sectionReadoutValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
+            <Text style={[styles.sectionReadoutLabel, { color: theme.textMuted }]}>{sectionReadout.label}</Text>
+            <Text style={[styles.sectionReadoutValue, { color: theme.text, textShadowColor: theme.accentGlow }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
               {sectionReadout.value}
             </Text>
           </View>
           <SystemIcon
             name={visibleSection === 'equipped' && equippedTitle ? getTitleIconName(equippedTitle) : 'diamond-stone'}
             size={20}
-            color="#FDE68A"
+            color={theme.secondary}
           />
         </View>
       </Panel>
@@ -209,33 +211,33 @@ export default function SkillsScreen({
       {visibleSection === 'class' ? (
         <Panel>
           <View style={styles.skillPanelHeaderRow}>
-            <BracketLabel>EVOLUTION</BracketLabel>
-            <Text style={styles.artifactCount}>{classSignal.badge}</Text>
+            <BracketLabel>{theme.surfaceNoun} / EVOLUTION</BracketLabel>
+            <Text style={[styles.artifactCount, { color: theme.textMuted }]}>{classSignal.badge}</Text>
           </View>
-          <View style={styles.evolutionPathCard}>
+          <View style={[styles.evolutionPathCard, { borderColor: theme.accentSoft, backgroundColor: theme.surface, borderRadius: theme.panelRadius }]}>
             <View style={styles.evolutionPathHeader}>
               <View style={styles.evolutionPathMain}>
-                <Text style={styles.evolutionPathLabel}>CLASS PATH</Text>
-                <Text style={styles.evolutionPathName} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
+                <Text style={[styles.evolutionPathLabel, { color: theme.textMuted }]}>CLASS PATH</Text>
+                <Text style={[styles.evolutionPathName, { color: theme.text, textShadowColor: theme.accentGlow }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
                   {classSignal.name}
                 </Text>
               </View>
-              <SystemIcon name="diamond-stone" size={22} color="#FDE68A" />
+              <SystemIcon name="diamond-stone" size={22} color={theme.secondary} />
             </View>
-            <Text style={styles.evolutionPathCopy} numberOfLines={2}>{classSignal.next}</Text>
+            <Text style={[styles.evolutionPathCopy, { color: theme.textMuted }]} numberOfLines={2}>{classSignal.next}</Text>
             <View style={styles.branchPreviewGrid}>
               {branchPreview.map((branch) => (
-                <View key={branch.key} style={styles.branchPreviewChip}>
-                  <Text style={styles.branchPreviewName} numberOfLines={1}>{branch.name}</Text>
-                  <Text style={styles.branchPreviewBadge} numberOfLines={1}>{branch.badge}</Text>
+                <View key={branch.key} style={[styles.branchPreviewChip, { borderColor: theme.accentSoft, backgroundColor: theme.accentDim, borderRadius: theme.panelRadius }]}>
+                  <Text style={[styles.branchPreviewName, { color: theme.text }]} numberOfLines={1}>{branch.name}</Text>
+                  <Text style={[styles.branchPreviewBadge, { color: theme.secondary }]} numberOfLines={1}>{branch.badge}</Text>
                 </View>
               ))}
             </View>
           </View>
           {!equippedTitle ? (
-            <View style={styles.equippedInlineNotice}>
-              <Text style={styles.equippedInlineLabel}>EQUIPPED TITLE</Text>
-              <Text style={styles.equippedInlineCopy}>No unlocked title signal is currently equipped.</Text>
+            <View style={[styles.equippedInlineNotice, { borderColor: theme.secondarySoft, backgroundColor: theme.secondarySoft, borderRadius: theme.panelRadius }]}>
+              <Text style={[styles.equippedInlineLabel, { color: theme.secondary }]}>EQUIPPED TITLE</Text>
+              <Text style={[styles.equippedInlineCopy, { color: theme.textMuted }]}>No unlocked title signal is currently equipped.</Text>
             </View>
           ) : null}
         </Panel>
@@ -244,8 +246,8 @@ export default function SkillsScreen({
       {visibleSection === 'titles' ? (
         <Panel>
           <View style={styles.skillPanelHeaderRow}>
-            <BracketLabel>TITLES</BracketLabel>
-            <Text style={styles.artifactCount}>{unlockedTitles}/{game.titles.length} OWNED</Text>
+            <BracketLabel>{theme.surfaceNoun} / TITLES</BracketLabel>
+            <Text style={[styles.artifactCount, { color: theme.textMuted }]}>{unlockedTitles}/{game.titles.length} OWNED</Text>
           </View>
           <View style={styles.artifactGridCompact}>
             {game.titles.map((title) => {
@@ -259,27 +261,38 @@ export default function SkillsScreen({
                   onPress={() => setSelectedArtifact({ kind: 'title', key: title.key })}
                   style={({ pressed }) => [
                     styles.artifactTile,
-                    title.unlocked && styles.artifactTileUnlocked,
+                    {
+                      borderColor: title.unlocked ? theme.secondarySoft : theme.accentSoft,
+                      backgroundColor: title.unlocked ? theme.accentDim : theme.surface,
+                      borderRadius: theme.panelRadius,
+                    },
                     !title.unlocked && styles.artifactTileLocked,
                     pressed && styles.artifactPressed,
                   ]}
                 >
-                  <PulseIconFrame active={title.unlocked} style={[styles.skillIconDiamond, !title.unlocked && styles.skillIconDiamondLocked]}>
+                  <PulseIconFrame
+                    active={title.unlocked}
+                    style={[
+                      styles.skillIconDiamond,
+                      { borderColor: theme.accent, backgroundColor: title.unlocked ? theme.accent : 'transparent', shadowColor: theme.shadow },
+                      !title.unlocked && styles.skillIconDiamondLocked,
+                    ]}
+                  >
                     <SystemIcon
                       name={getTitleIconName(title)}
                       size={15}
-                      color={title.unlocked ? '#02101F' : '#6BDBFF'}
+                      color={title.unlocked ? theme.accentText : theme.accent}
                     />
                   </PulseIconFrame>
                   <View style={styles.artifactTileBody}>
                     <View style={styles.artifactLineTop}>
-                      <Text style={styles.skillName} numberOfLines={1}>{mysteryName}</Text>
-                      <Text style={styles.skillLevel}>{getTitleEvolutionBadge(title)}</Text>
+                      <Text style={[styles.skillName, { color: theme.text }]} numberOfLines={1}>{mysteryName}</Text>
+                      <Text style={[styles.skillLevel, { color: theme.textMuted }]}>{getTitleEvolutionBadge(title)}</Text>
                     </View>
                     <View style={styles.titleProgressTrackCompact}>
-                      <View style={[styles.titleProgressFill, { width: `${progressPct}%` }]} />
+                      <View style={[styles.titleProgressFill, { width: `${progressPct}%`, backgroundColor: theme.secondary }]} />
                     </View>
-                    <Text style={styles.artifactMeta} numberOfLines={1}>
+                    <Text style={[styles.artifactMeta, { color: theme.textMuted }]} numberOfLines={1}>
                       {title.unlocked ? getTitleEvolutionLine(title) ?? 'Unlocked' : clue}
                     </Text>
                   </View>
@@ -293,8 +306,8 @@ export default function SkillsScreen({
       {visibleSection === 'skills' ? (
         <Panel>
           <View style={styles.skillPanelHeaderRow}>
-            <BracketLabel>SKILLS</BracketLabel>
-            <Text style={styles.artifactCount}>{unlockedSkills}/{activeSkills.length} READY</Text>
+            <BracketLabel>{theme.surfaceNoun} / SKILLS</BracketLabel>
+            <Text style={[styles.artifactCount, { color: theme.textMuted }]}>{unlockedSkills}/{activeSkills.length} READY</Text>
           </View>
           <View style={styles.artifactListCompact}>
             {activeSkills.map((skill) => {
@@ -307,35 +320,40 @@ export default function SkillsScreen({
                   onPress={() => setSelectedArtifact({ kind: 'skill', key: skill.key })}
                   style={({ pressed }) => [
                     styles.artifactSkillRow,
-                    runtime.ready && styles.artifactSkillRowReady,
+                    {
+                      borderColor: runtime.ready ? theme.accentGlow : theme.accentSoft,
+                      backgroundColor: runtime.ready ? theme.accentDim : theme.surface,
+                      borderRadius: theme.panelRadius,
+                      shadowColor: theme.shadow,
+                    },
                     !skill.unlocked && styles.artifactTileLocked,
                     pressed && styles.artifactPressed,
                   ]}
                 >
-                  <PulseIconFrame active={runtime.ready} style={styles.activeSkillIcon}>
-                    <SystemIcon name={getSkillIconName(skill)} size={21} color="#C8F2FF" />
+                  <PulseIconFrame active={runtime.ready} style={[styles.activeSkillIcon, { borderColor: theme.accent, backgroundColor: theme.accentDim, shadowColor: theme.shadow }]}>
+                    <SystemIcon name={getSkillIconName(skill)} size={21} color={theme.text} />
                   </PulseIconFrame>
                   <View style={styles.artifactTileBody}>
                     <View style={styles.artifactLineTop}>
-                      <Text style={styles.skillName} numberOfLines={1}>{mysteryName}</Text>
-                      <Text style={[styles.artifactState, runtime.ready && styles.artifactStateReady]}>
+                      <Text style={[styles.skillName, { color: theme.text }]} numberOfLines={1}>{mysteryName}</Text>
+                      <Text style={[styles.artifactState, { color: runtime.ready ? theme.accent : theme.textMuted }, runtime.ready && { textShadowColor: theme.accentGlow }]}>
                         {runtime.ready ? 'READY' : skill.unlocked ? 'LIMIT' : 'HIDDEN'}
                       </Text>
                     </View>
                     <View style={styles.skillBranchRow}>
-                      <Text style={styles.skillBranchName} numberOfLines={1}>{branch.name}</Text>
-                      <Text style={styles.skillBranchTag} numberOfLines={1}>{branch.badge}</Text>
+                      <Text style={[styles.skillBranchName, { color: theme.secondary }]} numberOfLines={1}>{branch.name}</Text>
+                      <Text style={[styles.skillBranchTag, { color: theme.textMuted }]} numberOfLines={1}>{branch.badge}</Text>
                     </View>
-                    <Text style={styles.artifactMeta} numberOfLines={1}>
+                    <Text style={[styles.artifactMeta, { color: theme.textMuted }]} numberOfLines={1}>
                       {skill.unlocked ? runtime.blockedReason ?? `${runtime.effectiveCost} MP / CD ${runtime.effectiveCooldown}h` : getSkillUnlockClue(game, skill.key)}
                     </Text>
                   </View>
-                  <SystemIcon name="chevron-right" size={18} color="rgba(186, 230, 253, 0.48)" />
+                  <SystemIcon name="chevron-right" size={18} color={theme.textMuted} />
                 </Pressable>
               );
             })}
             {passiveSkills.length > 0 ? (
-              <Text style={styles.passiveSectionLabel}>PASSIVE ARTIFACTS</Text>
+              <Text style={[styles.passiveSectionLabel, { color: theme.secondary }]}>PASSIVE ARTIFACTS</Text>
             ) : null}
             {passiveSkills.map((skill) => {
               const branch = getSkillBranchFlavor(skill);
@@ -345,27 +363,27 @@ export default function SkillsScreen({
                   onPress={() => setSelectedArtifact({ kind: 'skill', key: skill.key })}
                   style={({ pressed }) => [
                     styles.artifactSkillRow,
-                    styles.passiveSkillRow,
+                    { borderColor: theme.secondarySoft, backgroundColor: theme.secondarySoft, borderRadius: theme.panelRadius },
                     pressed && styles.artifactPressed,
                   ]}
                 >
-                  <PulseIconFrame active={false} style={styles.activeSkillIcon}>
-                    <SystemIcon name={getSkillIconName(skill)} size={21} color="#FDE68A" />
+                  <PulseIconFrame active={false} style={[styles.activeSkillIcon, { borderColor: theme.secondary, backgroundColor: theme.secondarySoft, shadowColor: theme.secondary }]}>
+                    <SystemIcon name={getSkillIconName(skill)} size={21} color={theme.secondary} />
                   </PulseIconFrame>
                   <View style={styles.artifactTileBody}>
                     <View style={styles.artifactLineTop}>
-                      <Text style={styles.skillName} numberOfLines={1}>{skill.name} / PASSIVE</Text>
-                      <Text style={styles.artifactState}>ON</Text>
+                      <Text style={[styles.skillName, { color: theme.text }]} numberOfLines={1}>{skill.name} / PASSIVE</Text>
+                      <Text style={[styles.artifactState, { color: theme.secondary }]}>ON</Text>
                     </View>
                     <View style={styles.skillBranchRow}>
-                      <Text style={styles.skillBranchName} numberOfLines={1}>{branch.name}</Text>
-                      <Text style={styles.skillBranchTag} numberOfLines={1}>{branch.badge}</Text>
+                      <Text style={[styles.skillBranchName, { color: theme.secondary }]} numberOfLines={1}>{branch.name}</Text>
+                      <Text style={[styles.skillBranchTag, { color: theme.textMuted }]} numberOfLines={1}>{branch.badge}</Text>
                     </View>
-                    <Text style={styles.artifactMeta} numberOfLines={1}>
+                    <Text style={[styles.artifactMeta, { color: theme.textMuted }]} numberOfLines={1}>
                       {skill.desc.replace(/^Passive\.\s*/i, '')}
                     </Text>
                   </View>
-                  <SystemIcon name="chevron-right" size={18} color="rgba(186, 230, 253, 0.48)" />
+                  <SystemIcon name="chevron-right" size={18} color={theme.textMuted} />
                 </Pressable>
               );
             })}
@@ -376,15 +394,15 @@ export default function SkillsScreen({
       {visibleSection === 'equipped' && equippedTitle ? (
         <Panel>
           <View style={styles.equippedCompactRow}>
-            <PulseIconFrame active style={styles.activeSkillIcon}>
-              <SystemIcon name={getTitleIconName(equippedTitle)} size={20} color="#C8F2FF" />
+            <PulseIconFrame active style={[styles.activeSkillIcon, { borderColor: theme.accent, backgroundColor: theme.accentDim, shadowColor: theme.shadow }]}>
+              <SystemIcon name={getTitleIconName(equippedTitle)} size={20} color={theme.text} />
             </PulseIconFrame>
             <View style={{ flex: 1 }}>
-              <BracketLabel>EQUIPPED TITLE</BracketLabel>
-              <Text style={styles.equippedTitleCompact}>{equippedTitle.name}</Text>
+              <BracketLabel>{theme.surfaceNoun} / EQUIPPED TITLE</BracketLabel>
+              <Text style={[styles.equippedTitleCompact, { color: theme.text, textShadowColor: theme.accentGlow }]}>{equippedTitle.name}</Text>
             </View>
-            <Pressable onPress={() => setSelectedArtifact({ kind: 'title', key: equippedTitle.key })} style={styles.artifactMiniButton}>
-              <Text style={styles.artifactMiniButtonText}>VIEW</Text>
+            <Pressable onPress={() => setSelectedArtifact({ kind: 'title', key: equippedTitle.key })} style={[styles.artifactMiniButton, { borderColor: theme.accentGlow, backgroundColor: theme.accentDim, borderRadius: theme.panelRadius }]}>
+              <Text style={[styles.artifactMiniButtonText, { color: theme.text }]}>VIEW</Text>
             </Pressable>
           </View>
         </Panel>
@@ -438,8 +456,20 @@ export default function SkillsScreen({
 }
 
 function Panel({ children }: { children: React.ReactNode }) {
+  const theme = useSystemTheme();
   return (
-    <View style={styles.panel}>
+    <View
+      style={[
+        styles.panel,
+        {
+          borderColor: theme.accentGlow,
+          backgroundColor: theme.panel,
+          borderRadius: theme.panelRadius,
+          shadowColor: theme.shadow,
+          paddingLeft: 16 + theme.panelInset,
+        },
+      ]}
+    >
       <CornerBrackets />
       {children}
     </View>
@@ -447,18 +477,26 @@ function Panel({ children }: { children: React.ReactNode }) {
 }
 
 function CornerBrackets() {
+  const theme = useSystemTheme();
+  const cornerStyle = {
+    width: theme.cornerSize,
+    height: theme.cornerSize,
+    borderColor: theme.text,
+  };
+  const weight = theme.cornerWeight;
   return (
     <View pointerEvents="none" style={styles.cornerLayer}>
-      <View style={[styles.cornerMark, styles.cornerTopLeft]} />
-      <View style={[styles.cornerMark, styles.cornerTopRight]} />
-      <View style={[styles.cornerMark, styles.cornerBottomLeft]} />
-      <View style={[styles.cornerMark, styles.cornerBottomRight]} />
+      <View style={[styles.cornerMark, cornerStyle, styles.cornerTopLeft, { borderTopWidth: weight, borderLeftWidth: weight }]} />
+      <View style={[styles.cornerMark, cornerStyle, styles.cornerTopRight, { borderTopWidth: weight, borderRightWidth: weight }]} />
+      <View style={[styles.cornerMark, cornerStyle, styles.cornerBottomLeft, { borderBottomWidth: weight, borderLeftWidth: weight }]} />
+      <View style={[styles.cornerMark, cornerStyle, styles.cornerBottomRight, { borderRightWidth: weight, borderBottomWidth: weight }]} />
     </View>
   );
 }
 
 function BracketLabel({ children }: { children: React.ReactNode }) {
-  return <Text style={styles.bracketLabel}>[ {children} ]</Text>;
+  const theme = useSystemTheme();
+  return <Text style={[styles.bracketLabel, { color: theme.text }]}>[ {children} ]</Text>;
 }
 
 const styles = StyleSheet.create({

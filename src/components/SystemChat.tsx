@@ -6,6 +6,7 @@ import { buildCompactAiPayload } from '../systemDirector';
 import { normalizeChatResponse, type ChatAction } from '../chatActions';
 import { MessageBubble, TypingBubble } from './chat/MessageBubble';
 import { PanelCorners } from './chat/PanelCorners';
+import { useSystemTheme } from './app-shell/SystemThemeProvider';
 import { quickIntents } from './chat/quickIntents';
 import type { ChatMessage } from './chat/types';
 
@@ -85,6 +86,7 @@ export default function SystemChat({
   const [pending, setPending] = useState(false);
   const [input, setInput] = useState('');
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const theme = useSystemTheme();
   const scrollRef = useRef<ScrollView>(null);
   const context = buildSystemContext(game);
 
@@ -338,15 +340,25 @@ export default function SystemChat({
       keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
     >
     <View style={[styles.container, keyboardLift > 0 && { paddingBottom: keyboardLift }]}>
-      <View style={styles.listPanel}>
+      <View
+        style={[
+          styles.listPanel,
+          {
+            borderColor: theme.accentGlow,
+            backgroundColor: theme.panel,
+            borderRadius: theme.panelRadius,
+            borderLeftWidth: theme.frame === 'clash' ? 3 : 1,
+          },
+        ]}
+      >
         <PanelCorners />
-        <View style={styles.consoleHeader}>
+        <View style={[styles.consoleHeader, { borderBottomColor: theme.accentSoft }]}>
           <View style={styles.consoleTitleBlock}>
-            <Text style={styles.bracketLabel}>[ SYSTEM / CHAT ]</Text>
-            <Text style={styles.subtitle} numberOfLines={1}>{context.persona.name} channel / {arcName}</Text>
+            <Text style={[styles.bracketLabel, { color: theme.text }]}>[ {theme.surfaceNoun.toUpperCase()} / CHAT ]</Text>
+            <Text style={[styles.subtitle, { color: theme.textMuted }]} numberOfLines={1}>{context.persona.name} channel / {arcName}</Text>
           </View>
-          <View style={styles.signalPill}>
-            <Text style={styles.signalPillText}>{pending ? 'READING' : `${activeQuestCount} QUESTS`}</Text>
+          <View style={[styles.signalPill, { borderColor: theme.accentGlow, backgroundColor: theme.accentSoft }]}>
+            <Text style={[styles.signalPillText, { color: theme.accent }]}>{pending ? 'READING' : `${activeQuestCount} QUESTS`}</Text>
           </View>
         </View>
         <ScrollView
@@ -357,10 +369,10 @@ export default function SystemChat({
           showsVerticalScrollIndicator={false}
         >
           {messages.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.bubbleLabel}>SYSTEM READY</Text>
-              <Text style={styles.emptyTitle}>Ask. The System converts it into action.</Text>
-              <Text style={styles.bubbleText}>Type normally. The reply will connect to your quests, goals, and proof.</Text>
+            <View style={[styles.emptyState, { borderColor: theme.secondary, backgroundColor: theme.surface, borderRadius: theme.panelRadius }]}>
+              <Text style={[styles.bubbleLabel, { color: theme.secondary }]}>{theme.surfaceNoun.toUpperCase()} READY</Text>
+              <Text style={[styles.emptyTitle, { color: theme.text }]}>Ask. The System converts it into action.</Text>
+              <Text style={[styles.bubbleText, { color: theme.textMuted }]}>Type normally. The reply will connect to your quests, goals, and proof.</Text>
             </View>
           ) : null}
           {messages.map((m) => <MessageBubble key={m.id} message={m} onAction={runChatAction} />)}
@@ -368,7 +380,16 @@ export default function SystemChat({
         </ScrollView>
       </View>
 
-      <View style={styles.inputPanel}>
+      <View
+        style={[
+          styles.inputPanel,
+          {
+            borderColor: theme.accentGlow,
+            backgroundColor: theme.panel,
+            borderRadius: theme.panelRadius,
+          },
+        ]}
+      >
         <PanelCorners />
         <View style={styles.quickRow}>
           {quickIntents.map((intent) => (
@@ -376,9 +397,13 @@ export default function SystemChat({
               key={intent.id}
               onPress={() => onSubmit(intent.prompt, intent.id)}
               disabled={pending}
-              style={({ pressed }) => [styles.quickButton, pressed && styles.transmitPressed]}
+              style={({ pressed }) => [
+                styles.quickButton,
+                { borderColor: theme.accentSoft, backgroundColor: theme.surface },
+                pressed && { backgroundColor: theme.accentSoft },
+              ]}
             >
-              <Text style={styles.quickText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>
+              <Text style={[styles.quickText, { color: theme.textMuted }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>
                 {intent.label}
               </Text>
             </Pressable>
@@ -392,8 +417,16 @@ export default function SystemChat({
             multiline
             onFocus={() => keyboardHeight > 0 && onKeyboardChange?.(true)}
             placeholder="Type your message..."
-            placeholderTextColor="rgba(186, 230, 253, 0.42)"
-            style={styles.input}
+            placeholderTextColor={theme.textMuted}
+            style={[
+              styles.input,
+              {
+                borderColor: theme.accentSoft,
+                backgroundColor: theme.surface,
+                color: theme.text,
+                borderRadius: theme.frame === 'guide' ? 8 : theme.panelRadius,
+              },
+            ]}
           />
           <Pressable
             onPress={() => onSubmit()}
@@ -401,11 +434,16 @@ export default function SystemChat({
             style={({ pressed }) => [
               styles.transmit,
               disabled && styles.transmitDisabled,
+              {
+                borderColor: disabled ? theme.accentSoft : theme.accent,
+                backgroundColor: disabled ? theme.surface : theme.accentSoft,
+                borderRadius: theme.frame === 'guide' ? 8 : theme.panelRadius,
+              },
               pressed && !disabled && styles.transmitPressed,
             ]}
           >
             <Text
-              style={[styles.transmitText, disabled && styles.transmitTextDisabled]}
+              style={[styles.transmitText, { color: disabled ? theme.textMuted : theme.accent }]}
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.68}
@@ -420,9 +458,6 @@ export default function SystemChat({
   );
 }
 
-const PANEL_BG = 'rgba(7, 24, 48, 0.84)';
-const PANEL_BORDER = 'rgba(107, 219, 255, 0.34)';
-const PRIMARY = '#38BDF8';
 const TEXT = '#DBF3FF';
 const LABEL = '#BAE6FD';
 
@@ -452,8 +487,6 @@ const styles = StyleSheet.create({
     position: 'relative',
     flex: 1,
     borderWidth: 1,
-    borderColor: PANEL_BORDER,
-    backgroundColor: PANEL_BG,
   },
   consoleHeader: {
     minHeight: 50,
@@ -473,13 +506,10 @@ const styles = StyleSheet.create({
   },
   signalPill: {
     borderWidth: 1,
-    borderColor: 'rgba(125, 211, 252, 0.28)',
-    backgroundColor: 'rgba(56, 189, 248, 0.08)',
     paddingHorizontal: 8,
     paddingVertical: 6,
   },
   signalPillText: {
-    color: PRIMARY,
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 9,
     fontWeight: '800',
@@ -521,8 +551,6 @@ const styles = StyleSheet.create({
   inputPanel: {
     position: 'relative',
     borderWidth: 1,
-    borderColor: PANEL_BORDER,
-    backgroundColor: PANEL_BG,
     padding: 8,
     gap: 7,
   },
@@ -556,8 +584,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(125, 211, 252, 0.32)',
-    backgroundColor: 'rgba(56, 189, 248, 0.1)',
     paddingHorizontal: 6,
     paddingVertical: 6,
   },
@@ -571,8 +597,6 @@ const styles = StyleSheet.create({
   transmit: {
     width: 50,
     borderWidth: 1,
-    borderColor: PRIMARY,
-    backgroundColor: 'rgba(56, 189, 248, 0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -584,7 +608,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(7, 24, 48, 0.5)',
   },
   transmitText: {
-    color: PRIMARY,
     fontFamily: 'ChakraPetch_700Bold',
     fontSize: 15,
     fontWeight: '800',
@@ -592,6 +615,5 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   transmitTextDisabled: {
-    color: 'rgba(186, 230, 253, 0.4)',
   },
 });

@@ -7,6 +7,11 @@ type TargetQuest = {
   stake: number;
 };
 
+type PendingDeadlineQuest = {
+  id: string;
+  due_at: string;
+};
+
 type TargetQuestResult =
   | { quest: TargetQuest | null; error: null }
   | { quest: null; error: Response };
@@ -33,6 +38,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   if (skillError) return jsonResponse({ error: skillError.message }, 400);
   if (!skill.unlocked) return jsonResponse({ error: 'Skill is locked.' }, 400);
+  if (skill.skill_catalog?.type !== 'active') return jsonResponse({ error: 'Skill is passive.' }, 400);
+  if (!hasActiveSkillHandler(skillKey)) return jsonResponse({ error: `${skillKey} has no active handler.` }, 400);
   if (skill.cooldown_until && new Date(skill.cooldown_until).getTime() > Date.now()) {
     return jsonResponse({ error: 'Skill is cooling down.' }, 400);
   }
@@ -59,19 +66,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const cooldownReduction = Math.min(8, Math.floor(agility / 12));
   const cost = Math.max(1, Number(skill.skill_catalog.mp_cost) - mpDiscount);
   const cooldownHours = Math.max(1, Number(skill.skill_catalog.cooldown_hours) - cooldownReduction);
-
-  if (Number(profile.mp) < cost) return jsonResponse({ error: 'Not enough MP.' }, 400);
+  const skillLevel = Math.max(1, Number(skill.level) || 1);
 
   const activeEffects = profile.active_effects ?? {};
   const nextEffects = { ...activeEffects };
   const cooldownUntil = new Date(Date.now() + cooldownHours * 60 * 60 * 1000).toISOString();
+  let pendingDeadlineQuests: PendingDeadlineQuest[] = [];
+  let targetQuest: TargetQuest | null = null;
 
   if (skillKey === 'OVERDRIVE') {
-    nextEffects.overdriveCharges = Number(nextEffects.overdriveCharges ?? 0) + Number(skill.level);
+    nextEffects.overdriveCharges = Number(nextEffects.overdriveCharges ?? 0) + skillLevel;
   }
 
   if (skillKey === 'SHIELD') {
-    nextEffects.shieldCharges = Number(nextEffects.shieldCharges ?? 0) + Number(skill.level);
+    nextEffects.shieldCharges = Number(nextEffects.shieldCharges ?? 0) + skillLevel;
   }
 
   if (skillKey === 'TIME_EXTEND') {
@@ -82,12 +90,32 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .eq('status', 'pending');
 
     if (pendingQuestError) return jsonResponse({ error: pendingQuestError.message }, 400);
+    pendingDeadlineQuests = pendingQuests ?? [];
 
-    for (const quest of pendingQuests ?? []) {
+    if (pendingDeadlineQuests.length === 0) {
+      return jsonResponse({ accepted: true, skill_key: skillKey, skipped: true, reason: 'No pending quests.' });
+    }
+  }
+
+  if (skillKey === 'BREAKDOWN' || skillKey === 'REROLL') {
+    const targetQuestResult = await getTargetPendingQuest(service, auth.user.id, questId);
+
+    if (targetQuestResult.error) return targetQuestResult.error;
+    targetQuest = targetQuestResult.quest;
+    if (!targetQuest) {
+      return jsonResponse({ accepted: true, skill_key: skillKey, skipped: true, reason: 'No pending quest target.' });
+    }
+  }
+
+  if (Number(profile.mp) < cost) return jsonResponse({ error: 'Not enough MP.' }, 400);
+
+  if (skillKey === 'TIME_EXTEND') {
+    const extendHours = getTimeExtendHours(skillLevel);
+    for (const quest of pendingDeadlineQuests) {
       const dueAt = new Date(quest.due_at).getTime();
       const nextDueAt = Number.isFinite(dueAt)
-        ? new Date(dueAt + 2 * 60 * 60 * 1000).toISOString()
-        : new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+        ? new Date(dueAt + extendHours * 60 * 60 * 1000).toISOString()
+        : new Date(Date.now() + extendHours * 60 * 60 * 1000).toISOString();
 
       const { error: timeExtendError } = await service
         .from('quests')
@@ -101,23 +129,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   if (skillKey === 'BREAKDOWN') {
-    const targetQuest = await getTargetPendingQuest(service, auth.user.id, questId);
-
-    if (targetQuest.error) return targetQuest.error;
-    if (targetQuest.quest) {
-      const title = targetQuest.quest.title;
+    if (targetQuest) {
+      const title = targetQuest.title;
 
       const { error: breakdownError } = await service
         .from('quests')
         .update({
-          breakdown: [
-            `Prepare the environment for ${title}.`,
-            'Execute one focused block with distractions removed.',
-            'Submit proof before the failure window closes.',
-          ],
+          breakdown: buildBreakdownSteps(title, skillLevel),
         })
         .eq('user_id', auth.user.id)
-        .eq('id', targetQuest.quest.id)
+        .eq('id', targetQuest.id)
         .eq('status', 'pending');
 
       if (breakdownError) return jsonResponse({ error: breakdownError.message }, 400);
@@ -125,22 +146,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   if (skillKey === 'REROLL') {
-    const targetQuest = await getTargetPendingQuest(service, auth.user.id, questId);
-
-    if (targetQuest.error) return targetQuest.error;
-    if (targetQuest.quest) {
-      const quest = targetQuest.quest;
+    if (targetQuest) {
+      const quest = targetQuest;
+      const xpMultiplier = Math.max(0.55, 0.85 - skillLevel * 0.1);
 
       const { error: rerollError } = await service
         .from('quests')
         .update({
           title: 'Smaller Quest',
-          description: `Replace ${quest.title} with a smaller action with proof before reset.`,
+          description: `Replace ${quest.title} with a smaller level ${skillLevel} action with proof before reset.`,
           difficulty: 'normal',
-          xp_reward: clampNormalXp(Math.max(80, Math.round(Number(quest.xp_reward) * 0.8))),
-          stake: Math.max(1, Number(quest.stake) - 1),
+          xp_reward: clampNormalXp(Math.max(80, Math.round(Number(quest.xp_reward) * xpMultiplier))),
+          stake: Math.max(1, Number(quest.stake) - skillLevel),
           proof_decision: 'not_submitted',
-          ai_reasoning: 'The System rerolled the quest while keeping the pressure fair.',
+          ai_reasoning: `The System rerolled the quest with level ${skillLevel} pressure reduction.`,
           breakdown: [],
         })
         .eq('user_id', auth.user.id)
@@ -184,6 +203,32 @@ function getStatValue(stats: Array<{ stat_key: string; value: number }> | null, 
 
 function clampNormalXp(xp: number) {
   return Math.max(80, Math.min(140, xp));
+}
+
+function hasActiveSkillHandler(skillKey: string) {
+  return ['OVERDRIVE', 'SHIELD', 'TIME_EXTEND', 'BREAKDOWN', 'REROLL'].includes(skillKey);
+}
+
+function getTimeExtendHours(level: number) {
+  return Math.max(1, level) * 2;
+}
+
+function buildBreakdownSteps(title: string, level: number) {
+  const steps = [
+    `Prepare the environment for ${title}.`,
+    'Execute one focused block with distractions removed.',
+    'Submit proof before the failure window closes.',
+  ];
+
+  if (level >= 2) {
+    steps.splice(2, 0, 'Capture the finish state before moving to the next task.');
+  }
+
+  if (level >= 3) {
+    steps.splice(1, 0, 'Name the blocker and the smallest fallback action.');
+  }
+
+  return steps;
 }
 
 async function getTargetPendingQuest(

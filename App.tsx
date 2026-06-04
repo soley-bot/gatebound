@@ -60,6 +60,7 @@ import {
 import { useDailyResetCheck } from './src/hooks/useDailyResetCheck';
 import { FloatNotice } from './src/components/app-shell/FloatNotice';
 import { LoadingScreen } from './src/components/app-shell/LoadingScreen';
+import { SystemThemeProvider } from './src/components/app-shell/SystemThemeProvider';
 import {
   Panel,
   SystemButton,
@@ -158,6 +159,7 @@ import {
   useSkill,
 } from './src/system';
 import { SkillConfirmModal, type SkillRuntime } from './src/screens/skills/SkillModals';
+import { getSystemTheme } from './src/systemTheme';
 
 type PendingCloudRestore = {
   mode: 'restore' | 'conflict';
@@ -770,82 +772,86 @@ export default function App() {
     }
   }
 
+  const systemTheme = getSystemTheme(game.profile?.systemPersona);
+
   return (
-    <LinearGradient colors={['#01030A', '#061A34', '#020714']} style={styles.appShell}>
-      <SystemBackground intensity="ambient" />
-      <StatusBar style="light" />
-      <SafeAreaView style={styles.safeArea}>
-        <View style={styles.phone}>
-          <SystemBackground intensity="full" />
-          {!isHydrated || !fontsLoaded || !authChecked ? (
-            <LoadingScreen />
-          ) : !game.scanComplete || !game.profile ? (
-            <QuickScanScreen
-              isGenerating={isGenerating}
-              notice={systemNotice}
-              onComplete={handleProfileComplete}
-            />
-          ) : (
-            <MainApp
-              game={game}
-              notice={systemNotice}
-              email={session?.user?.email ?? null}
-              isGenerating={isGenerating}
-              onSetTab={(tab) => setGame((state) => updateActiveTab(state, tab))}
-              onCompleteQuest={(questId, proof) => {
-                commitGameState((state) => completeQuest(state, questId, proof));
-              }}
-              onRecordProofReview={(questId, proof) => {
-                commitGameState((state) => recordProofReview(state, questId, proof));
-              }}
-              onAllocateLevelUp={(allocation) => {
-                commitGameState((state) => allocateLevelUp(state, allocation));
-              }}
-              onUseSkill={(skillKey, questId) => {
-                commitGameState((state) => useSkill(state, skillKey, questId));
-              }}
-              onEquipTitle={(titleKey) => {
-                commitGameState((state) => equipTitle(state, titleKey));
-              }}
-              onDailyReset={() => {
-                commitGameState((state) => runDailyReset(state));
-              }}
-              onApplyDirective={(directive) => {
-                commitGameState((state) => applySystemDirective(state, directive));
-              }}
-              onApplyEvolutionFlavor={(flavor) => {
-                commitGameState((state) => applySystemEvolutionFlavor(state, flavor));
-              }}
-              onApplyRewardFlavor={(flavor) => {
-                commitGameState((state) => applySystemRewardFlavor(state, flavor));
-              }}
-              onRegenerateQuests={handleRegenerateQuests}
-              onReset={resetPrototype}
-              onSignOut={handleSignOut}
-              onUpdateProfile={handleUpdateProfile}
-              onCloudBackup={handleCloudBackup}
-              onCloudSignIn={handleCloudSignIn}
-              onCloudSignUp={handleCloudSignUp}
-              onRequestPasswordReset={handleRequestPasswordReset}
-              onMarkBootShown={() => commitGameState((state) => ({ ...state, bootShown: true }))}
-              onGateScheduleChange={setGateSchedule}
-            />
-          )}
-          {pendingCloudRestore ? (
-            <CloudRestorePrompt
-              mode={pendingCloudRestore.mode}
-              uploadedAt={pendingCloudRestore.uploadedAt ?? 'latest backup'}
-              localSummary={pendingCloudRestore.localSummary}
-              cloudSummary={pendingCloudRestore.cloudSummary}
-              onRestore={handleRestoreCloudBackup}
-              onBackupLocal={handleBackupLocalOverCloud}
-              onClose={() => undefined}
-              required
-            />
-          ) : null}
-        </View>
-      </SafeAreaView>
-    </LinearGradient>
+    <SystemThemeProvider theme={systemTheme}>
+      <LinearGradient colors={systemTheme.appGradient} style={styles.appShell}>
+        <SystemBackground intensity="ambient" />
+        <StatusBar style="light" />
+        <SafeAreaView style={styles.safeArea}>
+          <View style={[styles.phone, { backgroundColor: systemTheme.surfaceStrong }]}>
+            <SystemBackground intensity="full" />
+            {!isHydrated || !fontsLoaded || !authChecked ? (
+              <LoadingScreen />
+            ) : !game.scanComplete || !game.profile ? (
+              <QuickScanScreen
+                isGenerating={isGenerating}
+                notice={systemNotice}
+                onComplete={handleProfileComplete}
+              />
+            ) : (
+              <MainApp
+                game={game}
+                notice={systemNotice}
+                email={session?.user?.email ?? null}
+                isGenerating={isGenerating}
+                onSetTab={(tab) => setGame((state) => updateActiveTab(state, tab))}
+                onCompleteQuest={(questId, proof) => {
+                  commitGameState((state) => completeQuest(state, questId, proof));
+                }}
+                onRecordProofReview={(questId, proof) => {
+                  commitGameState((state) => recordProofReview(state, questId, proof));
+                }}
+                onAllocateLevelUp={(allocation) => {
+                  commitGameState((state) => allocateLevelUp(state, allocation));
+                }}
+                onUseSkill={(skillKey, questId) => {
+                  commitGameState((state) => useSkill(state, skillKey, questId));
+                }}
+                onEquipTitle={(titleKey) => {
+                  commitGameState((state) => equipTitle(state, titleKey));
+                }}
+                onDailyReset={() => {
+                  commitGameState((state) => runDailyReset(state));
+                }}
+                onApplyDirective={(directive) => {
+                  commitGameState((state) => applySystemDirective(state, directive));
+                }}
+                onApplyEvolutionFlavor={(flavor) => {
+                  commitGameState((state) => applySystemEvolutionFlavor(state, flavor));
+                }}
+                onApplyRewardFlavor={(flavor) => {
+                  commitGameState((state) => applySystemRewardFlavor(state, flavor));
+                }}
+                onRegenerateQuests={handleRegenerateQuests}
+                onReset={resetPrototype}
+                onSignOut={handleSignOut}
+                onUpdateProfile={handleUpdateProfile}
+                onCloudBackup={handleCloudBackup}
+                onCloudSignIn={handleCloudSignIn}
+                onCloudSignUp={handleCloudSignUp}
+                onRequestPasswordReset={handleRequestPasswordReset}
+                onMarkBootShown={() => commitGameState((state) => ({ ...state, bootShown: true }))}
+                onGateScheduleChange={setGateSchedule}
+              />
+            )}
+            {pendingCloudRestore ? (
+              <CloudRestorePrompt
+                mode={pendingCloudRestore.mode}
+                uploadedAt={pendingCloudRestore.uploadedAt ?? 'latest backup'}
+                localSummary={pendingCloudRestore.localSummary}
+                cloudSummary={pendingCloudRestore.cloudSummary}
+                onRestore={handleRestoreCloudBackup}
+                onBackupLocal={handleBackupLocalOverCloud}
+                onClose={() => undefined}
+                required
+              />
+            ) : null}
+          </View>
+        </SafeAreaView>
+      </LinearGradient>
+    </SystemThemeProvider>
   );
 }
 
@@ -1045,6 +1051,7 @@ function MainApp({
   onMarkBootShown: () => void;
   onGateScheduleChange: (preference: ReminderPreference) => void;
 }) {
+  const systemTheme = getSystemTheme(game.profile?.systemPersona);
   const [openQuest, setOpenQuest] = useState<Quest | null>(null);
   const [levelUp, setLevelUp] = useState(false);
   const [penalty, setPenalty] = useState(false);
@@ -1244,17 +1251,26 @@ function MainApp({
 
   return (
     <View style={styles.mainApp}>
-      <View style={styles.topBar}>
+      <View style={[styles.topBar, { borderBottomColor: systemTheme.accentSoft }]}>
         <View style={styles.topTitleRow}>
-          <View style={styles.topDiamond}>
-            <SystemIcon name="radar" size={15} color="#E0FCFF" />
+          <View style={[styles.topDiamond, { borderColor: systemTheme.text, backgroundColor: systemTheme.accentSoft, shadowColor: systemTheme.shadow }]}>
+            <SystemIcon name={systemTheme.headerIcon} size={15} color={systemTheme.text} />
           </View>
-          <Text style={styles.systemMark} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>THE SYSTEM</Text>
-          <Text style={styles.systemSubcopy} numberOfLines={1}>/ {routeTitles[game.activeTab]}</Text>
+          <Text
+            style={[styles.systemMark, { color: systemTheme.text, textShadowColor: systemTheme.accentGlow }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.78}
+          >
+            THE SYSTEM
+          </Text>
+          <Text style={[styles.systemSubcopy, { color: systemTheme.textMuted }]} numberOfLines={1}>
+            / {routeTitles[game.activeTab]} / {systemTheme.surfaceNoun.toUpperCase()}
+          </Text>
         </View>
         <View style={styles.rankPill}>
-          <SystemIcon name="rhombus-outline" size={12} color="#38D9FF" />
-          <Text style={styles.rankPillText}>{game.rank}-RANK</Text>
+          <SystemIcon name="rhombus-outline" size={12} color={systemTheme.accent} />
+          <Text style={[styles.rankPillText, { color: systemTheme.accent }]}>{game.rank}-RANK</Text>
         </View>
       </View>
 
@@ -1330,7 +1346,7 @@ function MainApp({
       </View>
 
       {!chatKeyboardOpen ? (
-        <View style={styles.bottomTabs}>
+        <View style={[styles.bottomTabs, { borderColor: systemTheme.accentGlow, backgroundColor: systemTheme.panelStrong }]}>
           {visibleTabs.map((tab) => {
             const selected = game.activeTab === tab;
 
@@ -1341,16 +1357,25 @@ function MainApp({
                   tapHaptic();
                   onSetTab(tab);
                 }}
-                style={[styles.tabButton, selected && styles.tabButtonActive]}
+                style={[styles.tabButton, selected && { backgroundColor: systemTheme.accentDim }]}
               >
-                <View style={[styles.tabIcon, selected && styles.tabIconActive]}>
+                <View
+                  style={[
+                    styles.tabIcon,
+                    selected && {
+                      borderWidth: 1,
+                      borderColor: systemTheme.accentGlow,
+                      backgroundColor: systemTheme.accentSoft,
+                    },
+                  ]}
+                >
                   <SystemIcon
                     name={navIcons[tab]}
                     size={18}
-                    color={selected ? '#F8FAFC' : 'rgba(186, 230, 253, 0.55)'}
+                    color={selected ? systemTheme.text : systemTheme.textMuted}
                   />
                 </View>
-                <Text style={[styles.tabLabel, selected && styles.tabLabelActive]}>{tab}</Text>
+                <Text style={[styles.tabLabel, { color: selected ? systemTheme.text : systemTheme.textMuted }]}>{tab}</Text>
               </Pressable>
             );
           })}

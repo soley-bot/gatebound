@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { styles } from '../appStyles';
 import { BracketLabel, formatTime } from '../components/app-shell/HudPrimitives';
 import { DangerButton, Panel, SystemButton } from '../components/app-shell/ShellPrimitives';
+import { useSystemTheme } from '../components/app-shell/SystemThemeProvider';
 import { buildLogFeed } from '../logFeed';
 import type { GameState } from '../system';
 
@@ -14,6 +15,7 @@ export function LogScreen({
   game: GameState;
   onTriggerPenalty: () => void;
 }) {
+  const theme = useSystemTheme();
   const [confirmReset, setConfirmReset] = useState(false);
   const [showFullLog, setShowFullLog] = useState(false);
   const now = Date.now();
@@ -32,8 +34,8 @@ export function LogScreen({
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
       <Panel>
         <View style={styles.logPanelHeader}>
-          <BracketLabel>SYSTEM / MESSAGE / LOG</BracketLabel>
-          <Text style={styles.logPanelMeta}>
+          <BracketLabel>{theme.surfaceNoun.toUpperCase()} / MESSAGE / LOG</BracketLabel>
+          <Text style={[styles.logPanelMeta, { color: theme.textMuted }]}>
             {showFullLog ? 'FULL' : 'LATEST'} {feed.entries.length}/{feed.totalCount}
           </Text>
         </View>
@@ -45,9 +47,17 @@ export function LogScreen({
         {feed.hiddenCount > 0 || showFullLog ? (
           <Pressable
             onPress={() => setShowFullLog((current) => !current)}
-            style={({ pressed }) => [localStyles.logToggleButton, pressed && styles.buttonPressed]}
+            style={({ pressed }) => [
+              localStyles.logToggleButton,
+              {
+                borderColor: theme.accentSoft,
+                backgroundColor: theme.accentDim,
+                borderRadius: theme.panelRadius,
+              },
+              pressed && styles.buttonPressed,
+            ]}
           >
-            <Text style={localStyles.logToggleText}>
+            <Text style={[localStyles.logToggleText, { color: theme.accent }]}>
               {showFullLog ? 'SHOW LATEST ONLY' : `SHOW ${feed.hiddenCount} OLDER`}
             </Text>
           </Pressable>
@@ -56,7 +66,7 @@ export function LogScreen({
 
       <Panel>
         <View style={styles.simPanelInner}>
-          <BracketLabel danger={hasOverduePendingQuests}>RESET / TOOLS</BracketLabel>
+          <BracketLabel danger={hasOverduePendingQuests}>{theme.controlLabel} / RESET</BracketLabel>
           <Text style={styles.simDescription}>
             FOR LOCAL BETA TESTING ONLY.{'\n'}
             {hasOverduePendingQuests
@@ -66,14 +76,24 @@ export function LogScreen({
             {futurePendingCount > 0 ? ` / STILL ACTIVE: ${futurePendingCount}` : ''}
           </Text>
           {confirmReset && hasOverduePendingQuests ? (
-            <View style={localStyles.simConfirmBox}>
+            <View style={[localStyles.simConfirmBox, { borderColor: theme.danger, borderRadius: theme.panelRadius }]}>
               <Text style={localStyles.simConfirmTitle}>CONFIRM DAILY RESET</Text>
               <Text style={localStyles.simConfirmText}>
                 This will apply failure penalties to {overduePendingCount} overdue {overduePendingCount === 1 ? 'quest' : 'quests'}.
               </Text>
               <View style={localStyles.simConfirmActions}>
-                <Pressable onPress={() => setConfirmReset(false)} style={localStyles.simCancelButton}>
-                  <Text style={localStyles.simCancelButtonText}>Cancel</Text>
+                <Pressable
+                  onPress={() => setConfirmReset(false)}
+                  style={[
+                    localStyles.simCancelButton,
+                    {
+                      borderColor: theme.accentSoft,
+                      backgroundColor: theme.surface,
+                      borderRadius: theme.panelRadius,
+                    },
+                  ]}
+                >
+                  <Text style={[localStyles.simCancelButtonText, { color: theme.text }]}>Cancel</Text>
                 </Pressable>
                 <View style={localStyles.simConfirmDangerAction}>
                   <DangerButton label="Apply reset" onPress={handleConfirmReset} />
@@ -166,13 +186,14 @@ const localStyles = StyleSheet.create({
 });
 
 function LogEntryRow({ entry }: { entry: GameState['logs'][number] }) {
+  const theme = useSystemTheme();
   const color = {
-    SYS: '#C8F2FF',
+    SYS: theme.text,
     ACK: '#5BFFA0',
     ERR: '#FF3A5C',
-    AI: '#C4B5FD',
+    AI: theme.secondary,
     RANK: '#FFD24D',
-    USER: '#DBF3FF',
+    USER: theme.text,
   }[entry.type];
 
   return (

@@ -16,6 +16,7 @@ import {
   getSkillIconName,
   getTitleIconName,
 } from '../../components/system';
+import { useSystemTheme } from '../../components/app-shell/SystemThemeProvider';
 import { getSkillBranchFlavor, getTitleEvolutionDetail } from './evolutionCopy';
 
 export type SkillRuntime = {
@@ -49,6 +50,8 @@ export function ArtifactDetailModal({
   onActivate?: () => void;
   onEquipTitle?: (titleKey: string) => void;
 }) {
+  const theme = useSystemTheme();
+
   if (artifact.kind === 'title') {
     const title = artifact.item;
     const progress = getTitleProgress(game, title.key);
@@ -59,21 +62,31 @@ export function ArtifactDetailModal({
 
     return (
       <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.9)">
-        <PanelIn style={styles.artifactModal}>
+        <PanelIn style={[styles.artifactModal, { borderRadius: theme.panelRadius }]}>
           <View style={styles.artifactModalHero}>
-            <PulseIconFrame active={title.unlocked} style={[styles.artifactModalIcon, !title.unlocked && styles.skillIconDiamondLocked]}>
-              <SystemIcon name={getTitleIconName(title)} size={30} color={title.unlocked ? '#02101F' : '#6BDBFF'} />
+            <PulseIconFrame
+              active={title.unlocked}
+              style={[
+                styles.artifactModalIcon,
+                {
+                  borderColor: theme.accent,
+                  backgroundColor: title.unlocked ? theme.accentSoft : theme.surface,
+                },
+                !title.unlocked && styles.skillIconDiamondLocked,
+              ]}
+            >
+              <SystemIcon name={getTitleIconName(title)} size={30} color={title.unlocked ? theme.accentText : theme.accent} />
             </PulseIconFrame>
             <View style={{ flex: 1 }}>
-              <Text style={styles.questGateStamp}>{title.unlocked ? 'TITLE UNLOCKED' : 'HIDDEN TITLE'}</Text>
-              <Text style={styles.directiveModalTitle}>{mysteryName}</Text>
-              <Text style={styles.artifactOrigin}>{title.origin ? `${title.origin.toUpperCase()} REWARD` : 'CORE TITLE'}</Text>
+              <Text style={[styles.questGateStamp, { color: theme.accent }]}>{title.unlocked ? 'TITLE UNLOCKED' : 'HIDDEN TITLE'}</Text>
+              <Text style={[styles.directiveModalTitle, { color: theme.text, textShadowColor: theme.accentGlow }]}>{mysteryName}</Text>
+              <Text style={[styles.artifactOrigin, { color: theme.textMuted }]}>{title.origin ? `${title.origin.toUpperCase()} REWARD` : 'CORE TITLE'}</Text>
             </View>
           </View>
           <Panel>
-            <Text style={styles.directiveModalMessage}>{title.unlocked ? title.effect : 'The System has detected a locked title signal.'}</Text>
+            <Text style={[styles.directiveModalMessage, { color: theme.text }]}>{title.unlocked ? title.effect : 'The System has detected a locked title signal.'}</Text>
             <View style={styles.titleProgressTrackDetail}>
-              <View style={[styles.titleProgressFill, { width: `${progressPct}%` }]} />
+              <View style={[styles.titleProgressFill, { width: `${progressPct}%`, backgroundColor: theme.secondary, shadowColor: theme.secondary }]} />
             </View>
             <DirectiveModalRow
               label="PROGRESS"
@@ -109,19 +122,19 @@ export function ArtifactDetailModal({
 
   return (
     <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.9)">
-      <PanelIn style={styles.artifactModal}>
+      <PanelIn style={[styles.artifactModal, { borderRadius: theme.panelRadius }]}>
         <View style={styles.artifactModalHero}>
-          <PulseIconFrame active={canActivate} style={styles.artifactModalIconAlt}>
-            <SystemIcon name={getSkillIconName(skill)} size={30} color="#C8F2FF" />
+          <PulseIconFrame active={canActivate} style={[styles.artifactModalIconAlt, { borderColor: theme.accent, backgroundColor: theme.accentDim }]}>
+            <SystemIcon name={getSkillIconName(skill)} size={30} color={theme.text} />
           </PulseIconFrame>
           <View style={{ flex: 1 }}>
-            <Text style={styles.questGateStamp}>{canActivate ? 'SKILL READY' : skill.unlocked ? 'SKILL LIMITED' : 'HIDDEN SKILL'}</Text>
-            <Text style={styles.directiveModalTitle}>{mysteryName}</Text>
-            <Text style={styles.artifactOrigin}>{skill.origin ? `${skill.origin.toUpperCase()} SKILL` : 'CORE SKILL'}</Text>
+            <Text style={[styles.questGateStamp, { color: theme.accent }]}>{canActivate ? 'SKILL READY' : skill.unlocked ? 'SKILL LIMITED' : 'HIDDEN SKILL'}</Text>
+            <Text style={[styles.directiveModalTitle, { color: theme.text, textShadowColor: theme.accentGlow }]}>{mysteryName}</Text>
+            <Text style={[styles.artifactOrigin, { color: theme.textMuted }]}>{skill.origin ? `${skill.origin.toUpperCase()} SKILL` : 'CORE SKILL'}</Text>
           </View>
         </View>
         <Panel>
-          <Text style={styles.directiveModalMessage}>
+          <Text style={[styles.directiveModalMessage, { color: theme.text }]}>
             {skill.unlocked ? `${skill.desc} ${getSkillEffectSummary(game, skill.key)}` : 'A locked skill signal is nearby. Keep building proof to reveal it.'}
           </Text>
           <StripeDivider />
@@ -152,12 +165,14 @@ export function SkillTargetModal({
   onClose: () => void;
   onSelect: (questId: string) => void;
 }) {
+  const theme = useSystemTheme();
+
   return (
     <Overlay onClose={onClose}>
       <View style={styles.modalCard}>
         <Panel>
-          <BracketLabel>SELECT / QUEST</BracketLabel>
-          <Text style={styles.bodyText}>
+          <BracketLabel>{theme.surfaceNoun} / SELECT QUEST</BracketLabel>
+          <Text style={[styles.bodyText, { color: theme.textMuted }]}>
             Select the active quest for {skillKey}. You will confirm before spending {runtime.effectiveCost} MP.
           </Text>
           <ScrollView
@@ -170,12 +185,19 @@ export function SkillTargetModal({
             {pendingQuests.map((quest) => (
               <Pressable
                 key={quest.id}
-                style={styles.skillSelectRow}
+                style={[
+                  styles.skillSelectRow,
+                  {
+                    borderColor: theme.accentSoft,
+                    backgroundColor: theme.surface,
+                    borderRadius: theme.panelRadius,
+                  },
+                ]}
                 onPress={() => onSelect(quest.id)}
               >
-                <Text style={styles.skillName}>{quest.title}</Text>
-                <Text style={styles.skillDesc}>{quest.statKey} / {quest.difficulty.toUpperCase()}</Text>
-                <Text style={styles.skillApplyText}>Review and apply {skillKey}</Text>
+                <Text style={[styles.skillName, { color: theme.text }]}>{quest.title}</Text>
+                <Text style={[styles.skillDesc, { color: theme.textMuted }]}>{quest.statKey} / {quest.difficulty.toUpperCase()}</Text>
+                <Text style={[styles.skillApplyText, { color: theme.accent }]}>Review and apply {skillKey}</Text>
               </Pressable>
             ))}
           </ScrollView>
@@ -198,15 +220,16 @@ export function SkillConfirmModal({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const theme = useSystemTheme();
   const actionLabel = targetQuest ? `Activate ${skill.name} on quest` : `Activate ${skill.name}`;
 
   return (
     <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.92)">
       <View style={styles.modalCard}>
         <Panel>
-          <BracketLabel>CONFIRM / SKILL</BracketLabel>
-          <Text style={styles.directiveModalTitle}>{skill.name}</Text>
-          <Text style={styles.bodyText}>
+          <BracketLabel>{theme.surfaceNoun} / CONFIRM SKILL</BracketLabel>
+          <Text style={[styles.directiveModalTitle, { color: theme.text, textShadowColor: theme.accentGlow }]}>{skill.name}</Text>
+          <Text style={[styles.bodyText, { color: theme.textMuted }]}>
             This will spend {runtime.effectiveCost} MP and start a {runtime.effectiveCooldown}h cooldown.
           </Text>
           {targetQuest ? (
@@ -224,8 +247,20 @@ export function SkillConfirmModal({
 }
 
 function Panel({ children }: { children: React.ReactNode }) {
+  const theme = useSystemTheme();
   return (
-    <View style={styles.panel}>
+    <View
+      style={[
+        styles.panel,
+        {
+          borderColor: theme.accentGlow,
+          backgroundColor: theme.panel,
+          borderRadius: theme.panelRadius,
+          shadowColor: theme.shadow,
+          paddingLeft: 16 + theme.panelInset,
+        },
+      ]}
+    >
       <CornerBrackets />
       {children}
     </View>
@@ -257,25 +292,34 @@ function Overlay({
 }
 
 function CornerBrackets() {
+  const theme = useSystemTheme();
+  const cornerStyle = {
+    width: theme.cornerSize,
+    height: theme.cornerSize,
+    borderColor: theme.text,
+  };
+  const weight = theme.cornerWeight;
   return (
     <View pointerEvents="none" style={styles.cornerLayer}>
-      <View style={[styles.cornerMark, styles.cornerTopLeft]} />
-      <View style={[styles.cornerMark, styles.cornerTopRight]} />
-      <View style={[styles.cornerMark, styles.cornerBottomLeft]} />
-      <View style={[styles.cornerMark, styles.cornerBottomRight]} />
+      <View style={[styles.cornerMark, cornerStyle, styles.cornerTopLeft, { borderLeftWidth: weight, borderTopWidth: weight }]} />
+      <View style={[styles.cornerMark, cornerStyle, styles.cornerTopRight, { borderRightWidth: weight, borderTopWidth: weight }]} />
+      <View style={[styles.cornerMark, cornerStyle, styles.cornerBottomLeft, { borderLeftWidth: weight, borderBottomWidth: weight }]} />
+      <View style={[styles.cornerMark, cornerStyle, styles.cornerBottomRight, { borderRightWidth: weight, borderBottomWidth: weight }]} />
     </View>
   );
 }
 
 function BracketLabel({ children }: { children: React.ReactNode }) {
-  return <Text style={styles.bracketLabel}>[ {children} ]</Text>;
+  const theme = useSystemTheme();
+  return <Text style={[styles.bracketLabel, { color: theme.text }]}>[ {children} ]</Text>;
 }
 
 function DirectiveModalRow({ label, detail }: { label: string; detail: string }) {
+  const theme = useSystemTheme();
   return (
-    <View style={styles.directiveModalRow}>
-      <Text style={styles.directiveModalLabel}>{label}</Text>
-      <Text style={styles.directiveModalDetail}>{detail}</Text>
+    <View style={[styles.directiveModalRow, { borderColor: theme.accentSoft }]}>
+      <Text style={[styles.directiveModalLabel, { color: theme.textMuted }]}>{label}</Text>
+      <Text style={[styles.directiveModalDetail, { color: theme.text }]}>{detail}</Text>
     </View>
   );
 }
@@ -289,17 +333,23 @@ function SystemButton({
   onPress: () => void;
   disabled?: boolean;
 }) {
+  const theme = useSystemTheme();
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       style={({ pressed }) => [
         styles.primaryButton,
+        {
+          backgroundColor: theme.accent,
+          borderColor: theme.accentGlow,
+          borderRadius: theme.panelRadius,
+        },
         disabled && styles.disabledButton,
         pressed && !disabled && styles.buttonPressed,
       ]}
     >
-      <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>
+      <Text style={[styles.primaryButtonText, { color: theme.accentText }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>
         {label}
       </Text>
     </Pressable>
@@ -313,9 +363,21 @@ function SecondaryButton({
   label: string;
   onPress: () => void;
 }) {
+  const theme = useSystemTheme();
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]}>
-      <Text style={styles.secondaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.secondaryButton,
+        {
+          borderColor: theme.accentSoft,
+          backgroundColor: theme.surface,
+          borderRadius: theme.panelRadius,
+        },
+        pressed && styles.buttonPressed,
+      ]}
+    >
+      <Text style={[styles.secondaryButtonText, { color: theme.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68}>
         {label}
       </Text>
     </Pressable>
@@ -323,10 +385,11 @@ function SecondaryButton({
 }
 
 function StripeDivider() {
+  const theme = useSystemTheme();
   return (
     <View style={styles.stripeDivider}>
       {Array.from({ length: 32 }).map((_, index) => (
-        <View key={index} style={styles.stripeMark} />
+        <View key={index} style={[styles.stripeMark, { backgroundColor: theme.accentSoft }]} />
       ))}
     </View>
   );

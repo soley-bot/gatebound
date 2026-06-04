@@ -23,6 +23,7 @@ import {
 } from '../../startupPermissions';
 import { Panel } from './Panel';
 import { styles } from './styles';
+import { getSystemTheme } from '../../systemTheme';
 
 const placeholderTextColor = 'rgba(186, 230, 253, 0.35)';
 
@@ -320,28 +321,68 @@ type PersonaPanelProps = {
 
 export function PersonaPanel({ systemPersona, onSystemPersonaChange }: PersonaPanelProps) {
   const selectedPersona = getSystemPersona(systemPersona);
+  const selectedTheme = getSystemTheme(systemPersona);
 
   return (
-    <Panel title="SYSTEM / PERSONALITY">
-      <View style={styles.selectedPersonaRow}>
-        <Text style={styles.selectedPersonaName} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
+    <Panel title={`${selectedTheme.surfaceNoun.toUpperCase()} / PERSONALITY`}>
+      <View
+        style={[
+          styles.selectedPersonaRow,
+          {
+            borderColor: selectedTheme.accentGlow,
+            backgroundColor: selectedTheme.surface,
+          },
+        ]}
+      >
+        <Text
+          style={[
+            styles.selectedPersonaName,
+            {
+              color: selectedTheme.text,
+              textShadowColor: selectedTheme.accentGlow,
+            },
+          ]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.72}
+        >
           {selectedPersona.name}
         </Text>
-        <Text style={styles.selectedPersonaTone} numberOfLines={1}>{selectedPersona.tone}</Text>
+        <Text style={[styles.selectedPersonaTone, { color: selectedTheme.textMuted }]} numberOfLines={1}>
+          {selectedTheme.label}
+        </Text>
       </View>
       <View style={styles.personaGrid}>
         {systemPersonas.map((persona) => {
           const selected = persona.key === systemPersona;
+          const theme = getSystemTheme(persona.key);
           return (
             <Pressable
               key={persona.key}
               onPress={() => onSystemPersonaChange(persona.key)}
-              style={[styles.personaTile, selected && styles.personaTileSelected]}
+              style={[
+                styles.personaTile,
+                {
+                  borderColor: selected ? theme.accentGlow : theme.accentSoft,
+                  backgroundColor: selected ? theme.accentSoft : theme.surface,
+                },
+              ]}
             >
-              <Text style={[styles.personaName, selected && styles.personaNameSelected]} numberOfLines={1}>
+              <Text
+                style={[
+                  styles.personaName,
+                  {
+                    color: selected ? theme.text : theme.textMuted,
+                    textShadowColor: selected ? theme.accentGlow : 'transparent',
+                  },
+                ]}
+                numberOfLines={1}
+              >
                 {persona.name}
               </Text>
-              <Text style={styles.personaDetail} numberOfLines={1}>{persona.archetype}</Text>
+              <Text style={[styles.personaDetail, { color: theme.accent }]} numberOfLines={1}>
+                {theme.alignment}
+              </Text>
             </Pressable>
           );
         })}

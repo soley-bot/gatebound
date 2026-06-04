@@ -10,6 +10,7 @@ import {
   Panel,
   SystemButton,
 } from '../app-shell/ShellPrimitives';
+import { useSystemTheme } from '../app-shell/SystemThemeProvider';
 import { ShareCardMomentMark } from '../moments';
 import { PanelIn } from '../system';
 import { SystemSigil } from '../system-assets';
@@ -28,6 +29,7 @@ export function ShareCardModal({
   card: ShareCardData;
   onClose: () => void;
 }) {
+  const theme = useSystemTheme();
   const cardRef = useRef<View>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -81,17 +83,17 @@ export function ShareCardModal({
           <View style={[styles.previewFrame, previewSize]}>
             <View collapsable={false} ref={cardRef} style={[styles.captureSurface, { transform: [{ scale: cardScale }] }]}>
               <LinearGradient
-                colors={['#020617', '#061A33', '#071830']}
-                style={styles.card}
+                colors={theme.appGradient}
+                style={[styles.card, { borderColor: theme.accentGlow, borderRadius: theme.panelRadius }]}
               >
                 <View style={[styles.gateGlow, { borderColor: accent.strong, shadowColor: accent.glow }]} />
                 <View style={[styles.gridPlane, { borderColor: accent.strong }]} />
                 <View style={styles.cardHeader}>
-                  <View style={[styles.sigil, { borderColor: accent.glow, backgroundColor: accent.soft }]}>
+                  <View style={[styles.sigil, { borderColor: theme.accentGlow, backgroundColor: theme.accentSoft, borderRadius: theme.panelRadius }]}>
                     <SystemSigil variant={sigilVariant} size={32} />
                   </View>
                   <View>
-                    <Text style={styles.brand}>GATEBOUND</Text>
+                    <Text style={[styles.brand, { color: theme.text, textShadowColor: theme.accentGlow }]}>GATEBOUND</Text>
                     <Text style={[styles.cardLabel, { color: accent.glow }]}>{card.label}</Text>
                   </View>
                 </View>
@@ -108,17 +110,17 @@ export function ShareCardModal({
                   >
                     {card.headline}
                   </Text>
-                  <Text style={styles.rankLine}>{card.rankLine}</Text>
+                  <Text style={[styles.rankLine, { color: theme.secondary }]}>{card.rankLine}</Text>
                 </View>
 
-                <View style={styles.dataPanel}>
+                <View style={[styles.dataPanel, { borderColor: theme.accentSoft, backgroundColor: theme.surface }]}>
                   <ShareMetric label="TITLE" value={card.titleLine} />
                   <ShareMetric label="SIGNAL" value={card.statLine} />
                   <ShareMetric label="CHAIN" value={card.streakLine} />
                 </View>
 
                 <View style={styles.cardFooter}>
-                  <Text style={styles.footerText}>{card.footer}</Text>
+                  <Text style={[styles.footerText, { color: theme.textMuted }]}>{card.footer}</Text>
                   <Text style={styles.privateText}>{card.privacyLine.toUpperCase()}</Text>
                 </View>
               </LinearGradient>
@@ -126,15 +128,26 @@ export function ShareCardModal({
           </View>
 
           <Panel>
-            <Text style={styles.privacyLabel}>SHARE PREVIEW</Text>
+            <Text style={[styles.privacyLabel, { color: theme.text }]}>SHARE PREVIEW</Text>
             <Text style={styles.privacyText}>{getShareCardReason(card.kind)}</Text>
             {message ? <Text style={styles.errorText}>{message}</Text> : null}
           </Panel>
         </ScrollView>
 
         <View style={styles.actions}>
-          <Pressable onPress={onClose} style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}>
-            <Text style={styles.closeButtonText}>Close</Text>
+          <Pressable
+            onPress={onClose}
+            style={({ pressed }) => [
+              styles.closeButton,
+              {
+                borderColor: theme.accentSoft,
+                backgroundColor: theme.surface,
+                borderRadius: theme.panelRadius,
+              },
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={[styles.closeButtonText, { color: theme.text }]}>Close</Text>
           </Pressable>
           <View style={styles.shareButtonWrap}>
             <SystemButton label={busy ? 'Preparing...' : 'Share card'} onPress={handleShare} disabled={busy} flush />

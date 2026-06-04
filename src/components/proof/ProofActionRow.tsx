@@ -1,5 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useSystemTheme } from '../app-shell/SystemThemeProvider';
+
 type Props = {
   canSubmit: boolean;
   onCancel: () => void;
@@ -7,11 +9,20 @@ type Props = {
 };
 
 export function ProofActionRow({ canSubmit, onCancel, onSubmit }: Props) {
+  const theme = useSystemTheme();
   return (
     <View style={styles.actionRow}>
       <Pressable
         onPress={onCancel}
-        style={({ pressed }) => [styles.dangerButton, pressed && styles.pressed]}
+        style={({ pressed }) => [
+          styles.dangerButton,
+          {
+            borderColor: theme.danger,
+            backgroundColor: theme.surface,
+            borderRadius: theme.panelRadius,
+          },
+          pressed && styles.pressed,
+        ]}
       >
         <Text style={styles.dangerButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>CANCEL</Text>
       </Pressable>
@@ -20,11 +31,15 @@ export function ProofActionRow({ canSubmit, onCancel, onSubmit }: Props) {
         disabled={!canSubmit}
         style={({ pressed }) => [
           styles.primaryButton,
+          {
+            backgroundColor: theme.accent,
+            borderRadius: theme.panelRadius,
+          },
           !canSubmit && styles.primaryButtonDisabled,
           pressed && styles.pressed,
         ]}
       >
-        <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>SUBMIT</Text>
+        <Text style={[styles.primaryButtonText, { color: theme.accentText }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>SUBMIT</Text>
       </Pressable>
     </View>
   );

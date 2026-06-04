@@ -3,6 +3,7 @@ import { Animated, Easing, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { styles } from '../../appStyles';
+import { useSystemTheme } from './SystemThemeProvider';
 
 const particleSeeds = [
   { left: '6%', size: 2, delay: 0, duration: 6800, dx: 18, opacity: 0.62 },
@@ -34,6 +35,7 @@ const beamSeeds = [
 const floorRows = Array.from({ length: 10 });
 const floorColumns = Array.from({ length: 15 });
 const scanlines = Array.from({ length: 90 });
+const motifMarks = Array.from({ length: 7 });
 
 function usePulse(duration: number, delay = 0) {
   const progress = useRef(new Animated.Value(0)).current;
@@ -65,6 +67,7 @@ function usePulse(duration: number, delay = 0) {
 }
 
 function Particle({ seed }: { seed: (typeof particleSeeds)[number] }) {
+  const theme = useSystemTheme();
   const progress = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -103,6 +106,8 @@ function Particle({ seed }: { seed: (typeof particleSeeds)[number] }) {
       style={[
         styles.particle,
         {
+          backgroundColor: theme.node,
+          shadowColor: theme.shadow,
           left: seed.left as `${number}%`,
           width: seed.size,
           height: seed.size * 5,
@@ -115,6 +120,7 @@ function Particle({ seed }: { seed: (typeof particleSeeds)[number] }) {
 }
 
 function DataBeam({ seed }: { seed: (typeof beamSeeds)[number] }) {
+  const theme = useSystemTheme();
   const progress = usePulse(seed.duration, seed.delay);
   const opacity = progress.interpolate({
     inputRange: [0, 0.5, 1],
@@ -134,17 +140,20 @@ function DataBeam({ seed }: { seed: (typeof beamSeeds)[number] }) {
           top: seed.top as `${number}%`,
           height: seed.height,
           opacity,
+          backgroundColor: theme.beam,
+          shadowColor: theme.shadow,
           transform: [{ scaleY }],
         },
       ]}
     >
-      <View style={styles.dataBeamCore} />
-      <View style={styles.dataNode} />
+      <View style={[styles.dataBeamCore, { backgroundColor: theme.beamCore }]} />
+      <View style={[styles.dataNode, { backgroundColor: theme.node, shadowColor: theme.shadow }]} />
     </Animated.View>
   );
 }
 
 function GateSigilPulse() {
+  const theme = useSystemTheme();
   const progress = usePulse(3600);
   const opacity = progress.interpolate({
     inputRange: [0, 0.5, 1],
@@ -157,18 +166,20 @@ function GateSigilPulse() {
 
   return (
     <Animated.View style={[styles.gateSigilLayer, { opacity, transform: [{ scale }] }]}>
-      <View style={styles.gateSigilDiamondOuter} />
-      <View style={styles.gateSigilDiamondMid} />
-      <View style={styles.gateSigilDiamondInner} />
-      <View style={styles.gateSigilCore} />
+      <View style={[styles.gateSigilDiamondOuter, { borderColor: theme.accentGlow }]} />
+      <View style={[styles.gateSigilDiamondMid, { borderColor: theme.accent }]} />
+      <View style={[styles.gateSigilDiamondInner, { borderColor: theme.secondary }]} />
+      <View style={[styles.gateSigilCore, { backgroundColor: theme.accent, shadowColor: theme.shadow }]} />
     </Animated.View>
   );
 }
 
 function GatefieldPlane() {
+  const theme = useSystemTheme();
+
   return (
-    <View style={styles.gatefieldPlane}>
-      <View style={styles.gatefieldPlaneGlow} />
+    <View style={[styles.gatefieldPlane, { borderColor: theme.accentSoft, backgroundColor: theme.accentDim }]}>
+      <View style={[styles.gatefieldPlaneGlow, { backgroundColor: theme.accentGlow, shadowColor: theme.shadow }]} />
       {floorRows.map((_, index) => (
         <View
           key={`floor-row-${index}`}
@@ -176,6 +187,7 @@ function GatefieldPlane() {
             styles.gatefieldPlaneLine,
             index === 1 || index === 5 ? styles.gatefieldPlaneLineStrong : null,
             {
+              backgroundColor: index === 1 || index === 5 ? theme.floorStrong : theme.floor,
               bottom: `${index * 10}%`,
               left: `${4 + index * 4}%`,
               right: `${4 + index * 4}%`,
@@ -194,6 +206,7 @@ function GatefieldPlane() {
               {
                 left: `${50 + offset * 7}%`,
                 opacity: Math.max(0.08, 0.44 - Math.abs(offset) * 0.035),
+                backgroundColor: theme.floor,
                 transform: [{ rotate: `${offset * 5}deg` }, { scaleY: 1.25 }],
               },
             ]}
@@ -205,6 +218,7 @@ function GatefieldPlane() {
 }
 
 function ScanSweep() {
+  const theme = useSystemTheme();
   const progress = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -213,7 +227,7 @@ function ScanSweep() {
         Animated.delay(900),
         Animated.timing(progress, {
           toValue: 1,
-          duration: 5200,
+          duration: theme.scanDuration,
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }),
@@ -223,7 +237,7 @@ function ScanSweep() {
 
     animation.start();
     return () => animation.stop();
-  }, [progress]);
+  }, [progress, theme.scanDuration]);
 
   const translateY = progress.interpolate({
     inputRange: [0, 1],
@@ -234,7 +248,108 @@ function ScanSweep() {
     outputRange: [0, 0.35, 0.18, 0.08, 0],
   });
 
-  return <Animated.View style={[styles.scanSweep, { opacity, transform: [{ translateY }] }]} />;
+  return (
+    <Animated.View
+      style={[
+        styles.scanSweep,
+        {
+          opacity,
+          borderColor: theme.accentGlow,
+          backgroundColor: theme.scan,
+          transform: [{ translateY }],
+        },
+      ]}
+    />
+  );
+}
+
+function MotifLayer() {
+  const theme = useSystemTheme();
+
+  if (theme.motif === 'crown') {
+    return (
+      <View pointerEvents="none" style={styles.themeMotifLayer}>
+        <View style={[styles.themeCrownRail, styles.themeCrownRailLeft, { borderColor: theme.accentGlow }]} />
+        <View style={[styles.themeCrownRail, styles.themeCrownRailRight, { borderColor: theme.accentGlow }]} />
+        {motifMarks.slice(0, 5).map((_, index) => (
+          <View
+            key={`crown-${index}`}
+            style={[
+              styles.themeCrownMark,
+              {
+                left: `${22 + index * 13}%`,
+                height: 44 + Math.abs(index - 2) * 18,
+                borderColor: theme.floorStrong,
+                backgroundColor: theme.accentDim,
+              },
+            ]}
+          />
+        ))}
+      </View>
+    );
+  }
+
+  if (theme.motif === 'anchor') {
+    return (
+      <View pointerEvents="none" style={styles.themeMotifLayer}>
+        {motifMarks.slice(0, 4).map((_, index) => (
+          <View
+            key={`anchor-${index}`}
+            style={[
+              styles.themeAnchorRing,
+              {
+                width: 150 + index * 54,
+                height: 150 + index * 54,
+                borderRadius: 999,
+                borderColor: index % 2 ? theme.secondarySoft : theme.accentSoft,
+                opacity: 0.36 - index * 0.05,
+              },
+            ]}
+          />
+        ))}
+        <View style={[styles.themeAnchorLine, { backgroundColor: theme.accentGlow }]} />
+      </View>
+    );
+  }
+
+  if (theme.motif === 'duel') {
+    return (
+      <View pointerEvents="none" style={styles.themeMotifLayer}>
+        {motifMarks.map((_, index) => (
+          <View
+            key={`duel-${index}`}
+            style={[
+              styles.themeDuelSlash,
+              {
+                left: `${-18 + index * 17}%`,
+                backgroundColor: index % 2 ? theme.secondarySoft : theme.accentDim,
+                borderColor: theme.accentSoft,
+              },
+            ]}
+          />
+        ))}
+      </View>
+    );
+  }
+
+  return (
+    <View pointerEvents="none" style={styles.themeMotifLayer}>
+      {motifMarks.map((_, index) => (
+        <View
+          key={`matrix-${index}`}
+          style={[
+            styles.themeMatrixNode,
+            {
+              left: `${12 + index * 13}%`,
+              top: `${18 + (index % 3) * 16}%`,
+              borderColor: theme.accentGlow,
+              backgroundColor: theme.accentDim,
+            },
+          ]}
+        />
+      ))}
+    </View>
+  );
 }
 
 type SystemBackgroundProps = {
@@ -242,16 +357,18 @@ type SystemBackgroundProps = {
 };
 
 export function SystemBackground({ intensity = 'full' }: SystemBackgroundProps) {
+  const theme = useSystemTheme();
   const isFull = intensity === 'full';
 
   return (
     <View pointerEvents="none" style={styles.backgroundLayers}>
       <LinearGradient
-        colors={['rgba(2, 8, 23, 0.1)', 'rgba(14, 165, 233, 0.18)', 'rgba(2, 6, 23, 0.24)']}
+        colors={theme.backgroundGradient}
         locations={[0, 0.58, 1]}
         style={styles.voidGlow}
       />
-      <View style={styles.halo} />
+      <View style={[styles.halo, { backgroundColor: theme.halo }]} />
+      <MotifLayer />
       <GateSigilPulse />
       {isFull ? (
         <View style={styles.beamLayer}>
@@ -260,8 +377,8 @@ export function SystemBackground({ intensity = 'full' }: SystemBackgroundProps) 
           ))}
         </View>
       ) : null}
-      <View style={styles.gatefieldHorizon}>
-        <View style={styles.gatefieldHorizonCore} />
+      <View style={[styles.gatefieldHorizon, { borderColor: theme.accentSoft, backgroundColor: theme.accentDim }]}>
+        <View style={[styles.gatefieldHorizonCore, { backgroundColor: theme.floorStrong, shadowColor: theme.shadow }]} />
       </View>
       <GatefieldPlane />
       {isFull ? (
@@ -273,16 +390,16 @@ export function SystemBackground({ intensity = 'full' }: SystemBackgroundProps) 
       ) : null}
       <View style={styles.gridLayer}>
         {Array.from({ length: 18 }).map((_, index) => (
-          <View key={`v-${index}`} style={[styles.gridLineVertical, { left: `${index * 6}%` }]} />
+          <View key={`v-${index}`} style={[styles.gridLineVertical, { left: `${index * 6}%`, backgroundColor: theme.accentDim }]} />
         ))}
         {Array.from({ length: 28 }).map((_, index) => (
-          <View key={`h-${index}`} style={[styles.gridLineHorizontal, { top: `${index * 4}%` }]} />
+          <View key={`h-${index}`} style={[styles.gridLineHorizontal, { top: `${index * 4}%`, backgroundColor: theme.accentDim }]} />
         ))}
       </View>
       {isFull ? <ScanSweep /> : null}
       <View style={styles.scanlineLayer}>
         {scanlines.map((_, index) => (
-          <View key={index} style={[styles.scanline, { top: index * 6 }]} />
+          <View key={index} style={[styles.scanline, { top: index * 6, backgroundColor: theme.secondarySoft }]} />
         ))}
       </View>
       <View style={styles.ambientVignette} />

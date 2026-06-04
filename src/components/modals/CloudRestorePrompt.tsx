@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Overlay, Panel, SystemButton } from '../app-shell/ShellPrimitives';
+import { useSystemTheme } from '../app-shell/SystemThemeProvider';
 import { PanelIn, SystemIcon } from '../system';
 
 type SummaryValue = string | readonly string[];
@@ -27,32 +28,54 @@ export function CloudRestorePrompt({
   onClose,
   required = false,
 }: CloudRestorePromptProps) {
+  const theme = useSystemTheme();
   const isConflict = mode === 'conflict';
 
   return (
     <Overlay onClose={required ? () => undefined : onClose} dimColor="rgba(0, 10, 25, 0.9)">
-      <PanelIn style={styles.modal}>
+      <PanelIn style={[styles.modal, { borderRadius: theme.panelRadius }]}>
         <View style={styles.header}>
-          <View style={styles.iconFrame}>
-            <SystemIcon name="cloud-sync" size={22} color="#C8F2FF" />
+          <View
+            style={[
+              styles.iconFrame,
+              {
+                borderColor: theme.accentGlow,
+                backgroundColor: theme.accentDim,
+                shadowColor: theme.shadow,
+                borderRadius: theme.panelRadius,
+              },
+            ]}
+          >
+            <SystemIcon name="cloud-sync" size={22} color={theme.text} />
           </View>
           <View style={styles.headerCopy}>
-            <Text style={styles.kicker}>{isConflict ? 'CLOUD CONFLICT FOUND' : 'CLOUD BACKUP FOUND'}</Text>
-            <Text style={styles.title} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.72}>
+            <Text style={[styles.kicker, { color: theme.accent }]}>{isConflict ? 'CLOUD CONFLICT FOUND' : 'CLOUD BACKUP FOUND'}</Text>
+            <Text style={[styles.title, { color: theme.text, textShadowColor: theme.accentGlow }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.72}>
               {isConflict ? 'Choose progress source' : 'Restore saved progress?'}
             </Text>
           </View>
           {!required ? (
-            <Pressable onPress={onClose} style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}>
-              <Text style={styles.closeButtonText}>X</Text>
+            <Pressable
+              onPress={onClose}
+              style={({ pressed }) => [
+                styles.closeButton,
+                {
+                  borderColor: theme.accentSoft,
+                  backgroundColor: theme.surface,
+                  borderRadius: theme.panelRadius,
+                },
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={[styles.closeButtonText, { color: theme.text }]}>X</Text>
             </Pressable>
           ) : null}
         </View>
 
         <Panel compact>
           <View style={styles.backupMetaRow}>
-            <Text style={styles.metaLabel}>UPLOADED</Text>
-            <Text style={styles.metaValue}>{formatUploadedAt(uploadedAt)}</Text>
+            <Text style={[styles.metaLabel, { color: theme.textMuted }]}>UPLOADED</Text>
+            <Text style={[styles.metaValue, { color: theme.text }]}>{formatUploadedAt(uploadedAt)}</Text>
           </View>
           <View style={styles.summaryGrid}>
             <SummaryBlock label="THIS DEVICE" value={localSummary} />
@@ -80,13 +103,23 @@ function SummaryBlock({
   value: SummaryValue;
   accent?: boolean;
 }) {
+  const theme = useSystemTheme();
   const lines = Array.isArray(value) ? value : [value];
 
   return (
-    <View style={[styles.summaryBlock, accent && styles.summaryBlockAccent]}>
-      <Text style={styles.summaryLabel}>{label}</Text>
+    <View
+      style={[
+        styles.summaryBlock,
+        {
+          borderColor: accent ? theme.secondarySoft : theme.accentSoft,
+          backgroundColor: accent ? theme.secondarySoft : theme.surface,
+          borderRadius: theme.panelRadius,
+        },
+      ]}
+    >
+      <Text style={[styles.summaryLabel, { color: theme.textMuted }]}>{label}</Text>
       {lines.map((line) => (
-        <Text key={line} style={styles.summaryLine} numberOfLines={2}>
+        <Text key={line} style={[styles.summaryLine, { color: theme.text }]} numberOfLines={2}>
           {line}
         </Text>
       ))}
@@ -95,9 +128,21 @@ function SummaryBlock({
 }
 
 function ActionButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const theme = useSystemTheme();
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.actionButton, pressed && styles.pressed]}>
-      <Text style={styles.actionButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62}>
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.actionButton,
+        {
+          borderColor: theme.accentSoft,
+          backgroundColor: theme.surface,
+          borderRadius: theme.panelRadius,
+        },
+        pressed && styles.pressed,
+      ]}
+    >
+      <Text style={[styles.actionButtonText, { color: theme.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62}>
         {label}
       </Text>
     </Pressable>

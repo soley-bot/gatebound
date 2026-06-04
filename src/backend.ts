@@ -357,6 +357,7 @@ export async function backupLocalState(state: GameState) {
       failed_quest_count: state.failedQuestCount,
       respec_credits: state.respecCredits,
       active_effects: state.activeEffects,
+      equipped_title_key: state.equippedTitleKey,
       system_state: state,
       system_state_uploaded_at: uploadedAt,
       updated_at: uploadedAt,
@@ -398,6 +399,29 @@ export async function backupLocalState(state: GameState) {
 
   if (skillsError) {
     return { error: skillsError.message };
+  }
+
+  if (state.titles.length > 0) {
+    const { error: titlesError } = await client.from('user_titles').upsert(
+      state.titles.map((title) => ({
+        user_id: userData.user.id,
+        title_key: title.key,
+        name: title.name,
+        icon: title.icon ?? null,
+        unlocked: title.unlocked,
+        description: title.desc,
+        effect: title.effect,
+        effect_type: title.effectType ?? 'identity',
+        origin: title.origin ?? 'core',
+        equipped: title.key === state.equippedTitleKey,
+        updated_at: uploadedAt,
+      })),
+      { onConflict: 'user_id,title_key' },
+    );
+
+    if (titlesError) {
+      return { error: titlesError.message };
+    }
   }
 
   const { error: memoryError } = await client.from('ai_memories').upsert({
