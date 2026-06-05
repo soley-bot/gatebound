@@ -57,6 +57,9 @@ export function CloudRestorePrompt({
           {!required ? (
             <Pressable
               onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Close cloud restore prompt"
+              hitSlop={8}
               style={({ pressed }) => [
                 styles.closeButton,
                 {
@@ -215,8 +218,8 @@ const styles = StyleSheet.create({
     textShadowRadius: 10,
   },
   closeButton: {
-    width: 28,
-    height: 28,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,

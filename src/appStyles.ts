@@ -436,11 +436,32 @@ export const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   screenContent: {
-    paddingBottom: Platform.OS === 'android' ? 138 : 116,
+    paddingBottom: Platform.OS === 'android' ? 82 : 68,
     gap: 12,
   },
   statusCompactContent: {
     gap: 10,
+  },
+  bottomNavArea: {
+    marginBottom: Platform.OS === 'android' ? androidBottomInset : 0,
+    gap: 4,
+  },
+  lockedSystemsStrip: {
+    minHeight: 26,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(107, 219, 255, 0.18)',
+    backgroundColor: 'rgba(7, 24, 48, 0.58)',
+    paddingHorizontal: 8,
+  },
+  lockedSystemsText: {
+    color: 'rgba(219, 243, 255, 0.5)',
+    fontFamily: fonts.monoSemi,
+    fontSize: 9,
+    fontWeight: '800',
   },
   bottomTabs: {
     flexDirection: 'row',
@@ -451,7 +472,6 @@ export const styles = StyleSheet.create({
     backgroundColor: 'rgba(7, 24, 48, 0.88)',
     paddingVertical: 8,
     paddingHorizontal: 4,
-    marginBottom: Platform.OS === 'android' ? androidBottomInset : 0,
   },
   tabButton: {
     flex: 1,
@@ -2150,8 +2170,8 @@ export const styles = StyleSheet.create({
     gap: 12,
   },
   closeButton: {
-    width: 24,
-    height: 24,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,

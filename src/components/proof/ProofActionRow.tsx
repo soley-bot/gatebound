@@ -4,52 +4,73 @@ import { useSystemTheme } from '../app-shell/SystemThemeProvider';
 
 type Props = {
   canSubmit: boolean;
+  disabledHint?: string;
   onCancel: () => void;
   onSubmit: () => void;
 };
 
-export function ProofActionRow({ canSubmit, onCancel, onSubmit }: Props) {
+export function ProofActionRow({ canSubmit, disabledHint, onCancel, onSubmit }: Props) {
   const theme = useSystemTheme();
   return (
-    <View style={styles.actionRow}>
-      <Pressable
-        onPress={onCancel}
-        style={({ pressed }) => [
-          styles.dangerButton,
-          {
-            borderColor: theme.danger,
-            backgroundColor: theme.surface,
-            borderRadius: theme.panelRadius,
-          },
-          pressed && styles.pressed,
-        ]}
-      >
-        <Text style={styles.dangerButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>CANCEL</Text>
-      </Pressable>
-      <Pressable
-        onPress={onSubmit}
-        disabled={!canSubmit}
-        style={({ pressed }) => [
-          styles.primaryButton,
-          {
-            backgroundColor: theme.accent,
-            borderRadius: theme.panelRadius,
-          },
-          !canSubmit && styles.primaryButtonDisabled,
-          pressed && styles.pressed,
-        ]}
-      >
-        <Text style={[styles.primaryButtonText, { color: theme.accentText }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>SUBMIT</Text>
-      </Pressable>
+    <View style={styles.actionStack}>
+      {!canSubmit && disabledHint ? (
+        <Text style={[styles.disabledHint, { color: theme.textMuted }]}>
+          {disabledHint}
+        </Text>
+      ) : null}
+      <View style={styles.actionRow}>
+        <Pressable
+          onPress={onCancel}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel proof submission"
+          style={({ pressed }) => [
+            styles.dangerButton,
+            {
+              borderColor: theme.danger,
+              backgroundColor: theme.surface,
+              borderRadius: theme.panelRadius,
+            },
+            pressed && styles.pressed,
+          ]}
+        >
+          <Text style={styles.dangerButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>CANCEL</Text>
+        </Pressable>
+        <Pressable
+          onPress={onSubmit}
+          disabled={!canSubmit}
+          accessibilityRole="button"
+          accessibilityLabel={canSubmit ? 'Submit proof' : disabledHint ?? 'Proof submission disabled'}
+          accessibilityState={{ disabled: !canSubmit }}
+          style={({ pressed }) => [
+            styles.primaryButton,
+            {
+              backgroundColor: theme.accent,
+              borderRadius: theme.panelRadius,
+            },
+            !canSubmit && styles.primaryButtonDisabled,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Text style={[styles.primaryButtonText, { color: theme.accentText }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>SUBMIT</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  actionRow: {
+  actionStack: {
     marginTop: 10,
+    gap: 8,
+  },
+  actionRow: {
     flexDirection: 'row',
     gap: 10,
+  },
+  disabledHint: {
+    fontFamily: 'JetBrainsMono_500Medium',
+    fontSize: 10,
+    lineHeight: 15,
   },
   primaryButton: {
     flex: 1,

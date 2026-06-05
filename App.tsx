@@ -180,6 +180,8 @@ const routeTitles: Record<TabKey, string> = {
   Settings: 'SETTINGS',
 };
 
+const ALL_APP_TABS: TabKey[] = ['Status', 'Quests', 'Skills', 'Chat', 'Log', 'Settings'];
+
 export default function App() {
   const [game, setGame] = useState<GameState>(() => createEmptyState());
   const [isHydrated, setIsHydrated] = useState(false);
@@ -922,10 +924,25 @@ function QuickScanScreen({
             <Text style={styles.directiveLine}>&gt; UI / AWAKENS WITH PROOF</Text>
           </View>
 
+          <Field
+            label="Optional notes"
+            value={scanMaterial}
+            onChangeText={setScanMaterial}
+            placeholder="Optional: I want to build my app / fix my sleep / study daily"
+            multiline
+          />
+
+          {notice ? <Text style={styles.authMessage}>{notice}</Text> : null}
+          <SystemButton
+            label={isGenerating ? 'Opening gate...' : 'Begin awakening'}
+            onPress={beginStarterScan}
+            disabled={isGenerating}
+          />
+
           <View style={styles.startupAccessPanel}>
             <Text style={styles.startupAccessTitle}>OPTIONAL PHONE ACCESS</Text>
             <Text style={styles.startupAccessCopy}>
-              Grant now or later. Proof and reminders still work locally when access is allowed.
+              Skip this for now if you want. Camera, photos, and reminders can be enabled later in Settings.
             </Text>
             <View style={styles.startupAccessGrid}>
               {(['camera', 'photos', 'notifications'] as StartupAccessKey[]).map((key) => {
@@ -938,6 +955,9 @@ function QuickScanScreen({
                   <Pressable
                     key={key}
                     disabled={busy || granted}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${copy.label} access ${granted ? 'ready' : status === 'denied' ? 'denied' : 'optional'}`}
+                    accessibilityState={{ disabled: busy || granted }}
                     onPress={() => void handleRequestAccess(key)}
                     style={({ pressed }) => [
                       styles.startupAccessTile,
@@ -960,21 +980,6 @@ function QuickScanScreen({
             </View>
             {accessMessage ? <Text style={styles.authMessage}>{accessMessage}</Text> : null}
           </View>
-
-          <Field
-            label="Optional notes"
-            value={scanMaterial}
-            onChangeText={setScanMaterial}
-            placeholder="Optional: I want to build my app / fix my sleep / study daily"
-            multiline
-          />
-
-          {notice ? <Text style={styles.authMessage}>{notice}</Text> : null}
-          <SystemButton
-            label={isGenerating ? 'Opening gate...' : 'Begin awakening'}
-            onPress={beginStarterScan}
-            disabled={isGenerating}
-          />
         </Panel>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -1064,6 +1069,7 @@ function MainApp({
   const [chatKeyboardOpen, setChatKeyboardOpen] = useState(false);
   const unlockedTitleKeysRef = useRef(game.titles.filter((title) => title.unlocked).map((title) => title.key));
   const visibleTabs = getUnlockedTabs(game);
+  const lockedTabs = ALL_APP_TABS.filter((tab) => !visibleTabs.includes(tab));
   const nextPendingDueAt = game.quests
     .filter((quest) => quest.status === 'pending')
     .reduce<number | null>((min, quest) => (min === null ? quest.dueAt : Math.min(min, quest.dueAt)), null);
@@ -1346,39 +1352,52 @@ function MainApp({
       </View>
 
       {!chatKeyboardOpen ? (
-        <View style={[styles.bottomTabs, { borderColor: systemTheme.accentGlow, backgroundColor: systemTheme.panelStrong }]}>
-          {visibleTabs.map((tab) => {
-            const selected = game.activeTab === tab;
+        <View style={styles.bottomNavArea}>
+          {lockedTabs.length > 0 ? (
+            <View style={[styles.lockedSystemsStrip, { borderColor: systemTheme.accentSoft, backgroundColor: systemTheme.surface }]}>
+              <SystemIcon name="lock-outline" size={12} color={systemTheme.textMuted} />
+              <Text style={[styles.lockedSystemsText, { color: systemTheme.textMuted }]} numberOfLines={1}>
+                LOCKED NEXT / {lockedTabs.slice(0, 3).join(' / ')}
+              </Text>
+            </View>
+          ) : null}
+          <View style={[styles.bottomTabs, { borderColor: systemTheme.accentGlow, backgroundColor: systemTheme.panelStrong }]}>
+            {visibleTabs.map((tab) => {
+              const selected = game.activeTab === tab;
 
-            return (
-              <Pressable
-                key={tab}
-                onPress={() => {
-                  tapHaptic();
-                  onSetTab(tab);
-                }}
-                style={[styles.tabButton, selected && { backgroundColor: systemTheme.accentDim }]}
-              >
-                <View
-                  style={[
-                    styles.tabIcon,
-                    selected && {
-                      borderWidth: 1,
-                      borderColor: systemTheme.accentGlow,
-                      backgroundColor: systemTheme.accentSoft,
-                    },
-                  ]}
+              return (
+                <Pressable
+                  key={tab}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open ${tab}`}
+                  accessibilityState={{ selected }}
+                  onPress={() => {
+                    tapHaptic();
+                    onSetTab(tab);
+                  }}
+                  style={[styles.tabButton, selected && { backgroundColor: systemTheme.accentDim }]}
                 >
-                  <SystemIcon
-                    name={navIcons[tab]}
-                    size={18}
-                    color={selected ? systemTheme.text : systemTheme.textMuted}
-                  />
-                </View>
-                <Text style={[styles.tabLabel, { color: selected ? systemTheme.text : systemTheme.textMuted }]}>{tab}</Text>
-              </Pressable>
-            );
-          })}
+                  <View
+                    style={[
+                      styles.tabIcon,
+                      selected && {
+                        borderWidth: 1,
+                        borderColor: systemTheme.accentGlow,
+                        backgroundColor: systemTheme.accentSoft,
+                      },
+                    ]}
+                  >
+                    <SystemIcon
+                      name={navIcons[tab]}
+                      size={18}
+                      color={selected ? systemTheme.text : systemTheme.textMuted}
+                    />
+                  </View>
+                  <Text style={[styles.tabLabel, { color: selected ? systemTheme.text : systemTheme.textMuted }]}>{tab}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
       ) : null}
 

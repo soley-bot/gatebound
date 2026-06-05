@@ -26,6 +26,7 @@ import type {
   QuestCompletionProof,
   QuestDifficulty,
   QuestStatus,
+  RecoveryPlan,
   Skill,
   SkillKey,
   Stat,
@@ -96,6 +97,15 @@ import {
   buildLocalQuestDrafts,
   type LocalQuestDraft,
 } from './localQuestLibrary';
+import {
+  buildBossGateOpenLogDrafts,
+  buildBossGateResultLogDrafts,
+} from './bossGateLadder';
+import {
+  advanceRecoveryPlan,
+  createRecoveryPlan,
+  normalizeRecoveryPlan,
+} from './systemRecovery';
 
 export {
   defaultStats,
@@ -118,6 +128,11 @@ export {
   applyBossGateFlavor,
   getBossGateFlavorCandidates,
 } from './systemBossGate';
+export {
+  getBossGateHistory,
+  getBossGateLadder,
+  getBossGateUnlockClue,
+} from './bossGateLadder';
 export {
   createStarterProfile,
   createSystemProtocol,
@@ -162,6 +177,7 @@ export type {
   QuestCompletionProof,
   QuestDifficulty,
   QuestStatus,
+  RecoveryPlan,
   Skill,
   SkillKey,
   Stat,
@@ -284,6 +300,7 @@ export function createEmptyState(): GameState {
     lastDailyClearAt: null,
     bootShown: false,
     lastPenalty: null,
+    recoveryPlan: null,
     lastDirective: null,
   };
 }
@@ -444,6 +461,7 @@ export function regenerateQuests(state: GameState, timestamp = Date.now()): Game
     closedState.aiMemory,
     timestamp,
   );
+  const bossGateLogs = buildBossGateOpenLogDrafts(quests, nextCycle).map((log) => createLog(log.type, log.text));
 
   return recalculateDerivedState({
     ...closedState,
@@ -453,6 +471,7 @@ export function regenerateQuests(state: GameState, timestamp = Date.now()): Game
     lastQuestGenAt: timestamp,
     logs: [
       createLog('SYS', `QUEST CYCLE ${nextCycle} GENERATED. Previous pending data archived locally.`),
+      ...bossGateLogs,
       ...closedState.logs,
     ],
   });
@@ -510,6 +529,7 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
     : state.profile;
   const logs = [
     createLog('ACK', `${quest.title} complete. +${xpReward} XP. ${quest.statKey} discipline recorded.`),
+    ...buildBossGateResultLogDrafts(quest, 'cleared', state.bossStreak + 1).map((log) => createLog(log.type, log.text)),
     ...(declaredGate ? [createLog('SYS', `GATE DECLARED: ${declaredGate}. Daily quests are now available.`)] : []),
     createLog('AI', `RESULT ACCEPTED. ${quest.statKey} growth path reinforced. Continue until resistance becomes baseline.`),
     ...(allocation.statPoints > 0 ? [createLog('RANK', `LEVEL UP READY. Choose points for level ${nextLevel}.`)] : []),
@@ -517,6 +537,7 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
     ...state.logs,
   ];
   const completionHour = new Date().getHours();
+  const recoveryProgress = advanceRecoveryPlan(state.recoveryPlan, questId);
 
   const completedState: GameState = {
     ...state,
@@ -546,11 +567,14 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
     bossStreak: quest.difficulty === 'boss' ? state.bossStreak + 1 : state.bossStreak,
     completedCycles: dailyClearAdvances ? state.completedCycles + 1 : state.completedCycles,
     lastDailyClearAt: dailyClearAdvances ? completedAt : state.lastDailyClearAt,
+    recoveryPlan: recoveryProgress.recoveryPlan,
     aiMemory: {
       ...state.aiMemory,
       completedHours: [...state.aiMemory.completedHours, completionHour].slice(-30),
     },
-    logs,
+    logs: recoveryProgress.cleared
+      ? [createLog('SYS', 'RECOVERY LOOP CLEARED. Accepted proof restored forward momentum.'), ...logs]
+      : logs,
   };
   return recalculateDerivedState(completedState);
 }
@@ -729,8 +753,10 @@ export function failQuest(state: GameState, questId: string): GameState {
     return state;
   }
 
+  const timestamp = Date.now();
+
   if (state.activeEffects.shieldCharges > 0) {
-    return recalculateDerivedState({
+    const nextState: GameState = {
       ...state,
       quests: state.quests.map((item) =>
         item.id === questId ? { ...item, status: 'failed', proofDecision: 'rejected' } : item,
@@ -743,12 +769,20 @@ export function failQuest(state: GameState, questId: string): GameState {
       proofStreak: 0,
       bossStreak: quest.difficulty === 'boss' ? 0 : state.bossStreak,
       failedQuestCount: state.failedQuestCount + 1,
+      recoveryPlan: createRecoveryPlan(state, {
+        reason: 'quest_failed',
+        failedQuests: [quest],
+        timestamp,
+      }),
       logs: [
         createLog('ERR', `${quest.title} failed. SHIELD consumed. Penalty blocked.`),
+        ...buildBossGateResultLogDrafts(quest, 'failed', 0).map((log) => createLog(log.type, log.text)),
         createLog('AI', 'Failure recorded. Shield blocked the penalty, but proof was still missing.'),
         ...state.logs,
       ],
-    });
+    };
+
+    return recalculateDerivedState(nextState);
   }
 
   const xpLoss = calculateQuestPenalty(state, quest);
@@ -757,7 +791,9 @@ export function failQuest(state: GameState, questId: string): GameState {
   const nextLevel = calculateLevel(nextXp);
   const nextAllocation = clearAllocationAfterLevelDrop(state, nextLevel);
 
-  return recalculateDerivedState({
+  const nextHp = Math.max(1, state.hp - calculateHpDamage(state, quest.stake * 7));
+  const nextStamina = spendStamina(state, quest.stake * 4);
+  const nextState: GameState = {
     ...state,
     quests: state.quests.map((item) =>
       item.id === questId ? { ...item, status: 'failed', proofDecision: 'rejected' } : item,
@@ -768,8 +804,8 @@ export function failQuest(state: GameState, questId: string): GameState {
     unallocatedStatPoints: nextAllocation.unallocatedStatPoints,
     unallocatedSkillPoints: nextAllocation.unallocatedSkillPoints,
     pendingAllocation: nextAllocation.pendingAllocation,
-    hp: Math.max(1, state.hp - calculateHpDamage(state, quest.stake * 7)),
-    stamina: spendStamina(state, quest.stake * 4),
+    hp: nextHp,
+    stamina: nextStamina,
     dailyStreak: 0,
     proofStreak: 0,
     bossStreak: quest.difficulty === 'boss' ? 0 : state.bossStreak,
@@ -779,14 +815,22 @@ export function failQuest(state: GameState, questId: string): GameState {
       xpLost: xpLoss,
       statLosses: [{ key: quest.statKey, amount: statLoss }],
       reason: 'quest_failed',
-      at: Date.now(),
+      at: timestamp,
     },
+    recoveryPlan: createRecoveryPlan({ ...state, hp: nextHp, stamina: nextStamina }, {
+      reason: 'quest_failed',
+      failedQuests: [quest],
+      timestamp,
+    }),
     logs: [
       createLog('ERR', `${quest.title} failed. -${xpLoss} XP. ${quest.statKey} -${statLoss}.`),
+      ...buildBossGateResultLogDrafts(quest, 'failed', 0).map((log) => createLog(log.type, log.text)),
       createLog('AI', 'Failure recorded. Penalty applied. The System needs proof, not only intention.'),
       ...state.logs,
     ],
-  });
+  };
+
+  return recalculateDerivedState(nextState);
 }
 
 export function runDailyReset(state: GameState, timestamp = Date.now()): GameState {
@@ -828,8 +872,13 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
     reason: 'daily_reset',
     at: timestamp,
   };
+  const bossResultLogs = pendingQuests
+    .flatMap((quest) => buildBossGateResultLogDrafts(quest, 'failed', 0))
+    .map((log) => createLog(log.type, log.text));
+  const nextHp = hpDamage > 0 ? Math.max(1, state.hp - hpDamage) : state.hp;
+  const nextStamina = spendStamina(state, staminaDamage);
 
-  return recalculateDerivedState({
+  const nextState: GameState = {
     ...state,
     quests: state.quests.map((quest) =>
       quest.status === 'pending' && quest.dueAt <= timestamp
@@ -842,8 +891,8 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
     unallocatedStatPoints: nextAllocation.unallocatedStatPoints,
     unallocatedSkillPoints: nextAllocation.unallocatedSkillPoints,
     pendingAllocation: nextAllocation.pendingAllocation,
-    hp: hpDamage > 0 ? Math.max(1, state.hp - hpDamage) : state.hp,
-    stamina: spendStamina(state, staminaDamage),
+    hp: nextHp,
+    stamina: nextStamina,
     activeEffects: {
       ...state.activeEffects,
       shieldCharges: Math.max(0, state.activeEffects.shieldCharges - pendingQuests.length),
@@ -854,12 +903,20 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
     failedQuestCount: state.failedQuestCount + pendingQuests.length,
     lastResetAt: timestamp,
     lastPenalty,
+    recoveryPlan: createRecoveryPlan({ ...state, hp: nextHp, stamina: nextStamina }, {
+      reason: 'daily_reset',
+      failedQuests: pendingQuests,
+      timestamp,
+    }),
     logs: [
       createLog('ERR', `DAILY RESET CONSEQUENCE: ${pendingQuests.length} unfinished quest(s) failed. -${appliedPenaltyXp} XP.`),
+      ...bossResultLogs,
       createLog('AI', 'Daily cycle closed. Penalties have been applied.'),
       ...state.logs,
     ],
-  });
+  };
+
+  return recalculateDerivedState(nextState);
 }
 
 export function allocateLevelUp(state: GameState, input: AllocationInput): GameState {
@@ -1094,6 +1151,7 @@ export function normalizeSavedState(state: Partial<GameState>): GameState {
     systemProtocol: normalizeSystemProtocol(state.systemProtocol, profile, stats),
     pendingAllocation: state.pendingAllocation ?? null,
     aiMemory: normalizeAiMemory(state.aiMemory, stats),
+    recoveryPlan: normalizeRecoveryPlan(state.recoveryPlan),
   } as GameState;
 
   return recalculateDerivedState(merged);

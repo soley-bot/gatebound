@@ -111,6 +111,27 @@ function SettingsScreen({
   const [allowlistError, setAllowlistError] = useState<string | null>(null);
 
   useEffect(() => {
+    const goals = profile?.goals ?? [];
+    setName(profile?.name ?? '');
+    setFocus(profile?.focus ?? '');
+    setGoal1(goals[0] ?? '');
+    setGoal2(goals[1] ?? '');
+    setGoal3(goals[2] ?? '');
+    setSystemPersona(profile?.systemPersona ?? 'TACTICIAN');
+    setPressureLevel(profile?.pressureLevel ?? 'standard');
+    setProofStyle(profile?.proofStyle ?? 'mixed');
+    setSaveError(null);
+    setSaveSuccess(false);
+  }, [
+    profile?.name,
+    profile?.focus,
+    profile?.goals?.join('|'),
+    profile?.systemPersona,
+    profile?.pressureLevel,
+    profile?.proofStyle,
+  ]);
+
+  useEffect(() => {
     let mounted = true;
 
     void loadReminderPreference().then((preference) => {
@@ -404,7 +425,11 @@ function SettingsScreen({
         return (
           <PersonaPanel
             systemPersona={systemPersona}
+            saving={saving}
+            saveError={saveError}
+            saveSuccess={saveSuccess}
             onSystemPersonaChange={setSystemPersona}
+            onSave={handleSave}
           />
         );
 
@@ -476,8 +501,12 @@ function SettingsScreen({
                 <AdvancedGamePanel
                   pressureLevel={pressureLevel}
                   proofStyle={proofStyle}
+                  saving={saving}
+                  saveError={saveError}
+                  saveSuccess={saveSuccess}
                   onPressureLevelChange={setPressureLevel}
                   onProofStyleChange={setProofStyle}
+                  onSave={handleSave}
                 />
               </>
             ) : null}

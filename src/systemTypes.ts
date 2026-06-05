@@ -318,6 +318,21 @@ export type PenaltyDetails = {
   at: number;
 };
 
+export type RecoveryPlan = {
+  id: string;
+  reason: PenaltyDetails['reason'];
+  createdAt: number;
+  failedQuestIds: string[];
+  failedQuestTitles: string[];
+  focusStats: StatKey[];
+  severity: 'minor' | 'standard' | 'critical';
+  requiredCompletions: number;
+  completedQuestIds: string[];
+  suggestedSkillKeys: SkillKey[];
+  nextAction: string;
+  steps: string[];
+};
+
 export type AiMemory = {
   bestCompletionHour: number | null;
   repeatedFailures: string[];
@@ -387,5 +402,6 @@ export type GameState = {
   lastDailyClearAt: number | null;
   bootShown: boolean;
   lastPenalty: PenaltyDetails | null;
+  recoveryPlan: RecoveryPlan | null;
   lastDirective: SystemDirective | null;
 };

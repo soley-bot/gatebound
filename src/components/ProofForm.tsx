@@ -87,6 +87,11 @@ export default function ProofForm({
   const hasPrefilledRetry = Boolean(initialNote?.trim()) || Number.isFinite(initialTimerSeconds);
   const canEdit = phase === 'idle' || phase === 'fallback';
   const canSubmit = proofChecklist.canSubmit && canEdit && !submitInFlightRef.current;
+  const submitDisabledHint = getSubmitDisabledHint(
+    proofChecklist.missingRequired,
+    canEdit,
+    submitInFlightRef.current,
+  );
 
   useEffect(() => {
     setNote(initialNote ?? '');
@@ -429,6 +434,12 @@ export default function ProofForm({
         />
       ) : null}
 
+      {photoUploadError && !result ? (
+        <Text style={styles.warningText}>
+          {photoUploadError} Try System again to upload, or complete with weak local proof.
+        </Text>
+      ) : null}
+
       {error && phase !== 'fallback' && !result ? <Text style={styles.errorText}>{error}</Text> : null}
 
       {phase === 'uploading' ? <Text style={styles.statusText}>UPLOADING...</Text> : null}
@@ -453,10 +464,24 @@ export default function ProofForm({
       ) : null}
 
       {phase === 'idle' ? (
-        <ProofActionRow canSubmit={canSubmit} onCancel={handleCancel} onSubmit={handleSubmit} />
+        <ProofActionRow
+          canSubmit={canSubmit}
+          disabledHint={submitDisabledHint}
+          onCancel={handleCancel}
+          onSubmit={handleSubmit}
+        />
       ) : null}
     </View>
   );
+}
+
+function getSubmitDisabledHint(missingRequired: string[], canEdit: boolean, submitting: boolean) {
+  if (submitting) return 'Proof check is already running.';
+  if (!canEdit) return 'Finish the current proof check before submitting again.';
+  if (missingRequired.length === 0) return undefined;
+  return missingRequired.length === 1
+    ? missingRequired[0]
+    : `${missingRequired[0]} ${missingRequired.length - 1} more required item(s) remain.`;
 }
 
 function formatProofError(error?: string) {
@@ -593,6 +618,13 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 0,
     marginTop: 4,
+  },
+  warningText: {
+    color: '#FFD24D',
+    fontFamily: 'JetBrainsMono_500Medium',
+    fontSize: 10,
+    lineHeight: 15,
+    marginTop: 6,
   },
   statusText: {
     color: '#FBBF24',

@@ -53,6 +53,8 @@ const fonts = {
   monoBold: 'JetBrainsMono_700Bold',
 };
 
+const QUEST_TARGETED_SKILLS: SkillKey[] = ['BREAKDOWN', 'REROLL', 'TIME_EXTEND'];
+
 export default function SkillsScreen({
   game,
   onUseSkill,
@@ -143,6 +145,8 @@ export default function SkillsScreen({
       ? `LOCKED / ${skill.unlockRequirement}`
       : skill.type !== 'active'
       ? 'PASSIVE / ALWAYS ON'
+      : QUEST_TARGETED_SKILLS.includes(skill.key) && pendingQuests.length === 0
+      ? 'NO ACTIVE QUEST / OPEN QUESTS AFTER THE NEXT GATE'
       : onCooldown
       ? `COOLDOWN / ${cooldownRemaining}m`
       : recoveredMp < effectiveCost

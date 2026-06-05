@@ -1,0 +1,1131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gatebound System Experience Pass</title>
+  <style>
+    :root {
+      --void: #030506;
+      --panel: #080d0f;
+      --panel-2: #0c1417;
+      --line: rgba(171, 247, 231, 0.28);
+      --line-strong: rgba(171, 247, 231, 0.62);
+      --text: #f2f0e7;
+      --muted: #8b9a98;
+      --signal: #4dffe1;
+      --venom: #a4ff3f;
+      --risk: #ff4d36;
+      --amber: #ffbf45;
+      --shadow: rgba(0, 0, 0, 0.48);
+      --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+      --display: "Chakra Petch", "Bahnschrift", "Segoe UI", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--text);
+      font-family: var(--display);
+      letter-spacing: 0;
+      background:
+        linear-gradient(rgba(77, 255, 225, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(77, 255, 225, 0.03) 1px, transparent 1px),
+        radial-gradient(circle at 14% 16%, rgba(77, 255, 225, 0.11), transparent 22%),
+        radial-gradient(circle at 76% 82%, rgba(164, 255, 63, 0.09), transparent 24%),
+        #020304;
+      background-size: 36px 36px, 36px 36px, auto, auto, auto;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.028), rgba(255, 255, 255, 0.028) 1px, transparent 1px, transparent 5px);
+      mix-blend-mode: overlay;
+      opacity: 0.35;
+    }
+
+    .board {
+      width: min(1740px, 100%);
+      margin: 0 auto;
+      padding: 34px 28px 44px;
+    }
+
+    .board-header {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 24px;
+      margin: 0 0 28px;
+    }
+
+    .board-kicker {
+      margin: 0 0 8px;
+      color: var(--signal);
+      font-family: var(--mono);
+      font-size: 12px;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(28px, 3vw, 48px);
+      line-height: 0.95;
+      text-transform: uppercase;
+      font-weight: 800;
+    }
+
+    .board-note {
+      max-width: 430px;
+      margin: 0;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.6;
+      text-align: right;
+    }
+
+    .screen-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(280px, 1fr));
+      gap: 22px;
+    }
+
+    .phone {
+      position: relative;
+      min-height: 820px;
+      border: 1px solid rgba(242, 240, 231, 0.18);
+      border-radius: 34px;
+      padding: 12px;
+      background:
+        linear-gradient(145deg, rgba(242, 240, 231, 0.08), rgba(77, 255, 225, 0.03)),
+        #020303;
+      box-shadow: 0 28px 70px var(--shadow), inset 0 0 0 1px rgba(77, 255, 225, 0.12);
+    }
+
+    .screen {
+      position: relative;
+      height: 100%;
+      min-height: 794px;
+      overflow: hidden;
+      border: 1px solid rgba(77, 255, 225, 0.2);
+      border-radius: 24px;
+      background:
+        linear-gradient(180deg, rgba(77, 255, 225, 0.08), transparent 28%),
+        linear-gradient(135deg, rgba(164, 255, 63, 0.04), transparent 36%),
+        var(--void);
+    }
+
+    .screen::before,
+    .screen::after {
+      content: "";
+      position: absolute;
+      pointer-events: none;
+    }
+
+    .screen::before {
+      inset: 0;
+      background:
+        linear-gradient(rgba(77, 255, 225, 0.055) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(77, 255, 225, 0.045) 1px, transparent 1px);
+      background-size: 22px 22px;
+      opacity: 0.34;
+      mask-image: linear-gradient(180deg, #000, transparent 90%);
+    }
+
+    .screen::after {
+      left: -10%;
+      right: -10%;
+      top: 23%;
+      height: 1px;
+      background: var(--signal);
+      opacity: 0.46;
+      box-shadow: 0 0 18px var(--signal);
+    }
+
+    .content {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 794px;
+      padding: 24px 20px 20px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .system-mark {
+      color: var(--text);
+      font-size: 22px;
+      font-weight: 800;
+      text-transform: uppercase;
+    }
+
+    .sigil {
+      display: grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      border: 1px solid var(--line-strong);
+      color: var(--signal);
+      font-family: var(--mono);
+      font-size: 18px;
+      box-shadow: 0 0 22px rgba(77, 255, 225, 0.16), inset 0 0 20px rgba(77, 255, 225, 0.06);
+      clip-path: polygon(50% 0, 100% 28%, 100% 72%, 50% 100%, 0 72%, 0 28%);
+    }
+
+    .micro {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+    }
+
+    .familiar-hero {
+      position: relative;
+      display: grid;
+      grid-template-columns: 116px 1fr;
+      gap: 14px;
+      align-items: center;
+      margin: 16px 0 10px;
+      padding: 14px;
+      border: 1px solid rgba(242, 240, 231, 0.16);
+      background:
+        radial-gradient(circle at 22% 44%, rgba(242, 240, 231, 0.18), transparent 34%),
+        linear-gradient(90deg, rgba(242, 240, 231, 0.08), rgba(77, 255, 225, 0.035)),
+        rgba(0, 0, 0, 0.22);
+      overflow: hidden;
+    }
+
+    .familiar-hero::after {
+      content: "";
+      position: absolute;
+      left: 22px;
+      right: 22px;
+      top: 50%;
+      height: 1px;
+      background: rgba(77, 255, 225, 0.25);
+      transform: translateY(-50%);
+    }
+
+    .familiar-frame {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      place-items: center;
+      aspect-ratio: 1;
+      border: 1px solid rgba(242, 240, 231, 0.18);
+      background: #f2f0e7;
+      box-shadow: 0 0 34px rgba(242, 240, 231, 0.16);
+      clip-path: polygon(50% 0, 100% 23%, 100% 77%, 50% 100%, 0 77%, 0 23%);
+    }
+
+    .familiar-svg {
+      display: block;
+      width: 82%;
+      height: 82%;
+      color: #030506;
+    }
+
+    .familiar-hero-copy {
+      position: relative;
+      z-index: 1;
+    }
+
+    .familiar-hero-copy strong {
+      display: block;
+      margin-bottom: 6px;
+      color: var(--text);
+      font-size: 18px;
+      line-height: 1;
+      text-transform: uppercase;
+    }
+
+    .familiar-hero-copy span {
+      display: block;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.5;
+    }
+
+    .visual-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin: 12px 0 0;
+    }
+
+    .visual-tile {
+      min-height: 72px;
+      border: 1px solid rgba(242, 240, 231, 0.12);
+      background:
+        linear-gradient(135deg, rgba(77, 255, 225, 0.09), transparent 48%),
+        rgba(242, 240, 231, 0.035);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .visual-tile img {
+      position: absolute;
+      width: 58px;
+      height: 58px;
+      right: -6px;
+      bottom: -8px;
+      color: rgba(242, 240, 231, 0.9);
+      opacity: 0.44;
+    }
+
+    .visual-tile span {
+      position: absolute;
+      left: 9px;
+      top: 9px;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 9px;
+      text-transform: uppercase;
+    }
+
+    .proof-visual {
+      display: grid;
+      grid-template-columns: 92px 1fr;
+      gap: 12px;
+      align-items: stretch;
+      margin: 12px 0;
+    }
+
+    .proof-photo {
+      display: grid;
+      place-items: center;
+      min-height: 112px;
+      border: 1px dashed rgba(242, 240, 231, 0.25);
+      background:
+        linear-gradient(135deg, rgba(242, 240, 231, 0.18), transparent 44%),
+        rgba(242, 240, 231, 0.04);
+    }
+
+    .proof-photo img {
+      width: 58px;
+      height: 58px;
+      opacity: 0.86;
+    }
+
+    .proof-scan {
+      position: relative;
+      min-height: 112px;
+      border: 1px solid rgba(77, 255, 225, 0.25);
+      background:
+        linear-gradient(90deg, rgba(77, 255, 225, 0.1) 1px, transparent 1px),
+        linear-gradient(rgba(77, 255, 225, 0.08) 1px, transparent 1px),
+        rgba(0, 0, 0, 0.26);
+      background-size: 18px 18px;
+      overflow: hidden;
+    }
+
+    .proof-scan::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 36px;
+      height: 2px;
+      background: var(--signal);
+      box-shadow: 0 0 16px var(--signal);
+    }
+
+    .proof-scan strong {
+      position: absolute;
+      left: 11px;
+      bottom: 12px;
+      color: var(--signal);
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+    }
+
+    .judgment-creature {
+      position: absolute;
+      top: 72px;
+      left: 50%;
+      width: 170px;
+      height: 170px;
+      color: rgba(242, 240, 231, 0.9);
+      opacity: 0.22;
+      transform: translateX(-50%);
+      filter: drop-shadow(0 0 28px rgba(242, 240, 231, 0.22));
+    }
+
+    .boss-familiar {
+      position: absolute;
+      z-index: 1;
+      top: 44px;
+      left: 50%;
+      width: 132px;
+      height: 132px;
+      color: #f2f0e7;
+      transform: translateX(-50%);
+      filter: drop-shadow(0 0 20px rgba(242, 240, 231, 0.18));
+      opacity: 0.92;
+    }
+
+    .status-row,
+    .chip-row,
+    .resource-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .chip {
+      border: 1px solid rgba(242, 240, 231, 0.14);
+      background: rgba(242, 240, 231, 0.035);
+      color: var(--text);
+      padding: 7px 9px;
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1;
+      text-transform: uppercase;
+    }
+
+    .chip.signal {
+      border-color: rgba(77, 255, 225, 0.48);
+      color: var(--signal);
+      background: rgba(77, 255, 225, 0.07);
+    }
+
+    .chip.venom {
+      border-color: rgba(164, 255, 63, 0.45);
+      color: var(--venom);
+      background: rgba(164, 255, 63, 0.07);
+    }
+
+    .chip.risk {
+      border-color: rgba(255, 77, 54, 0.5);
+      color: #ff8a7b;
+      background: rgba(255, 77, 54, 0.08);
+    }
+
+    .panel {
+      position: relative;
+      border: 1px solid var(--line);
+      background:
+        linear-gradient(180deg, rgba(242, 240, 231, 0.055), rgba(242, 240, 231, 0.02)),
+        rgba(4, 8, 9, 0.82);
+      box-shadow: inset 0 0 24px rgba(77, 255, 225, 0.035);
+    }
+
+    .panel::before {
+      content: "";
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      left: -1px;
+      top: -1px;
+      border-top: 2px solid var(--signal);
+      border-left: 2px solid var(--signal);
+    }
+
+    .panel::after {
+      content: "";
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      right: -1px;
+      bottom: -1px;
+      border-right: 2px solid var(--signal);
+      border-bottom: 2px solid var(--signal);
+    }
+
+    .hero-panel {
+      margin: 20px 0 14px;
+      padding: 20px 18px;
+    }
+
+    .panel-label {
+      margin: 0 0 10px;
+      color: var(--signal);
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+    }
+
+    .mission-title {
+      margin: 0;
+      color: var(--text);
+      font-size: 29px;
+      line-height: 1.02;
+      text-transform: uppercase;
+      font-weight: 800;
+    }
+
+    .mission-copy {
+      margin: 12px 0 0;
+      color: #c8d1ce;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .resource-row {
+      margin: 14px 0 0;
+    }
+
+    .bar {
+      flex: 1 1 118px;
+      min-width: 118px;
+    }
+
+    .bar-top {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+    }
+
+    .track {
+      height: 8px;
+      border: 1px solid rgba(242, 240, 231, 0.13);
+      background: rgba(242, 240, 231, 0.04);
+      overflow: hidden;
+    }
+
+    .fill {
+      height: 100%;
+      background: var(--signal);
+      box-shadow: 0 0 12px var(--signal);
+    }
+
+    .fill.hp {
+      width: 76%;
+      background: linear-gradient(90deg, var(--venom), var(--signal));
+    }
+
+    .fill.mp {
+      width: 48%;
+      background: linear-gradient(90deg, #7399ff, var(--signal));
+    }
+
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin: 14px 0;
+    }
+
+    .metric {
+      padding: 12px 8px;
+      border: 1px solid rgba(242, 240, 231, 0.12);
+      background: rgba(242, 240, 231, 0.035);
+    }
+
+    .metric strong {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--text);
+      font-size: 22px;
+      line-height: 1;
+    }
+
+    .metric span {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+    }
+
+    .primary {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 52px;
+      margin-top: 14px;
+      border: 1px solid rgba(164, 255, 63, 0.7);
+      background:
+        linear-gradient(90deg, rgba(164, 255, 63, 0.2), rgba(77, 255, 225, 0.16)),
+        rgba(164, 255, 63, 0.08);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      box-shadow: 0 0 26px rgba(164, 255, 63, 0.14);
+    }
+
+    .section-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 18px 0 10px;
+      color: var(--signal);
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+    }
+
+    .thin-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .thin-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px;
+      border: 1px solid rgba(242, 240, 231, 0.1);
+      background: rgba(242, 240, 231, 0.028);
+      color: #c8d1ce;
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.4;
+    }
+
+    .thin-item b {
+      color: var(--text);
+      font-family: var(--display);
+      text-transform: uppercase;
+    }
+
+    .thin-item span:last-child {
+      color: var(--muted);
+      text-align: right;
+    }
+
+    .screen-name {
+      margin-top: auto;
+      padding-top: 18px;
+      color: rgba(242, 240, 231, 0.42);
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+    }
+
+    .dossier-title {
+      margin: 14px 0 6px;
+      font-size: 34px;
+      line-height: 0.98;
+      text-transform: uppercase;
+    }
+
+    .dossier-sub {
+      margin: 0 0 14px;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.5;
+    }
+
+    .evidence {
+      display: grid;
+      gap: 10px;
+      margin: 14px 0;
+    }
+
+    .evidence-card {
+      padding: 13px 12px;
+      border: 1px solid rgba(242, 240, 231, 0.12);
+      background: rgba(242, 240, 231, 0.035);
+    }
+
+    .evidence-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 9px;
+      color: var(--signal);
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+    }
+
+    .check {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      color: #d3dbd7;
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    .check + .check {
+      margin-top: 8px;
+    }
+
+    .box {
+      width: 15px;
+      height: 15px;
+      flex: 0 0 15px;
+      border: 1px solid rgba(77, 255, 225, 0.55);
+      background: rgba(77, 255, 225, 0.06);
+      box-shadow: inset 0 0 8px rgba(77, 255, 225, 0.1);
+      margin-top: 1px;
+    }
+
+    .proof-input {
+      min-height: 126px;
+      margin-top: 12px;
+      padding: 12px;
+      border: 1px dashed rgba(77, 255, 225, 0.38);
+      color: var(--muted);
+      background: rgba(0, 0, 0, 0.22);
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.5;
+    }
+
+    .stamp-wrap {
+      display: grid;
+      place-items: center;
+      min-height: 222px;
+      margin: 24px 0 8px;
+      position: relative;
+    }
+
+    .pulse {
+      position: absolute;
+      width: 190px;
+      height: 190px;
+      border: 1px solid rgba(164, 255, 63, 0.28);
+      transform: rotate(45deg);
+      box-shadow: 0 0 42px rgba(164, 255, 63, 0.12);
+    }
+
+    .pulse:nth-child(2) {
+      width: 132px;
+      height: 132px;
+      border-color: rgba(77, 255, 225, 0.35);
+    }
+
+    .stamp {
+      position: relative;
+      z-index: 1;
+      padding: 16px 18px;
+      border: 2px solid var(--venom);
+      color: var(--venom);
+      font-size: 26px;
+      line-height: 1;
+      font-weight: 900;
+      text-transform: uppercase;
+      transform: rotate(-4deg);
+      background: rgba(164, 255, 63, 0.06);
+      box-shadow: 0 0 30px rgba(164, 255, 63, 0.16);
+    }
+
+    .result-panel {
+      padding: 16px 14px;
+      margin-top: 12px;
+    }
+
+    .result-title {
+      margin: 0;
+      color: var(--text);
+      font-size: 19px;
+      line-height: 1.1;
+      text-transform: uppercase;
+    }
+
+    .result-copy {
+      margin: 10px 0 0;
+      color: #cfd7d4;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .reward-line {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .reward {
+      padding: 13px 10px;
+      border: 1px solid rgba(164, 255, 63, 0.3);
+      background: rgba(164, 255, 63, 0.05);
+    }
+
+    .reward strong {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--venom);
+      font-size: 18px;
+    }
+
+    .reward span {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+    }
+
+    .boss-screen {
+      background:
+        radial-gradient(circle at 50% 30%, rgba(255, 77, 54, 0.15), transparent 28%),
+        radial-gradient(circle at 50% 58%, rgba(164, 255, 63, 0.11), transparent 34%),
+        #020304;
+    }
+
+    .gate {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-height: 286px;
+      margin: 22px 0 18px;
+    }
+
+    .gate-core {
+      width: 190px;
+      height: 250px;
+      border: 1px solid rgba(255, 77, 54, 0.55);
+      background:
+        linear-gradient(90deg, transparent 48%, rgba(255, 77, 54, 0.42) 49%, rgba(255, 77, 54, 0.42) 51%, transparent 52%),
+        linear-gradient(180deg, rgba(77, 255, 225, 0.07), rgba(255, 77, 54, 0.08)),
+        rgba(5, 6, 6, 0.88);
+      box-shadow: 0 0 60px rgba(255, 77, 54, 0.2), inset 0 0 40px rgba(77, 255, 225, 0.08);
+      clip-path: polygon(50% 0, 96% 20%, 96% 100%, 4% 100%, 4% 20%);
+    }
+
+    .gate-ring {
+      position: absolute;
+      width: 250px;
+      height: 250px;
+      border: 1px solid rgba(77, 255, 225, 0.22);
+      transform: rotate(45deg);
+      box-shadow: 0 0 34px rgba(77, 255, 225, 0.08);
+    }
+
+    .boss-title {
+      margin: 0;
+      color: var(--text);
+      font-size: 34px;
+      line-height: 0.95;
+      text-transform: uppercase;
+    }
+
+    .warning {
+      margin: 10px 0 0;
+      color: #ffafa4;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .boss-panel {
+      padding: 16px 14px;
+      border-color: rgba(255, 77, 54, 0.36);
+    }
+
+    .boss-panel::before {
+      border-color: var(--risk);
+    }
+
+    .boss-panel::after {
+      border-color: var(--risk);
+    }
+
+    .unknown-path {
+      margin-top: 14px;
+      padding: 14px;
+      border: 1px solid rgba(77, 255, 225, 0.28);
+      background:
+        linear-gradient(90deg, rgba(77, 255, 225, 0.08), rgba(164, 255, 63, 0.035)),
+        rgba(0, 0, 0, 0.18);
+      font-family: var(--mono);
+    }
+
+    .unknown-path span {
+      display: block;
+      color: var(--muted);
+      font-size: 10px;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+
+    .unknown-path strong {
+      color: var(--signal);
+      font-size: 20px;
+    }
+
+    @media (max-width: 1320px) {
+      .screen-grid {
+        grid-template-columns: repeat(2, minmax(280px, 1fr));
+      }
+    }
+
+    @media (max-width: 720px) {
+      .board {
+        padding: 20px 14px 28px;
+      }
+
+      .board-header {
+        display: block;
+      }
+
+      .board-note {
+        margin-top: 12px;
+        text-align: left;
+      }
+
+      .screen-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .phone {
+        min-height: 760px;
+      }
+
+      .screen,
+      .content {
+        min-height: 734px;
+      }
+
+      .familiar-hero,
+      .proof-visual {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="board">
+    <header class="board-header">
+      <div>
+        <p class="board-kicker">Gatebound UI/UX preview</p>
+        <h1>System Experience Pass 1</h1>
+      </div>
+      <p class="board-note">Preview board using Iconify assets: Fluent Emoji High Contrast for the llama-like mark, Game Icons for RPG symbols.</p>
+    </header>
+
+    <section class="screen-grid" aria-label="Gatebound mobile design samples">
+      <article class="phone">
+        <div class="screen">
+          <div class="content">
+            <div class="topbar">
+              <div>
+                <div class="system-mark">THE SYSTEM</div>
+                <div class="micro">Candidate scan active</div>
+              </div>
+              <div class="sigil">G</div>
+            </div>
+
+            <div class="status-row">
+              <span class="chip signal">Rank E</span>
+              <span class="chip">Level 03</span>
+              <span class="chip venom">Path ???</span>
+            </div>
+
+            <div class="resource-row">
+              <div class="bar">
+                <div class="bar-top"><span>HP</span><span>76/100</span></div>
+                <div class="track"><div class="fill hp"></div></div>
+              </div>
+              <div class="bar">
+                <div class="bar-top"><span>MP</span><span>48/100</span></div>
+                <div class="track"><div class="fill mp"></div></div>
+              </div>
+            </div>
+
+            <section class="familiar-hero" aria-label="System familiar visual identity">
+              <div class="familiar-frame">
+                <img class="familiar-svg" src="https://api.iconify.design/fluent-emoji-high-contrast/llama.svg?color=%23030506" alt="" />
+              </div>
+              <div class="familiar-hero-copy">
+                <strong>The watcher is awake</strong>
+                <span>Library asset direction: use a free high-contrast animal mark, then treat it like The System's familiar.</span>
+              </div>
+            </section>
+
+            <section class="panel hero-panel">
+              <p class="panel-label">Current mission</p>
+              <h2 class="mission-title">First Gate:<br>Submit Proof</h2>
+              <p class="mission-copy">The System detected motion without evidence. Finish the trial before the gate closes.</p>
+              <div class="chip-row" style="margin-top: 14px;">
+                <span class="chip risk">Risk: -8 XP</span>
+                <span class="chip signal">Reward: +28 XP</span>
+                <span class="chip">04:18:22</span>
+              </div>
+              <button class="primary" type="button">[+] Open Mission</button>
+            </section>
+
+            <div class="visual-strip" aria-label="Visual system signals">
+              <div class="visual-tile"><span>Proof streak</span><img src="https://api.iconify.design/game-icons/checked-shield.svg?color=%23f2f0e7" alt="" /></div>
+              <div class="visual-tile"><span>Boss signal</span><img src="https://api.iconify.design/game-icons/boss-key.svg?color=%23f2f0e7" alt="" /></div>
+              <div class="visual-tile"><span>Cycle 07</span><img src="https://api.iconify.design/game-icons/rank-3.svg?color=%23f2f0e7" alt="" /></div>
+            </div>
+
+            <div class="section-title"><span>System read</span><span>Live</span></div>
+            <div class="thin-list">
+              <div class="thin-item"><span><b>Strongest</b><br>Discipline response</span><span>Rising</span></div>
+              <div class="thin-item"><span><b>Blocker</b><br>Late start pattern</span><span>Observed</span></div>
+            </div>
+
+            <div class="screen-name">01 / Command Home</div>
+          </div>
+        </div>
+      </article>
+
+      <article class="phone">
+        <div class="screen">
+          <div class="content">
+            <div class="topbar">
+              <div>
+                <div class="system-mark">TRIAL DOSSIER</div>
+                <div class="micro">Evidence required</div>
+              </div>
+              <div class="sigil">04</div>
+            </div>
+
+            <div class="chip-row">
+              <span class="chip signal">Mission</span>
+              <span class="chip risk">Penalty armed</span>
+              <span class="chip">Due 21:00</span>
+            </div>
+
+            <h2 class="dossier-title">Trial 04:<br>Iron Morning</h2>
+            <p class="dossier-sub">Complete one focused morning action before distraction takes control.</p>
+
+            <div class="proof-visual" aria-label="Proof visual preview">
+              <div class="proof-photo">
+                <img src="https://api.iconify.design/game-icons/confirmed.svg?color=%23f2f0e7" alt="" />
+              </div>
+              <div class="proof-scan">
+                <strong>Evidence scan waiting</strong>
+              </div>
+            </div>
+
+            <section class="evidence">
+              <div class="evidence-card">
+                <div class="evidence-head"><span>Required</span><span>2 items</span></div>
+                <div class="check"><span class="box"></span><span>Write what you completed in one clear sentence.</span></div>
+                <div class="check"><span class="box"></span><span>Attach a photo or short note that proves the action happened.</span></div>
+              </div>
+
+              <div class="evidence-card">
+                <div class="evidence-head"><span>Recommended</span><span>Stronger proof</span></div>
+                <div class="check"><span class="box"></span><span>Add start time, finish time, and one obstacle you resisted.</span></div>
+              </div>
+
+              <div class="evidence-card">
+                <div class="evidence-head"><span>Optional</span><span>Signal boost</span></div>
+                <div class="check"><span class="box"></span><span>Add the next smallest step for tomorrow.</span></div>
+              </div>
+            </section>
+
+            <div class="proof-input">Proof note... The System judges action, not intention.</div>
+
+            <div class="chip-row" style="margin-top: 12px;">
+              <span class="chip signal">+28 XP</span>
+              <span class="chip venom">Discipline +1</span>
+              <span class="chip risk">Miss: -8 XP</span>
+            </div>
+
+            <button class="primary" type="button">[*] Submit For Judgment</button>
+
+            <div class="screen-name">02 / Mission And Proof</div>
+          </div>
+        </div>
+      </article>
+
+      <article class="phone">
+        <div class="screen">
+          <div class="content">
+            <div class="topbar">
+              <div>
+                <div class="system-mark">JUDGMENT</div>
+                <div class="micro">Proof review complete</div>
+              </div>
+              <div class="sigil">OK</div>
+            </div>
+
+            <img class="judgment-creature" src="https://api.iconify.design/fluent-emoji-high-contrast/llama.svg?color=%23f2f0e7" alt="" />
+
+            <div class="stamp-wrap">
+              <div class="pulse"></div>
+              <div class="pulse"></div>
+              <div class="stamp">Proof Accepted</div>
+            </div>
+
+            <section class="panel result-panel">
+              <p class="panel-label">System verdict</p>
+              <h2 class="result-title">Accepted: weak proof</h2>
+              <p class="result-copy">The action is valid. The evidence is thin. Next time, include a clearer before/after signal.</p>
+              <div class="reward-line">
+                <div class="reward"><strong>+28</strong><span>XP granted</span></div>
+                <div class="reward"><strong>+1</strong><span>Discipline signal</span></div>
+              </div>
+            </section>
+
+            <div class="section-title"><span>Next command</span><span>1 left</span></div>
+            <div class="thin-list">
+              <div class="thin-item"><span><b>Complete remaining mission</b><br>One pending quest before daily clear.</span><span>Open</span></div>
+              <div class="thin-item"><span><b>Proof memory</b><br>Preferred proof type updated.</span><span>Saved</span></div>
+            </div>
+
+            <button class="primary" type="button">[>] Continue Path</button>
+
+            <div class="screen-name">03 / Proof Judgment</div>
+          </div>
+        </div>
+      </article>
+
+      <article class="phone">
+        <div class="screen boss-screen">
+          <div class="content">
+            <div class="topbar">
+              <div>
+                <div class="system-mark">GATE ALERT</div>
+                <div class="micro">Boss signal detected</div>
+              </div>
+              <div class="sigil">!</div>
+            </div>
+
+            <div class="gate">
+              <img class="boss-familiar" src="https://api.iconify.design/game-icons/magic-portal.svg?color=%23f2f0e7" alt="" />
+              <div class="gate-ring"></div>
+              <div class="gate-core"></div>
+            </div>
+
+            <section class="panel boss-panel">
+              <p class="panel-label" style="color: #ff8a7b;">High pressure event</p>
+              <h2 class="boss-title">Boss Gate<br>Opened</h2>
+              <p class="warning">Seven cycles produced enough pressure. This trial can reveal a rare title signal.</p>
+              <div class="chip-row" style="margin-top: 14px;">
+                <span class="chip risk">Failure: streak reset</span>
+                <span class="chip venom">Rare signal</span>
+              </div>
+              <div class="unknown-path">
+                <span>Class path clue</span>
+                <strong>Path: ??? / Iron Vessel</strong>
+              </div>
+              <button class="primary" type="button">[!] Enter Gate</button>
+            </section>
+
+            <div class="screen-name">04 / Boss And Evolution Moment</div>
+          </div>
+        </div>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

@@ -13,6 +13,7 @@ import {
   createEmptyState,
   createStarterProfile,
   getBossGateFlavorCandidates,
+  getBossGateLadder,
   getSystemEvolutionCandidates,
   initializeProfile,
   initializeProfileWithQuests,
@@ -329,6 +330,9 @@ test('mechanics e2e: skills and reset penalties remain deterministic across a ch
   assert.ok(reset.lastPenalty!.xpLost > 0);
   assert.equal(reset.bossStreak, 0);
   assert.equal(reset.failedQuestCount, completed.failedQuestCount + reset.lastPenalty!.questCount);
+  assert.equal(reset.recoveryPlan?.reason, 'daily_reset');
+  assert.ok((reset.recoveryPlan?.failedQuestIds.length ?? 0) >= 1);
+  assert.ok((reset.recoveryPlan?.requiredCompletions ?? 0) >= 1);
   assert.ok(statValue(reset, 'VIT') <= statValue(completed, 'VIT'));
 });
 
@@ -402,6 +406,7 @@ test('mechanics e2e: AI and System flavor can change presentation but not mechan
   const bossSource = regenerateQuests({ ...evolved, questCycle: 6 });
   const bossQuest = bossSource.quests.find((quest) => quest.difficulty === 'boss');
   const bossCandidates = getBossGateFlavorCandidates(evolved, bossSource);
+  const bossLadderBeforeFlavor = getBossGateLadder(bossSource);
   const bossFlavored = applyBossGateFlavor(bossSource, {
     key: bossQuest?.id ?? '',
     title: 'First Gate: Proof Breaker',
@@ -413,6 +418,7 @@ test('mechanics e2e: AI and System flavor can change presentation but not mechan
     difficulty: 'easy',
   } as any);
   const flavoredBossQuest = bossFlavored.quests.find((quest) => quest.id === bossQuest?.id);
+  const bossLadderAfterFlavor = getBossGateLadder(bossFlavored);
 
   assert.ok(reward);
   assert.ok(classCandidate);
@@ -425,6 +431,10 @@ test('mechanics e2e: AI and System flavor can change presentation but not mechan
   assert.equal(flavoredBossQuest?.xpReward, bossQuest?.xpReward);
   assert.equal(flavoredBossQuest?.stake, bossQuest?.stake);
   assert.equal(flavoredBossQuest?.difficulty, 'boss');
+  assert.equal(bossLadderBeforeFlavor.phase, 'active');
+  assert.equal(bossLadderAfterFlavor.phase, 'active');
+  assert.equal(bossLadderAfterFlavor.activeBossQuestId, bossLadderBeforeFlavor.activeBossQuestId);
+  assert.equal(bossLadderAfterFlavor.cyclesUntilBoss, bossLadderBeforeFlavor.cyclesUntilBoss);
   assert.deepEqual(mechanicsSnapshot(flavoredReward), mechanicsSnapshot(completed));
   assert.equal(evolved.xp, completed.xp);
   assert.equal(evolved.level, completed.level);

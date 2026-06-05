@@ -31,6 +31,27 @@ export type LocalQuestMemory = {
   blockers?: string[];
 };
 
+export type LocalQuestArcPlan = {
+  key: string;
+  name: string;
+  week: number;
+  cycleInWeek: number;
+  isLongTail: boolean;
+  preferredTags: string[];
+  reason: string;
+  verifySignal: string;
+  titleSignal: string;
+};
+
+export type LocalQuestFailureEvent = {
+  key: string;
+  statKey: LocalStatKey;
+  preferredTags: string[];
+  reason: string;
+  verifySignal: string;
+  titleSignal: string;
+};
+
 export type LocalQuestContext = {
   profile: LocalQuestProfile;
   cycle: number;

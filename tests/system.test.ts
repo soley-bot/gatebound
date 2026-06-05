@@ -19,6 +19,7 @@ import {
   equipTitle,
   failQuest,
   getBossGateFlavorCandidates,
+  getBossGateLadder,
   getNewlyUnlockedTitles,
   getSystemEvolutionCandidates,
   getSkillEffectSummary,
@@ -72,6 +73,8 @@ import {
   shouldAutoGenerateQuestCycle,
 } from '../src/gateRollover';
 import { getSystemTheme, systemThemes } from '../src/systemTheme';
+import { buildLocalQuestDrafts } from '../src/localQuestLibrary';
+import { getLocalQuestArcPlan, getRepeatedFailureEvent } from '../src/localQuestArcs';
 
 const assert = {
   equal(actual: unknown, expected: unknown) {
@@ -781,6 +784,9 @@ test('runDailyReset fails unfinished quests and applies in-app consequences', ()
   assert.equal(reset.dailyStreak, 0);
   assert.equal(reset.proofStreak, 0);
   assert.ok(reset.xp <= state.xp);
+  assert.equal(reset.recoveryPlan?.reason, 'daily_reset');
+  assert.equal(reset.recoveryPlan?.failedQuestIds.length, state.quests.length);
+  assert.equal(reset.recoveryPlan?.completedQuestIds.length, 0);
   assert.ok(reset.logs.some((log) => log.text.includes('DAILY RESET')));
 });
 
@@ -860,6 +866,7 @@ test('runDailyReset resets boss streak when an unfinished boss quest fails', () 
   const reset = runDailyReset(state, timestamp);
 
   assert.equal(reset.bossStreak, 0);
+  assert.equal(reset.logs.some((log) => log.text.startsWith('BOSS GATE FAILED:')), true);
 });
 
 test('completeQuest does not grant daily clear when another quest already failed', () => {
@@ -895,6 +902,27 @@ test('failQuest consumes shield before applying penalty', () => {
   assert.equal(failed.activeEffects.shieldCharges, 0);
   assert.equal(failed.xp, 400);
   assert.equal(failed.quests[0].status, 'failed');
+  assert.equal(failed.recoveryPlan?.reason, 'quest_failed');
+  assert.deepEqual(failed.recoveryPlan?.failedQuestIds, [state.quests[0].id]);
+  assert.equal(failed.recoveryPlan?.requiredCompletions, 1);
+});
+
+test('accepted proof clears active recovery plan without changing reward rules', () => {
+  const base = activeState();
+  const failed = failQuest({
+    ...base,
+    quests: [
+      { ...base.quests[0], id: 'missed-proof', stake: 2 },
+      { ...base.quests[1], id: 'recovery-proof', status: 'pending' as const },
+    ],
+  }, 'missed-proof');
+
+  const completed = completeWithProof(failed, 'recovery-proof');
+
+  assert.ok(failed.recoveryPlan);
+  assert.equal(completed.recoveryPlan, null);
+  assert.ok(completed.xp > failed.xp);
+  assert.ok(completed.logs.some((log) => log.text.includes('RECOVERY LOOP CLEARED')));
 });
 
 test('shielded failQuest resets boss streak for failed boss quests', () => {
@@ -1917,6 +1945,39 @@ test('boss gate appears on deterministic gate cycle and can request AI flavor', 
   assert.equal(candidates[0].key, bossQuest?.id);
 });
 
+test('boss gate ladder exposes warning prep result history and unlock clue deterministically', () => {
+  const warning = {
+    ...activeState(),
+    questCycle: 5,
+  };
+  const prep = {
+    ...activeState(),
+    questCycle: 6,
+  };
+  const active = regenerateQuests(prep);
+  const bossQuest = active.quests.find((quest) => quest.difficulty === 'boss');
+  const cleared = completeWithProof(active, bossQuest?.id ?? '');
+  const warningLadder = getBossGateLadder(warning);
+  const prepLadder = getBossGateLadder(prep);
+  const activeLadder = getBossGateLadder(active);
+  const clearedLadder = getBossGateLadder(cleared);
+
+  assert.ok(bossQuest);
+  assert.equal(warningLadder.phase, 'warning');
+  assert.equal(warningLadder.cyclesUntilBoss, 2);
+  assert.equal(warningLadder.unlockClue, 'Clear 2 cycle(s) to reveal the next boss gate.');
+  assert.equal(prepLadder.phase, 'prep');
+  assert.equal(prepLadder.unlockClue, 'Clear this cycle to reveal the next boss gate.');
+  assert.equal(activeLadder.phase, 'active');
+  assert.equal(activeLadder.activeBossQuestId, bossQuest?.id);
+  assert.equal(activeLadder.history[0].status, 'pending');
+  assert.equal(clearedLadder.phase, 'result');
+  assert.equal(clearedLadder.steps.find((step) => step.key === 'result')?.state, 'complete');
+  assert.equal(clearedLadder.history.some((entry) => entry.status === 'complete' && entry.title.includes('Boss')), true);
+  assert.equal(cleared.logs.some((log) => log.text.startsWith('BOSS GATE CLEARED:')), true);
+  assert.equal(active.logs.some((log) => log.text.startsWith('BOSS WARNING:')), true);
+});
+
 test('AI boss gate flavor cannot change quest mechanics', () => {
   const state = {
     ...activeState(),
@@ -2150,6 +2211,64 @@ test('local quest library varies early cycles while staying deterministic', () =
   } finally {
     Date.now = originalNow;
   }
+});
+
+test('long-tail local quest arcs rotate weekly after the second week', () => {
+  const base = activeState();
+  const cycle15Arc = getLocalQuestArcPlan(15);
+  const cycle22Arc = getLocalQuestArcPlan(22);
+  const cycle15 = buildLocalQuestDrafts({
+    profile: base.profile!,
+    stats: base.stats,
+    cycle: 15,
+    questCount: 4,
+    memory: {
+      strongestStat: 'INT',
+      weakestStat: 'VIT',
+    },
+  });
+
+  assert.equal(cycle15Arc.isLongTail, true);
+  assert.equal(cycle15Arc.week, 3);
+  assert.equal(cycle15Arc.cycleInWeek, 1);
+  assert.ok(cycle15Arc.name !== cycle22Arc.name);
+  assert.ok(cycle15.some((quest) => quest.arc.includes(cycle15Arc.name)));
+  assert.ok(cycle15.some((quest) => quest.reasoning.includes('Week 3, day 1')));
+  assert.ok(cycle15.some((quest) => quest.verify.includes('Weekly arc:')));
+  assert.equal(cycle15.every((quest) => {
+    if (quest.difficulty === 'easy') return quest.xpReward >= 50 && quest.xpReward <= 110 && quest.stake >= 1 && quest.stake <= 4;
+    if (quest.difficulty === 'normal') return quest.xpReward >= 80 && quest.xpReward <= 150 && quest.stake >= 1 && quest.stake <= 4;
+    if (quest.difficulty === 'hard') return quest.xpReward >= 120 && quest.xpReward <= 220 && quest.stake >= 1 && quest.stake <= 4;
+    return quest.xpReward >= 250 && quest.xpReward <= 420 && quest.stake >= 5 && quest.stake <= 6;
+  }), true);
+});
+
+test('long-tail repeated-failure event creates a deterministic recovery signal', () => {
+  const base = activeState();
+  const memory = {
+    strongestStat: 'INT' as const,
+    weakestStat: 'SNS' as const,
+    repeatedFailures: ['VIT' as const],
+    avoidedQuestStats: ['VIT' as const],
+    failureReasons: ['missed_reset'],
+    motivatingTone: 'recovery' as const,
+  };
+  const eventBeforeLongTail = getRepeatedFailureEvent(memory, 14);
+  const event = getRepeatedFailureEvent(memory, 15);
+  const drafts = buildLocalQuestDrafts({
+    profile: base.profile!,
+    stats: base.stats,
+    cycle: 15,
+    questCount: 4,
+    memory,
+  });
+
+  assert.equal(eventBeforeLongTail, undefined);
+  assert.equal(event?.statKey, 'VIT');
+  assert.equal(drafts[0].statKey, 'VIT');
+  assert.ok(drafts[0].reasoning.includes('Repeated failure event'));
+  assert.ok(drafts[0].verify.includes('Repeated failure check'));
+  assert.equal(drafts[0].difficulty === 'boss', false);
 });
 
 test('REROLL preserves the current quest cycle deadline', () => {

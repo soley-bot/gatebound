@@ -316,10 +316,21 @@ export function AccountPanel({
 
 type PersonaPanelProps = {
   systemPersona: SystemPersonaKey;
+  saving: boolean;
+  saveError: string | null;
+  saveSuccess: boolean;
   onSystemPersonaChange: (persona: SystemPersonaKey) => void;
+  onSave: () => void;
 };
 
-export function PersonaPanel({ systemPersona, onSystemPersonaChange }: PersonaPanelProps) {
+export function PersonaPanel({
+  systemPersona,
+  saving,
+  saveError,
+  saveSuccess,
+  onSystemPersonaChange,
+  onSave,
+}: PersonaPanelProps) {
   const selectedPersona = getSystemPersona(systemPersona);
   const selectedTheme = getSystemTheme(systemPersona);
 
@@ -360,6 +371,9 @@ export function PersonaPanel({ systemPersona, onSystemPersonaChange }: PersonaPa
             <Pressable
               key={persona.key}
               onPress={() => onSystemPersonaChange(persona.key)}
+              accessibilityRole="button"
+              accessibilityLabel={`Select ${persona.name} System theme`}
+              accessibilityState={{ selected }}
               style={[
                 styles.personaTile,
                 {
@@ -387,6 +401,14 @@ export function PersonaPanel({ systemPersona, onSystemPersonaChange }: PersonaPa
           );
         })}
       </View>
+      <SaveProfileAction
+        label={saving ? 'SAVING THEME...' : 'SAVE THEME'}
+        saving={saving}
+        saveError={saveError}
+        saveSuccess={saveSuccess}
+        successLabel="THEME SAVED"
+        onSave={onSave}
+      />
     </Panel>
   );
 }
@@ -478,26 +500,14 @@ export function ProfileEditPanel({
           {[goal1, goal2, goal3].filter(Boolean).join(' / ') || 'No goals added yet.'}
         </Text>
       )}
-      <Pressable
-        onPress={onSave}
-        disabled={saving}
-        style={({ pressed }) => [
-          styles.primaryButton,
-          saving && styles.disabledButton,
-          pressed && styles.buttonPressed,
-        ]}
-      >
-        <Text
-          style={styles.primaryButtonText}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.68}
-        >
-          {saving ? 'SAVING...' : 'SAVE PROFILE'}
-        </Text>
-      </Pressable>
-      {saveError ? <Text style={styles.errorText}>{saveError}</Text> : null}
-      {saveSuccess ? <Text style={styles.successText}>PROFILE SAVED</Text> : null}
+      <SaveProfileAction
+        label={saving ? 'SAVING...' : 'SAVE PROFILE'}
+        saving={saving}
+        saveError={saveError}
+        saveSuccess={saveSuccess}
+        successLabel="PROFILE SAVED"
+        onSave={onSave}
+      />
     </Panel>
   );
 }
@@ -819,15 +829,23 @@ export function AiAllowlistPanel({
 type AdvancedGamePanelProps = {
   pressureLevel: PressureLevel;
   proofStyle: ProofStyle;
+  saving: boolean;
+  saveError: string | null;
+  saveSuccess: boolean;
   onPressureLevelChange: (value: PressureLevel) => void;
   onProofStyleChange: (value: ProofStyle) => void;
+  onSave: () => void;
 };
 
 export function AdvancedGamePanel({
   pressureLevel,
   proofStyle,
+  saving,
+  saveError,
+  saveSuccess,
   onPressureLevelChange,
   onProofStyleChange,
+  onSave,
 }: AdvancedGamePanelProps) {
   return (
     <Panel title="DEV / GAME RULES">
@@ -846,8 +864,60 @@ export function AdvancedGamePanel({
         value={proofStyle}
         onChange={onProofStyleChange}
       />
-      <Text style={styles.advancedHint}>Use Save Profile below to persist these changes.</Text>
+      <Text style={styles.advancedHint}>Save here to persist these profile rules.</Text>
+      <SaveProfileAction
+        label={saving ? 'SAVING RULES...' : 'SAVE RULES'}
+        saving={saving}
+        saveError={saveError}
+        saveSuccess={saveSuccess}
+        successLabel="RULES SAVED"
+        onSave={onSave}
+      />
     </Panel>
+  );
+}
+
+function SaveProfileAction({
+  label,
+  saving,
+  saveError,
+  saveSuccess,
+  successLabel,
+  onSave,
+}: {
+  label: string;
+  saving: boolean;
+  saveError: string | null;
+  saveSuccess: boolean;
+  successLabel: string;
+  onSave: () => void;
+}) {
+  return (
+    <>
+      <Pressable
+        onPress={onSave}
+        disabled={saving}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: saving }}
+        style={({ pressed }) => [
+          styles.primaryButton,
+          saving && styles.disabledButton,
+          pressed && styles.buttonPressed,
+        ]}
+      >
+        <Text
+          style={styles.primaryButtonText}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.68}
+        >
+          {label}
+        </Text>
+      </Pressable>
+      {saveError ? <Text style={styles.errorText}>{saveError}</Text> : null}
+      {saveSuccess ? <Text style={styles.successText}>{successLabel}</Text> : null}
+    </>
   );
 }
 

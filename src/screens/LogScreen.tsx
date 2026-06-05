@@ -187,6 +187,7 @@ const localStyles = StyleSheet.create({
 
 function LogEntryRow({ entry }: { entry: GameState['logs'][number] }) {
   const theme = useSystemTheme();
+  const [expanded, setExpanded] = useState(false);
   const color = {
     SYS: theme.text,
     ACK: '#5BFFA0',
@@ -197,12 +198,21 @@ function LogEntryRow({ entry }: { entry: GameState['logs'][number] }) {
   }[entry.type];
 
   return (
-    <View style={styles.logEntryRow}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${expanded ? 'Collapse' : 'Expand'} log entry ${entry.type}`}
+      accessibilityState={{ expanded }}
+      onPress={() => setExpanded((current) => !current)}
+      style={({ pressed }) => [
+        styles.logEntryRow,
+        pressed && styles.buttonPressed,
+      ]}
+    >
       <Text style={styles.logEntryTime}>{formatTime(entry.timestamp)}</Text>
-      <Text style={[styles.logEntryText, { color }]} numberOfLines={2}>
+      <Text style={[styles.logEntryText, { color }]} numberOfLines={expanded ? undefined : 2}>
         <Text style={{ color }}>{'>'} </Text>
         {entry.text}
       </Text>
-    </View>
+    </Pressable>
   );
 }

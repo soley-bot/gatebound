@@ -1,4 +1,8 @@
 import {
+  getLocalQuestArcPlan,
+  getRepeatedFailureEvent,
+} from './localQuestArcs';
+import {
   ARC_NAMES,
   BOSS_BANK,
   INTRO_QUESTS,
@@ -10,9 +14,11 @@ import type {
   LocalGeneratedQuestInput,
   LocalProofStyle,
   LocalProofType,
+  LocalQuestArcPlan,
   LocalQuestContext,
   LocalQuestDifficulty,
   LocalQuestDraft,
+  LocalQuestFailureEvent,
   LocalQuestMemory,
   LocalQuestProfile,
   LocalQuestStat,
@@ -134,11 +140,13 @@ function buildStatPlan(context: LocalQuestContext, count: number): LocalStatKey[
     ...(memory?.avoidedQuestStats ?? []),
     ...(memory?.repeatedFailures ?? []),
   ]);
+  const failureEvent = getRepeatedFailureEvent(memory, context.cycle);
   const dayOffset = positiveModulo(context.cycle - 1, STAT_KEYS.length);
   const rotation = rotate(STAT_KEYS, dayOffset);
   const focusStat = inferFocusStat(context.profile.focus, context.profile.goals);
   const planned = uniqueStats([
     focusStat,
+    failureEvent?.statKey,
     weakest,
     ...preferred,
     rotation[0],
@@ -146,7 +154,9 @@ function buildStatPlan(context: LocalQuestContext, count: number): LocalStatKey[
     strongest,
     ...rotation,
   ]);
-  const softened = planned.sort((a, b) => avoidedWeight(a, avoided) - avoidedWeight(b, avoided));
+  const softened = planned.sort(
+    (a, b) => statPlanWeight(a, avoided, failureEvent) - statPlanWeight(b, avoided, failureEvent),
+  );
 
   return fillStats(softened, count);
 }
@@ -160,7 +170,13 @@ function pickTemplate(
   const statTemplates = QUEST_BANK.filter((template) => template.statKey === statKey);
   const seed = buildSeed(context) + index * 17 + statKey.charCodeAt(0);
   const ordered = rotate(statTemplates, positiveModulo(seed + context.cycle, statTemplates.length));
-  const byArc = ordered.sort((a, b) => templateScore(context, a, index) - templateScore(context, b, index));
+  const arcPlan = getLocalQuestArcPlan(context.cycle);
+  const failureEvent = getRepeatedFailureEvent(context.memory, context.cycle);
+  const byArc = ordered.sort(
+    (a, b) =>
+      templateScore(context, a, index, arcPlan, failureEvent) -
+      templateScore(context, b, index, arcPlan, failureEvent),
+  );
   const selected = byArc.find((template) => !usedTemplateKeys.has(template.key)) ?? byArc[0];
   usedTemplateKeys.add(selected.key);
   return selected;
@@ -184,7 +200,17 @@ function buildDraftFromTemplate(
   const proofTypes = tuneProofTypes(template.proofTypes, context.profile.proofStyle, context.memory?.preferredProofTypes);
   const difficulty = tuneDifficulty(template, context);
   const statAllocation = buildStatAllocation(template.statKey, context.memory?.weakestStat);
-  const arc = ARC_NAMES[positiveModulo(context.cycle - 1, ARC_NAMES.length)];
+  const arcPlan = getLocalQuestArcPlan(context.cycle);
+  const failureEvent = getRepeatedFailureEvent(context.memory, context.cycle);
+  const arc = arcPlan.isLongTail
+    ? `${arcPlan.name} / ${ARC_NAMES[positiveModulo(context.cycle - 1, ARC_NAMES.length)]}`
+    : ARC_NAMES[positiveModulo(context.cycle - 1, ARC_NAMES.length)];
+  const verify = buildVerifyText(
+    proofTypesToVerify(proofTypes, renderTemplate(template.verify, slots)),
+    arcPlan,
+    failureEvent,
+    template.statKey,
+  );
 
   return {
     title: template.title,
@@ -192,15 +218,15 @@ function buildDraftFromTemplate(
     statKey: template.statKey,
     xpReward: scaleXp(template.xpReward, difficulty, context),
     stake: tuneStake(template.stake, difficulty, context),
-    verify: proofTypesToVerify(proofTypes, renderTemplate(template.verify, slots)),
+    verify,
     penalty: template.penalty,
-    reasoning: buildReasoning(template, context, arc),
+    reasoning: buildReasoning(template, context, arc, arcPlan, failureEvent),
     difficulty,
     proofTypes,
     breakdown: template.breakdown.map((step) => renderTemplate(step, slots)),
     rewardProfile: {
       statAllocation,
-      titleSignal: `${template.statKey} ${arc}`,
+      titleSignal: `${template.statKey} ${arcPlan.isLongTail ? arcPlan.titleSignal : arc}`,
       rewardStyle: template.difficulty === 'boss' ? 'boss-clear' : template.tags[0],
       reason: `${template.statKey} quest selected by local deterministic library.`,
     },
@@ -209,15 +235,27 @@ function buildDraftFromTemplate(
   };
 }
 
-function buildReasoning(template: QuestTemplate | BossTemplate, context: LocalQuestContext, arc: string): string {
+function buildReasoning(
+  template: QuestTemplate | BossTemplate,
+  context: LocalQuestContext,
+  arc: string,
+  arcPlan: LocalQuestArcPlan,
+  failureEvent?: LocalQuestFailureEvent,
+): string {
   const memory = context.memory;
   const memoryReason = memory?.proofQualityTrend === 'weak'
     ? ' Proof quality is weak, so verification is explicit.'
     : memory?.motivatingTone === 'recovery'
     ? ' Recovery tone active, so the action stays bounded.'
     : '';
+  const arcReason = arcPlan.isLongTail
+    ? ` ${arcPlan.reason} Week ${arcPlan.week}, day ${arcPlan.cycleInWeek}.`
+    : '';
+  const failureReason = failureEvent?.statKey === template.statKey
+    ? ` ${failureEvent.reason}`
+    : '';
 
-  return `${template.reasoning} Arc ${arc}, cycle ${context.cycle}.${memoryReason}`;
+  return `${template.reasoning} Arc ${arc}, cycle ${context.cycle}.${arcReason}${failureReason}${memoryReason}`;
 }
 
 function tuneDifficulty(
@@ -332,12 +370,23 @@ function buildStatAllocation(
     : { [primary]: 2 };
 }
 
-function templateScore(context: LocalQuestContext, template: QuestTemplate, index: number): number {
+function templateScore(
+  context: LocalQuestContext,
+  template: QuestTemplate,
+  index: number,
+  arcPlan: LocalQuestArcPlan,
+  failureEvent?: LocalQuestFailureEvent,
+): number {
   const arcDay = positiveModulo(context.cycle + index, ARC_NAMES.length);
   const tagScore = template.tags.some((tag) => ARC_NAMES[arcDay].toLowerCase().includes(tag)) ? -5 : 0;
+  const weeklyScore = arcPlan.isLongTail && template.tags.some((tag) => arcPlan.preferredTags.includes(tag)) ? -6 : 0;
+  const failureScore = failureEvent?.statKey === template.statKey &&
+    template.tags.some((tag) => failureEvent.preferredTags.includes(tag))
+    ? -8
+    : 0;
   const hardPenalty = context.memory?.motivatingTone === 'recovery' && template.difficulty === 'hard' ? 10 : 0;
   const seedTieBreak = positiveModulo(hashString(`${template.key}:${context.cycle}:${index}`), 7);
-  return tagScore + hardPenalty + seedTieBreak;
+  return tagScore + weeklyScore + failureScore + hardPenalty + seedTieBreak;
 }
 
 function inferFocusStat(focus: string, goals: string[]): LocalStatKey {
@@ -424,6 +473,32 @@ function fillStats(stats: LocalStatKey[], count: number): LocalStatKey[] {
 
 function avoidedWeight(stat: LocalStatKey, avoidedStats: LocalStatKey[]): number {
   return avoidedStats.includes(stat) ? 2 : 0;
+}
+
+function statPlanWeight(
+  stat: LocalStatKey,
+  avoidedStats: LocalStatKey[],
+  failureEvent?: LocalQuestFailureEvent,
+): number {
+  if (failureEvent?.statKey === stat) {
+    return -1;
+  }
+
+  return avoidedWeight(stat, avoidedStats);
+}
+
+function buildVerifyText(
+  verify: string,
+  arcPlan: LocalQuestArcPlan,
+  failureEvent: LocalQuestFailureEvent | undefined,
+  statKey: LocalStatKey,
+): string {
+  const signals = [
+    ...(arcPlan.isLongTail ? [arcPlan.verifySignal] : []),
+    ...(failureEvent?.statKey === statKey ? [failureEvent.verifySignal] : []),
+  ];
+
+  return signals.length > 0 ? `${verify} ${signals.join(' ')}` : verify;
 }
 
 function rotate<T>(items: T[], offset: number): T[] {

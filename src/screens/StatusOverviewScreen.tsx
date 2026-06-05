@@ -161,9 +161,13 @@ export function StatusOverviewScreen({
           animate={false}
         >
           <View style={styles.memoryGrid}>
-            {memoryItems.map((item) => (
-              <MemoryChip key={item.label} label={item.label} value={item.value} />
-            ))}
+            {memoryItems.length ? (
+              memoryItems.map((item) => (
+                <MemoryChip key={item.label} label={item.label} value={item.value} />
+              ))
+            ) : (
+              <MemoryChip label="WATCHING" value="Patterns will appear after proof, wins, misses, and chat." />
+            )}
           </View>
         </DisclosurePanel>
 
