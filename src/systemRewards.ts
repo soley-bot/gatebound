@@ -3,6 +3,10 @@ import {
   passiveSkillDropPools,
   titleDropPools,
 } from './systemCatalog';
+import {
+  getClassPathSignal,
+  isClassFoundationReady,
+} from './classPath';
 import type {
   GameState,
   LogEntry,
@@ -86,24 +90,23 @@ export function getNewlyUnlockedTitles(previous: GameState, next: GameState): Ti
 
 export function getSystemEvolutionCandidates(previous: GameState, next: GameState): SystemEvolutionCandidate[] {
   const candidates: SystemEvolutionCandidate[] = [];
-  const previousTitleKeys = new Set(previous.titles.map((title) => title.key));
   const classSignal = next.titles.find((title) =>
-    title.key === 'SYS_CLASS_FOUNDATION' &&
+    title.key.startsWith('SYS_CLASS_') &&
     title.unlocked &&
-    !previousTitleKeys.has(title.key),
+    !previous.titles.some((previousTitle) => previousTitle.key === title.key && previousTitle.unlocked),
   );
 
   if (classSignal) {
     candidates.push({
       kind: 'class',
       key: classSignal.key,
-      trigger: 'foundation_proof',
+      trigger: 'behavior_class_signal',
       fallback: {
-        name: next.systemProtocol.playerClass,
+        name: classSignal.name,
         icon: classSignal.icon,
         desc: classSignal.desc,
         effect: classSignal.effect,
-        branch: next.systemProtocol.currentArc,
+        branch: getClassPathSignal(next).arc,
       },
     });
   }
@@ -156,17 +159,18 @@ export function applySystemRewardDrops(
   let skills = state.skills;
   const logs: LogEntry[] = [];
 
-  if (shouldDropFoundationClass(state) && !titles.some((title) => title.key === 'SYS_CLASS_FOUNDATION')) {
-    const className = clampRewardText(state.systemProtocol.playerClass, 'FOUNDATION AWAKENED', 36).toUpperCase();
+  if (shouldDropFoundationClass(state) && !titles.some((title) => title.key.startsWith('SYS_CLASS_') && title.unlocked)) {
+    const classPath = getClassPathSignal(state);
+    const className = clampRewardText(classPath.name, 'FOUNDATION AWAKENED', 36).toUpperCase();
     titles = [
       ...titles,
       {
-        key: 'SYS_CLASS_FOUNDATION',
+        key: classPath.titleKey,
         name: className,
-        icon: 'diamond-stone',
+        icon: classPath.icon,
         unlocked: true,
-        desc: 'A first class path formed from repeated proof.',
-        effect: 'Class path flavor unlocked. No stat or XP change.',
+        desc: classPath.desc,
+        effect: classPath.effect,
         effectType: 'identity',
         origin: 'system',
       },
@@ -394,7 +398,7 @@ function isFlavorableOrigin(origin: unknown) {
 }
 
 function shouldDropFoundationClass(state: GameState) {
-  return state.level >= 3 && state.proofStreak >= 3;
+  return isClassFoundationReady(state);
 }
 
 function createRewardLog(type: LogType, text: string): LogEntry {

@@ -1,47 +1,43 @@
-import type { GameState } from '../../system';
+import {
+  getClassPathSignal,
+  type GameState,
+} from '../../system';
 
 type TitleItem = GameState['titles'][number];
 type SkillItem = GameState['skills'][number];
 
 export function getClassEvolutionSignal(game: GameState) {
-  const classTitle = game.titles.find((title) => title.key.startsWith('SYS_CLASS_') && title.unlocked);
-  const className = classTitle?.name ?? game.systemProtocol.playerClass;
-  const arc = game.systemProtocol.currentArc || `${game.profile?.focus ?? 'Daily'} Path`;
-  const proofLeft = Math.max(0, 3 - game.proofStreak);
-  const levelLeft = Math.max(0, 3 - game.level);
+  const classSignal = getClassPathSignal(game);
 
-  if (classTitle?.origin === 'ai') {
+  if (classSignal.badge === 'SYSTEM EVOLVED') {
     return {
       badge: 'SYSTEM EVOLVED',
-      name: className,
-      arc,
-      summary: classTitle.effect || 'The System shaped this class from your proof.',
-      next: game.systemProtocol.skillTreeFocus.find((item) => !item.toLowerCase().startsWith('class path:'))
-        ?? 'Keep clearing quests to sharpen the next branch.',
+      name: classSignal.name,
+      arc: classSignal.arc,
+      summary: classSignal.summary,
+      next: game.systemProtocol.skillTreeFocus.find((item) => !item.toLowerCase().startsWith('class path:')) ?? classSignal.next,
+      clues: classSignal.clues,
     };
   }
 
-  if (classTitle) {
+  if (classSignal.badge === 'PATH OPEN') {
     return {
       badge: 'PATH OPEN',
-      name: className,
-      arc,
-      summary: classTitle.effect || 'A class path formed from repeated proof.',
-      next: 'Repeat the same proof pattern to evolve the path.',
+      name: classSignal.name,
+      arc: classSignal.arc,
+      summary: classSignal.summary,
+      next: classSignal.next,
+      clues: classSignal.clues,
     };
   }
-
-  const needs = [
-    levelLeft > 0 ? `Lv.${game.level + levelLeft}` : null,
-    proofLeft > 0 ? `${proofLeft} proof streak left` : null,
-  ].filter(Boolean).join(' + ');
 
   return {
     badge: 'FORMING',
-    name: className,
-    arc,
-    summary: 'Your first class path is forming from levels and proof.',
-    next: needs || 'Finish one more quest set to check the class path.',
+    name: classSignal.name,
+    arc: classSignal.arc,
+    summary: classSignal.summary,
+    next: classSignal.next,
+    clues: classSignal.clues,
   };
 }
 

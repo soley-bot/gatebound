@@ -12,6 +12,7 @@ import {
   buildSystemContext,
   getSystemMemoryPanelItems,
   getSystemPersona,
+  getLivingArcSignal,
   type GameState,
 } from '../system';
 import { getAwakeningPhase, getFeatureUnlockLabels } from '../awakeningProgression';
@@ -39,6 +40,7 @@ export function StatusOverviewScreen({
   const nextObjective = activeQuest?.title ?? (game.quests.length ? 'Wait for the next quest reset' : 'Start your first quests');
   const cycleLabel = activeQuest ? formatDueLabel(activeQuest.dueAt) : '24H';
   const classSignal = getClassEvolutionSignal(game);
+  const livingArc = getLivingArcSignal(game);
   const awakeningPhase = getAwakeningPhase(game);
   const featureLabels = getFeatureUnlockLabels(game);
   const memoryItems = getSystemMemoryPanelItems(game);
@@ -90,6 +92,11 @@ export function StatusOverviewScreen({
               <Text style={styles.statusEvolutionMeta} numberOfLines={1}>ARC / {classSignal.arc}</Text>
               <Text style={styles.statusEvolutionMeta} numberOfLines={1}>NEXT / {classSignal.next}</Text>
             </View>
+            <View style={styles.memoryGrid}>
+              {classSignal.clues.slice(0, 3).map((clue) => (
+                <MemoryChip key={clue.label} label={clue.label} value={clue.value} />
+              ))}
+            </View>
           </View>
           <View style={styles.statusResourceStack}>
             <ResourceBar label="HP" value={game.hp} max={game.maxHp} color="#FF5C72" />
@@ -134,6 +141,22 @@ export function StatusOverviewScreen({
             </Text>
           ) : null}
         </Panel>
+
+        <DisclosurePanel
+          title={`${theme.surfaceNoun.toUpperCase()} / LIVING ARC`}
+          summary={`${livingArc.dayLabel} / ${livingArc.diagnosis}`}
+          meta={livingArc.badge}
+          animate={false}
+        >
+          <Text style={styles.statusArcLabel} numberOfLines={1}>{livingArc.name}</Text>
+          <Text style={styles.statusDirectiveTitle} numberOfLines={2} adjustsFontSizeToFit>{livingArc.trial}</Text>
+          <Text style={styles.bodyText} numberOfLines={2}>{livingArc.next}</Text>
+          <View style={styles.memoryGrid}>
+            {livingArc.watchSignals.map((signal) => (
+              <MemoryChip key={signal.label} label={signal.label} value={signal.value} />
+            ))}
+          </View>
+        </DisclosurePanel>
 
         <DisclosurePanel
           title={`${theme.surfaceNoun.toUpperCase()} / AWAKENING`}

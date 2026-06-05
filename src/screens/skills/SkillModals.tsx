@@ -17,6 +17,7 @@ import {
   getTitleIconName,
 } from '../../components/system';
 import { useSystemTheme } from '../../components/app-shell/SystemThemeProvider';
+import { getSkillMechanicLine, getTitleMechanicLine } from '../../mechanicCopy';
 import { getSkillBranchFlavor, getTitleEvolutionDetail } from './evolutionCopy';
 
 export type SkillRuntime = {
@@ -59,6 +60,7 @@ export function ArtifactDetailModal({
     const mysteryName = title.unlocked ? title.name : '??? TITLE';
     const isEquipped = game.equippedTitleKey === title.key;
     const canEquip = title.unlocked && !isEquipped && Boolean(onEquipTitle);
+    const mechanicLine = getTitleMechanicLine(game, title.key);
 
     return (
       <Overlay onClose={onClose} dimColor="rgba(0, 10, 25, 0.9)">
@@ -84,7 +86,7 @@ export function ArtifactDetailModal({
             </View>
           </View>
           <Panel>
-            <Text style={[styles.directiveModalMessage, { color: theme.text }]}>{title.unlocked ? title.effect : 'The System has detected a locked title signal.'}</Text>
+            <Text style={[styles.directiveModalMessage, { color: theme.text }]}>{title.unlocked ? mechanicLine : 'The System has detected a locked title signal.'}</Text>
             <View style={styles.titleProgressTrackDetail}>
               <View style={[styles.titleProgressFill, { width: `${progressPct}%`, backgroundColor: theme.secondary, shadowColor: theme.secondary }]} />
             </View>
@@ -93,6 +95,7 @@ export function ArtifactDetailModal({
               detail={title.unlocked ? 'Unlocked.' : getTitleUnlockClue(game, title.key)}
             />
             <DirectiveModalRow label="EFFECT TYPE" detail={(title.effectType ?? 'flavor').toUpperCase()} />
+            {title.unlocked ? <DirectiveModalRow label="MECHANIC" detail={mechanicLine} /> : null}
             <DirectiveModalRow label="EQUIPPED" detail={isEquipped ? 'Active identity signal.' : 'Not equipped.'} />
             <DirectiveModalRow label="PATH" detail={getTitleEvolutionDetail(title)} />
             <DirectiveModalRow label="CLUE" detail={title.unlocked ? title.desc : `${progress.current}/${progress.target} ${progress.label}`} />
@@ -117,6 +120,7 @@ export function ArtifactDetailModal({
   const canActivate = skill.unlocked && runtime.ready;
   const mysteryName = skill.unlocked ? `${skill.name} / LV.${skill.level}` : '??? SKILL';
   const branch = getSkillBranchFlavor(skill);
+  const mechanicLine = getSkillMechanicLine(skill.key);
   const actionLabel = canActivate ? 'Use skill' : 'Close';
   const actionPress = canActivate ? onActivate ?? onClose : onClose;
 
@@ -139,6 +143,7 @@ export function ArtifactDetailModal({
           </Text>
           <StripeDivider />
           <DirectiveModalRow label="BRANCH" detail={`${branch.name}: ${branch.note}`} />
+          {skill.unlocked && mechanicLine ? <DirectiveModalRow label="MECHANIC" detail={mechanicLine} /> : null}
           <DirectiveModalRow label="STATUS" detail={runtime.blockedReason ?? 'Ready to use.'} />
           <DirectiveModalRow label="COST" detail={`${runtime.effectiveCost} MP / cooldown ${runtime.effectiveCooldown}h`} />
           <DirectiveModalRow label="UNLOCK" detail={skill.unlocked ? 'Unlocked.' : getSkillUnlockClue(game, skill.key)} />

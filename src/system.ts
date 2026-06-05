@@ -69,6 +69,18 @@ import {
   mergePendingAllocation,
 } from './systemProgression';
 import {
+  getCompletionStaminaCost,
+  getDailyClearRestore,
+  getHpDamageReduction,
+  getMechanicModifiers,
+  getQuestCompletionRestore,
+  getQuestXpMultiplier,
+  getShieldBonusCharges,
+  getSkillCooldownHours,
+  getSkillMpCost,
+  getStaminaRecoveryBonusPerHour,
+} from './systemMechanics';
+import {
   allocateLevelUp as applyLevelAllocation,
 } from './levelAllocation';
 import {
@@ -148,6 +160,19 @@ export {
   getTitleUnlockClue,
   getTitleProgress,
 } from './systemRewards';
+export {
+  getClassPathSignal,
+  isClassFoundationReady,
+} from './classPath';
+export {
+  getLivingArcSignal,
+} from './livingArc';
+export {
+  getCompletionStaminaCost,
+  getMechanicModifiers,
+  getQuestCompletionRestore,
+  getQuestXpMultiplier,
+} from './systemMechanics';
 
 export type {
   ActiveEffects,
@@ -242,7 +267,10 @@ function applyFreshResourceCaps<T extends Pick<GameState, 'stats'>>(state: T) {
 function calculateHpDamage(state: GameState, baseDamage: number) {
   const vitality = getStatValue(state, 'VIT');
   const titleReduction = state.equippedTitleKey === 'IRON_WILL' ? 1 : 0;
-  const reduction = Math.min(Math.max(0, baseDamage - 1), Math.floor(vitality / 10) + titleReduction);
+  const reduction = Math.min(
+    Math.max(0, baseDamage - 1),
+    Math.floor(vitality / 10) + titleReduction + getHpDamageReduction(state),
+  );
 
   return Math.max(1, baseDamage - reduction);
 }
@@ -251,9 +279,9 @@ function spendStamina(state: GameState, amount: number) {
   return Math.max(0, state.stamina - Math.max(0, amount));
 }
 
-function requireStaminaForCompletion(state: GameState) {
-  if (state.stamina < COMPLETION_STAMINA_COST) {
-    throw new Error(`LOW STAMINA / NEED ${COMPLETION_STAMINA_COST}`);
+function requireStaminaForCompletion(state: GameState, cost: number) {
+  if (state.stamina < cost) {
+    throw new Error(`LOW STAMINA / NEED ${cost}`);
   }
 }
 
@@ -501,12 +529,12 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
     });
   }
 
-  requireStaminaForCompletion(state);
+  const staminaCost = getCompletionStaminaCost(state, COMPLETION_STAMINA_COST, quest);
+  requireStaminaForCompletion(state, staminaCost);
 
   const completedAt = Date.now();
-  const titleMultiplier = hasTitle(state, 'THE_PERSISTENT') ? 1.05 : 1;
   const overdriveMultiplier = state.activeEffects.overdriveCharges > 0 ? 1.5 : 1;
-  const xpReward = Math.round(clampXp(quest.difficulty, quest.xpReward) * titleMultiplier * overdriveMultiplier);
+  const xpReward = Math.round(clampXp(quest.difficulty, quest.xpReward) * getQuestXpMultiplier(state, quest, proof) * overdriveMultiplier);
   const nextXp = state.xp + xpReward;
   const nextLevel = calculateLevel(nextXp);
   const rankedUp = calculateRank({ ...state, level: nextLevel }) !== state.rank;
@@ -515,6 +543,9 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
     item.id === questId ? true : item.status === 'complete',
   );
   const dailyClearAdvances = allQuestsComplete && canAdvanceDailyClear(state, completedAt);
+  const questRestore = getQuestCompletionRestore(state, quest);
+  const dailyClearRestore = dailyClearAdvances ? getDailyClearRestore(state) : 0;
+  const resourceRestore = questRestore + dailyClearRestore;
   const pendingAllocation = mergePendingAllocation(state.pendingAllocation, nextLevel, allocation);
   const declaredGate = quest.id === AWAKENING_QUEST_ID
     ? getDeclaredGateFromProof(proof?.note, state.profile?.focus)
@@ -553,8 +584,9 @@ export function completeQuest(state: GameState, questId: string, proof?: QuestCo
     ),
     xp: nextXp,
     level: nextLevel,
-    hp: Math.min(state.maxHp, state.hp + 3),
-    stamina: spendStamina(state, COMPLETION_STAMINA_COST),
+    hp: Math.min(state.maxHp, state.hp + 3 + resourceRestore),
+    mp: Math.min(state.maxMp, state.mp + resourceRestore),
+    stamina: Math.min(state.maxStamina, spendStamina(state, staminaCost) + resourceRestore),
     activeEffects: {
       ...state.activeEffects,
       overdriveCharges: Math.max(0, state.activeEffects.overdriveCharges - 1),
@@ -1012,7 +1044,7 @@ export function useSkill(state: GameState, skillKey: SkillKey, questId?: string,
       ...nextState,
       activeEffects: {
         ...nextState.activeEffects,
-        shieldCharges: nextState.activeEffects.shieldCharges + skill.level,
+        shieldCharges: nextState.activeEffects.shieldCharges + skill.level + getShieldBonusCharges(nextState),
       },
       logs: [createLog('SYS', 'SHIELD ACTIVE. Next failure penalty will be blocked.'), ...nextState.logs],
     };
@@ -1114,7 +1146,10 @@ export function getRecoveredMp(state: Pick<GameState, 'mp' | 'maxMp' | 'lastTick
 export function getRecoveredStamina(state: Pick<GameState, 'stamina' | 'maxStamina' | 'lastTickAt'>, timestamp = Date.now()) {
   const lastTickAt = state.lastTickAt ?? timestamp;
   const elapsedHours = Math.floor(Math.max(0, timestamp - lastTickAt) / (60 * 60 * 1000));
-  return Math.min(state.maxStamina, state.stamina + elapsedHours * STAMINA_RECOVERY_PER_HOUR);
+  const bonus = 'stats' in state && 'titles' in state && 'skills' in state
+    ? getStaminaRecoveryBonusPerHour(state as GameState)
+    : 0;
+  return Math.min(state.maxStamina, state.stamina + elapsedHours * (STAMINA_RECOVERY_PER_HOUR + bonus));
 }
 
 function hasActiveSkillHandler(skillKey: SkillKey) {
@@ -1349,6 +1384,7 @@ export function buildSystemContext(state: GameState) {
       cost: calculateSkillMpCost(state, skill),
       cooldownHours: calculateSkillCooldownHours(state, skill),
     })),
+    mechanicModifiers: getMechanicModifiers(state),
     activeQuests: state.quests.filter((quest) => quest.status === 'pending'),
   };
 }
@@ -1365,13 +1401,13 @@ export function createLog(type: LogType, text: string): LogEntry {
 function calculateSkillMpCost(state: GameState, skill: Skill) {
   const intellect = getStatValue(state, 'INT');
   const discount = Math.min(8, Math.floor(intellect / 10));
-  return Math.max(1, skill.mpCost - discount);
+  return getSkillMpCost(state, skill, discount);
 }
 
 function calculateSkillCooldownHours(state: GameState, skill: Skill) {
   const agility = getStatValue(state, 'AGI');
   const reduction = Math.min(8, Math.floor(agility / 12));
-  return Math.max(1, skill.cooldownHours - reduction);
+  return getSkillCooldownHours(state, skill, reduction);
 }
 
 function getStatValue(state: Pick<GameState, 'stats'>, key: StatKey) {

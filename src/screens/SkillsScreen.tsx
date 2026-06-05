@@ -22,6 +22,10 @@ import {
 } from '../components/app-shell/SegmentedControl';
 import { useSystemTheme } from '../components/app-shell/SystemThemeProvider';
 import {
+  getSkillMechanicLine,
+  getTitleMechanicLine,
+} from '../mechanicCopy';
+import {
   ArtifactDetailModal,
   SkillConfirmModal,
   SkillTargetModal,
@@ -32,7 +36,6 @@ import {
   getSkillBranchFlavor,
   getSkillBranchPreview,
   getTitleEvolutionBadge,
-  getTitleEvolutionLine,
 } from './skills/evolutionCopy';
 
 type SkillArtifactSelection =
@@ -230,6 +233,14 @@ export default function SkillsScreen({
             </View>
             <Text style={[styles.evolutionPathCopy, { color: theme.textMuted }]} numberOfLines={2}>{classSignal.next}</Text>
             <View style={styles.branchPreviewGrid}>
+              {classSignal.clues.map((clue) => (
+                <View key={clue.label} style={[styles.branchPreviewChip, { borderColor: theme.secondarySoft, backgroundColor: theme.surface, borderRadius: theme.panelRadius }]}>
+                  <Text style={[styles.branchPreviewName, { color: theme.text }]} numberOfLines={1}>{clue.value}</Text>
+                  <Text style={[styles.branchPreviewBadge, { color: theme.secondary }]} numberOfLines={1}>{clue.label}</Text>
+                </View>
+              ))}
+            </View>
+            <View style={styles.branchPreviewGrid}>
               {branchPreview.map((branch) => (
                 <View key={branch.key} style={[styles.branchPreviewChip, { borderColor: theme.accentSoft, backgroundColor: theme.accentDim, borderRadius: theme.panelRadius }]}>
                   <Text style={[styles.branchPreviewName, { color: theme.text }]} numberOfLines={1}>{branch.name}</Text>
@@ -297,7 +308,7 @@ export default function SkillsScreen({
                       <View style={[styles.titleProgressFill, { width: `${progressPct}%`, backgroundColor: theme.secondary }]} />
                     </View>
                     <Text style={[styles.artifactMeta, { color: theme.textMuted }]} numberOfLines={1}>
-                      {title.unlocked ? getTitleEvolutionLine(title) ?? 'Unlocked' : clue}
+                      {title.unlocked ? getTitleMechanicLine(game, title.key) : clue}
                     </Text>
                   </View>
                 </Pressable>
@@ -384,7 +395,7 @@ export default function SkillsScreen({
                       <Text style={[styles.skillBranchTag, { color: theme.textMuted }]} numberOfLines={1}>{branch.badge}</Text>
                     </View>
                     <Text style={[styles.artifactMeta, { color: theme.textMuted }]} numberOfLines={1}>
-                      {skill.desc.replace(/^Passive\.\s*/i, '')}
+                      {getSkillMechanicLine(skill.key) ?? skill.desc.replace(/^Passive\.\s*/i, '')}
                     </Text>
                   </View>
                   <SystemIcon name="chevron-right" size={18} color={theme.textMuted} />

@@ -20,6 +20,11 @@ import {
   failQuest,
   getBossGateFlavorCandidates,
   getBossGateLadder,
+  getClassPathSignal,
+  getCompletionStaminaCost,
+  getLivingArcSignal,
+  getMechanicModifiers,
+  getQuestCompletionRestore,
   getNewlyUnlockedTitles,
   getSystemEvolutionCandidates,
   getSkillEffectSummary,
@@ -747,18 +752,22 @@ test('quest completion spends Stamina while MP remains skill currency', () => {
     mp: 0,
     stamina: 40,
   };
+  const cost = getCompletionStaminaCost(state, 6, state.quests[0]);
   const completed = completeWithProof(state, state.quests[0].id);
 
   assert.equal(completed.mp, state.mp);
-  assert.equal(completed.stamina, state.stamina - 6);
+  assert.equal(completed.stamina, state.stamina - cost);
   assert.ok(completed.hp >= state.hp);
 });
 
 test('quest completion is blocked when daily Stamina capacity is too low', () => {
-  const state = {
+  const base = {
     ...activeState(),
     mp: 100,
-    stamina: 5,
+  };
+  const state = {
+    ...base,
+    stamina: getCompletionStaminaCost(base, 6, base.quests[0]) - 1,
   };
 
   assert.throws(() => completeWithProof(state, state.quests[0].id));
@@ -1132,6 +1141,135 @@ test('stats change skill cost and cooldowns', () => {
   assert.equal(used.mp, 89);
   assert.equal(used.skills.find((skill) => skill.key === 'REROLL')?.cooldownUntil, 1000 + 9 * 60 * 60 * 1000);
   assert.ok(summary.includes('INT lowers MP cost'));
+});
+
+test('stats directly change completion cost, recovery, XP, and CHA quest restore', () => {
+  const base = activeState();
+  const now = new Date('2026-05-17T20:00:00+07:00').getTime();
+  const state = {
+    ...base,
+    hp: 80,
+    mp: 40,
+    stamina: 20,
+    maxStamina: 80,
+    lastTickAt: now - 2 * 60 * 60 * 1000,
+    stats: base.stats.map((stat) =>
+      stat.key === 'AGI' ? { ...stat, value: 40 }
+        : stat.key === 'STR' ? { ...stat, value: 40 }
+        : stat.key === 'VIT' ? { ...stat, value: 50 }
+        : stat.key === 'SNS' ? { ...stat, value: 40 }
+        : stat.key === 'CHA' ? { ...stat, value: 45 }
+        : stat,
+    ),
+    quests: [
+      {
+        ...base.quests[0],
+        statKey: 'CHA' as const,
+        difficulty: 'normal' as const,
+        xpReward: 100,
+      },
+    ],
+  };
+  const cost = getCompletionStaminaCost(state, 6, state.quests[0]);
+  const restore = getQuestCompletionRestore(state, state.quests[0]);
+  const recoveredStamina = getRecoveredStamina(state, now);
+  const completed = completeWithProof(state, state.quests[0].id, { quality: 'accepted_strong' });
+
+  assert.equal(cost, 3);
+  assert.equal(restore, 3);
+  assert.equal(recoveredStamina, 48);
+  assert.equal(completed.mp, 43);
+  assert.equal(completed.hp, 86);
+  assert.equal(completed.stamina, 20);
+  assert.ok(completed.xp > 100);
+});
+
+test('titles classes and passive skills modify skill runtime deterministically', () => {
+  const base = activeState();
+  const state = {
+    ...base,
+    mp: 100,
+    stats: base.stats.map((stat) =>
+      stat.key === 'AGI' ? { ...stat, value: 40 } : stat.key === 'INT' ? { ...stat, value: 45 } : stat,
+    ),
+    titles: [
+      ...base.titles,
+      {
+        key: 'SYS_CLASS_STRATEGIST',
+        name: 'STRATEGIST',
+        icon: 'map',
+        unlocked: true,
+        desc: 'Class path.',
+        effect: 'Class passive.',
+        effectType: 'identity' as const,
+        origin: 'system' as const,
+      },
+      {
+        key: 'SYS_TITLE_PLANNING_PATH',
+        name: 'PLAN KEEPER',
+        icon: 'map',
+        unlocked: true,
+        desc: 'Planning title.',
+        effect: 'Planning passive.',
+        effectType: 'identity' as const,
+        origin: 'system' as const,
+      },
+      {
+        key: 'SYS_TITLE_MOMENTUM_PATH',
+        name: 'QUICK START',
+        icon: 'zap',
+        unlocked: true,
+        desc: 'Momentum title.',
+        effect: 'Momentum passive.',
+        effectType: 'identity' as const,
+        origin: 'system' as const,
+      },
+    ],
+    skills: [
+      ...base.skills.map((skill) =>
+        skill.key === 'REROLL' ? { ...skill, unlocked: true, level: 1, cooldownUntil: null } : skill,
+      ),
+      {
+        key: 'SYS_SKILL_TACTICAL_MIND',
+        name: 'PLAN READ',
+        icon: 'clipboard-list',
+        level: 1,
+        maxLevel: 1,
+        unlocked: true,
+        type: 'passive' as const,
+        mpCost: 0,
+        cd: 'PASSIVE',
+        cooldownHours: 0,
+        cooldownUntil: null,
+        unlockRequirement: 'System reward drop.',
+        desc: 'Passive.',
+        origin: 'system' as const,
+      },
+      {
+        key: 'SYS_SKILL_MOMENTUM_STEP',
+        name: 'FAST START',
+        icon: 'zap',
+        level: 1,
+        maxLevel: 1,
+        unlocked: true,
+        type: 'passive' as const,
+        mpCost: 0,
+        cd: 'PASSIVE',
+        cooldownHours: 0,
+        cooldownUntil: null,
+        unlockRequirement: 'System reward drop.',
+        desc: 'Passive.',
+        origin: 'system' as const,
+      },
+    ],
+  };
+  const used = useSkill(state, 'REROLL', state.quests[0].id, 1000);
+  const modifiers = getMechanicModifiers(state);
+
+  assert.equal(modifiers.mpCostDiscount, 5);
+  assert.equal(modifiers.cooldownReductionHours, 2);
+  assert.equal(used.mp, 94);
+  assert.equal(used.skills.find((skill) => skill.key === 'REROLL')?.cooldownUntil, 1000 + 7 * 60 * 60 * 1000);
 });
 
 test('system context carries persona and user operating profile', () => {
@@ -1819,6 +1957,101 @@ test('active skill levels scale deterministic effects', () => {
   assert.equal(rerolled.quests[0].stake, Math.max(1, rerollState.quests[0].stake - 2));
 });
 
+test('system reward passives and class paths affect completion without changing proof rules', () => {
+  const base = activeState();
+  const state = {
+    ...base,
+    xp: 0,
+    stamina: 20,
+    stats: base.stats.map((stat) =>
+      stat.key === 'STR' ? { ...stat, value: 40 } : stat.key === 'SNS' ? { ...stat, value: 40 } : stat,
+    ),
+    titles: [
+      ...base.titles,
+      {
+        key: 'SYS_CLASS_EXECUTOR',
+        name: 'EXECUTOR',
+        icon: 'hammer',
+        unlocked: true,
+        desc: 'Class path.',
+        effect: 'Class passive.',
+        effectType: 'identity' as const,
+        origin: 'system' as const,
+      },
+      {
+        key: 'SYS_TITLE_EXECUTION_PATH',
+        name: 'DONE MAKER',
+        icon: 'hammer',
+        unlocked: true,
+        desc: 'Execution title.',
+        effect: 'Execution passive.',
+        effectType: 'identity' as const,
+        origin: 'system' as const,
+      },
+      {
+        key: 'SYS_TITLE_PROOF_PATH',
+        name: 'PROOF EYE',
+        icon: 'eye',
+        unlocked: true,
+        desc: 'Proof title.',
+        effect: 'Proof passive.',
+        effectType: 'identity' as const,
+        origin: 'system' as const,
+      },
+    ],
+    skills: [
+      ...base.skills,
+      {
+        key: 'SYS_SKILL_POWER_FINISH',
+        name: 'FINISH MARK',
+        icon: 'check-circle-2',
+        level: 1,
+        maxLevel: 1,
+        unlocked: true,
+        type: 'passive' as const,
+        mpCost: 0,
+        cd: 'PASSIVE',
+        cooldownHours: 0,
+        cooldownUntil: null,
+        unlockRequirement: 'System reward drop.',
+        desc: 'Passive.',
+        origin: 'system' as const,
+      },
+      {
+        key: 'SYS_SKILL_PROOF_FOCUS',
+        name: 'PROOF READ',
+        icon: 'eye',
+        level: 1,
+        maxLevel: 1,
+        unlocked: true,
+        type: 'passive' as const,
+        mpCost: 0,
+        cd: 'PASSIVE',
+        cooldownHours: 0,
+        cooldownUntil: null,
+        unlockRequirement: 'System reward drop.',
+        desc: 'Passive.',
+        origin: 'system' as const,
+      },
+    ],
+    quests: [
+      {
+        ...base.quests[0],
+        statKey: 'STR' as const,
+        difficulty: 'hard' as const,
+        xpReward: 150,
+      },
+    ],
+  };
+  const denied = completeQuest(state, state.quests[0].id);
+  const completed = completeWithProof(state, state.quests[0].id, { quality: 'accepted_strong' });
+
+  assert.equal(denied.quests[0].status, 'pending');
+  assert.ok(completed.xp > 170);
+  assert.ok(completed.stamina > 14);
+  assert.equal(completed.stats.map((stat) => stat.value).join(','), state.stats.map((stat) => stat.value).join(','));
+});
+
 test('AI reward flavor can rename system drops without changing mechanics', () => {
   const state = {
     ...activeState(),
@@ -1869,14 +2102,22 @@ test('class evolution signal appears after deterministic foundation proof', () =
     xp: 700,
     level: 3,
     proofStreak: 2,
+    completedCycles: 2,
+    stats: activeState().stats.map((stat) => stat.key === 'STR' ? { ...stat, value: 8 } : stat),
+    aiMemory: {
+      ...activeState().aiMemory,
+      preferredQuestStats: ['STR' as const],
+    },
   };
   const completed = completeWithProof(state, state.quests[0].id);
-  const classSignal = completed.titles.find((title) => title.key === 'SYS_CLASS_FOUNDATION');
+  const classSignal = completed.titles.find((title) => title.key === 'SYS_CLASS_EXECUTOR');
   const candidates = getSystemEvolutionCandidates(state, completed);
+  const path = getClassPathSignal(completed);
 
   assert.ok(classSignal);
   assert.equal(classSignal?.origin, 'system');
-  assert.equal(candidates.some((candidate) => candidate.kind === 'class' && candidate.key === 'SYS_CLASS_FOUNDATION'), true);
+  assert.equal(path.key, 'EXECUTOR');
+  assert.equal(candidates.some((candidate) => candidate.kind === 'class' && candidate.key === 'SYS_CLASS_EXECUTOR'), true);
 });
 
 test('AI class evolution can rename class path without changing mechanics', () => {
@@ -1885,11 +2126,17 @@ test('AI class evolution can rename class path without changing mechanics', () =
     xp: 700,
     level: 3,
     proofStreak: 2,
+    completedCycles: 2,
+    stats: activeState().stats.map((stat) => stat.key === 'STR' ? { ...stat, value: 8 } : stat),
+    aiMemory: {
+      ...activeState().aiMemory,
+      preferredQuestStats: ['STR' as const],
+    },
   };
   const completed = completeWithProof(state, state.quests[0].id);
   const evolved = applySystemEvolutionFlavor(completed, {
     kind: 'class',
-    key: 'SYS_CLASS_FOUNDATION',
+    key: 'SYS_CLASS_EXECUTOR',
     name: 'GATE BUILDER',
     icon: 'diamond',
     desc: 'The first stable class path formed from repeated proof.',
@@ -1898,7 +2145,7 @@ test('AI class evolution can rename class path without changing mechanics', () =
     xp: 9999,
     level: 99,
   } as any);
-  const classTitle = evolved.titles.find((title) => title.key === 'SYS_CLASS_FOUNDATION');
+  const classTitle = evolved.titles.find((title) => title.key === 'SYS_CLASS_EXECUTOR');
 
   assert.equal(evolved.systemProtocol.playerClass, 'GATE BUILDER');
   assert.equal(evolved.systemProtocol.currentArc, 'Foundation Gate Path');
@@ -1976,6 +2223,50 @@ test('boss gate ladder exposes warning prep result history and unlock clue deter
   assert.equal(clearedLadder.history.some((entry) => entry.status === 'complete' && entry.title.includes('Boss')), true);
   assert.equal(cleared.logs.some((log) => log.text.startsWith('BOSS GATE CLEARED:')), true);
   assert.equal(active.logs.some((log) => log.text.startsWith('BOSS WARNING:')), true);
+});
+
+test('living arc signal exposes weekly observation without private proof text', () => {
+  const state = {
+    ...activeState(),
+    questCycle: 6,
+    proofStreak: 4,
+    aiMemory: {
+      ...activeState().aiMemory,
+      proofQualityTrend: 'weak' as const,
+      weakestStat: 'SNS' as const,
+      bestCompletionHour: 21,
+      blockers: ['scope creep'],
+    },
+  };
+  const signal = getLivingArcSignal(state);
+
+  assert.equal(signal.name, 'Awakening Gate');
+  assert.equal(signal.badge, 'PRESSURE');
+  assert.equal(signal.dayLabel, 'DAY 6/7');
+  assert.equal(signal.diagnosis.includes('Proof quality is weak'), true);
+  assert.equal(signal.watchSignals.some((item) => item.label === 'WINDOW' && item.value === '9PM'), true);
+  assert.equal(JSON.stringify(signal).includes('proof note'), false);
+});
+
+test('class path signal scores behavior-derived classes before unlock', () => {
+  const state = {
+    ...activeState(),
+    level: 2,
+    proofStreak: 2,
+    completedCycles: 3,
+    stats: activeState().stats.map((stat) => stat.key === 'STR' ? { ...stat, value: 9 } : stat),
+    aiMemory: {
+      ...activeState().aiMemory,
+      preferredQuestStats: ['STR' as const],
+    },
+  };
+  const signal = getClassPathSignal(state);
+
+  assert.equal(signal.key, 'EXECUTOR');
+  assert.equal(signal.badge, 'FORMING');
+  assert.equal(signal.titleKey, 'SYS_CLASS_EXECUTOR');
+  assert.equal(signal.clues.some((clue) => clue.label === 'CYCLES' && clue.value === '3/2'), true);
+  assert.equal(signal.effect.includes('+4% quest XP'), true);
 });
 
 test('AI boss gate flavor cannot change quest mechanics', () => {

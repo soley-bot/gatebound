@@ -2,6 +2,10 @@ import {
   difficultyXpRanges,
   rankMilestones,
 } from './systemCatalog';
+import {
+  getPenaltyXpMultiplier,
+  getStatLossReduction,
+} from './systemMechanics';
 import type {
   GameState,
   LevelAllocation,
@@ -77,7 +81,7 @@ export function mergePendingAllocation(
 export function calculateQuestPenalty(state: GameState, quest: Quest) {
   const range = difficultyXpRanges[quest.difficulty];
   const vitality = state.stats.find((stat) => stat.key === 'VIT')?.value ?? 0;
-  const titleResistance = state.titles.some((title) => title.key === 'IRON_WILL' && title.unlocked) ? 0.9 : 1;
+  const titleResistance = getPenaltyXpMultiplier(state);
   const vitalityResistance = Math.max(0.75, 1 - vitality / 500);
 
   return Math.ceil(quest.xpReward * range.penaltyRatio * titleResistance * vitalityResistance);
@@ -85,7 +89,7 @@ export function calculateQuestPenalty(state: GameState, quest: Quest) {
 
 export function calculateStatLoss(state: GameState, quest: Quest) {
   const vitality = state.stats.find((stat) => stat.key === 'VIT')?.value ?? 0;
-  const resistance = Math.max(0, Math.floor(vitality / 25));
+  const resistance = Math.max(0, Math.floor(vitality / 25)) + getStatLossReduction(state);
   return Math.max(1, quest.stake - resistance);
 }
 
