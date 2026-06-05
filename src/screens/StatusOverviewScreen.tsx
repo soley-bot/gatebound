@@ -15,8 +15,13 @@ import {
   getLivingArcSignal,
   type GameState,
 } from '../system';
+import { buildAllyRivalInviteSignal, deriveAllyRivalWeeklyReadout } from '../allyRival';
 import { getAwakeningPhase, getFeatureUnlockLabels } from '../awakeningProgression';
+import { getGateTrialSignal } from '../gateTrials';
+import { getReadinessLine } from '../readinessLine';
+import { getStreakProtectionReadout } from '../streakProtection';
 import { getStatImpact } from '../statImpact';
+import { getPrimarySystemEnemy } from '../systemEnemies';
 import { getClassEvolutionSignal } from './skills/evolutionCopy';
 
 export function StatusOverviewScreen({
@@ -41,6 +46,12 @@ export function StatusOverviewScreen({
   const cycleLabel = activeQuest ? formatDueLabel(activeQuest.dueAt) : '24H';
   const classSignal = getClassEvolutionSignal(game);
   const livingArc = getLivingArcSignal(game);
+  const gateTrial = getGateTrialSignal(game);
+  const primaryEnemy = getPrimarySystemEnemy(game);
+  const readiness = getReadinessLine(game);
+  const mercySeal = getStreakProtectionReadout(game);
+  const allySignal = buildAllyRivalInviteSignal(game, { mode: 'ally', now: Date.now() });
+  const allyReadout = deriveAllyRivalWeeklyReadout(allySignal, null);
   const awakeningPhase = getAwakeningPhase(game);
   const featureLabels = getFeatureUnlockLabels(game);
   const memoryItems = getSystemMemoryPanelItems(game);
@@ -155,6 +166,69 @@ export function StatusOverviewScreen({
             {livingArc.watchSignals.map((signal) => (
               <MemoryChip key={signal.label} label={signal.label} value={signal.value} />
             ))}
+          </View>
+        </DisclosurePanel>
+
+        <DisclosurePanel
+          title={`${theme.surfaceNoun.toUpperCase()} / GATE TRIAL`}
+          summary={`${gateTrial.currentDayLabel} / ${gateTrial.epicGate}`}
+          meta={gateTrial.status.toUpperCase()}
+          animate={false}
+        >
+          <Text style={styles.statusArcLabel} numberOfLines={1}>{gateTrial.name}</Text>
+          <Text style={styles.statusDirectiveTitle} numberOfLines={2} adjustsFontSizeToFit>{gateTrial.finalBoss.title}</Text>
+          <Text style={styles.bodyText} numberOfLines={2}>{gateTrial.recommendedNextAction}</Text>
+          <View style={styles.memoryGrid}>
+            <MemoryChip label="CLEAR" value={`${gateTrial.progress.completed}/${gateTrial.progress.total}`} />
+            <MemoryChip label="PROOF" value={`${gateTrial.progress.acceptedProof} accepted`} />
+            <MemoryChip label="BOSS" value={gateTrial.finalBoss.active ? 'Active' : gateTrial.finalBoss.framing} />
+          </View>
+        </DisclosurePanel>
+
+        <DisclosurePanel
+          title={`${theme.surfaceNoun.toUpperCase()} / ENEMY`}
+          summary={`${primaryEnemy.name} / STR ${primaryEnemy.strength}`}
+          meta={primaryEnemy.source.replace(/_/g, ' ').toUpperCase()}
+          animate={false}
+        >
+          <Text style={styles.statusArcLabel} numberOfLines={1}>{primaryEnemy.name}</Text>
+          <Text style={styles.statusDirectiveTitle} numberOfLines={2} adjustsFontSizeToFit>{primaryEnemy.recommendedCounter}</Text>
+          <View style={styles.memoryGrid}>
+            <MemoryChip label="STAT" value={primaryEnemy.statKey ?? 'SYSTEM'} />
+            <MemoryChip label="SOURCE" value={primaryEnemy.source.replace(/_/g, ' ')} />
+            <MemoryChip label="EVIDENCE" value={primaryEnemy.evidence[0] ?? 'watching'} />
+          </View>
+        </DisclosurePanel>
+
+        <DisclosurePanel
+          title={`${theme.surfaceNoun.toUpperCase()} / MERCY SEAL`}
+          summary={`${mercySeal.status.toUpperCase()} / ${readiness.status.toUpperCase()}`}
+          meta={mercySeal.protectsNextFailure ? 'ARMED' : 'WATCH'}
+          animate={false}
+        >
+          <Text style={styles.statusArcLabel} numberOfLines={1}>Readiness Line</Text>
+          <Text style={styles.statusDirectiveTitle} numberOfLines={2} adjustsFontSizeToFit>{readiness.readout}</Text>
+          <Text style={styles.bodyText} numberOfLines={2}>{mercySeal.readout}</Text>
+          <View style={styles.memoryGrid}>
+            <MemoryChip label="SEAL" value={`${mercySeal.charges} charge(s)`} />
+            <MemoryChip label="PENDING" value={String(readiness.pendingCount)} />
+            <MemoryChip label="REASON" value={readiness.reasonCodes[0] ?? 'stable'} />
+          </View>
+        </DisclosurePanel>
+
+        <DisclosurePanel
+          title={`${theme.surfaceNoun.toUpperCase()} / ALLY GATE`}
+          summary={`${allySignal.code} / ${allyReadout.status.replace(/_/g, ' ').toUpperCase()}`}
+          meta={allySignal.mode.toUpperCase()}
+          animate={false}
+        >
+          <Text style={styles.statusArcLabel} numberOfLines={1}>Weekly Public Signal</Text>
+          <Text style={styles.statusDirectiveTitle} numberOfLines={2} adjustsFontSizeToFit>{allyReadout.accountabilityLine}</Text>
+          <Text style={styles.bodyText} numberOfLines={2}>{allyReadout.privacyLine}</Text>
+          <View style={styles.memoryGrid}>
+            <MemoryChip label="CODE" value={allySignal.code} />
+            <MemoryChip label="SCORE" value={String(allySignal.weeklyGate.score)} />
+            <MemoryChip label="PUBLIC" value={`${allySignal.weeklyGate.completedQuests}/${allySignal.weeklyGate.totalQuests}`} />
           </View>
         </DisclosurePanel>
 

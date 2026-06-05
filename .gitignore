@@ -26,6 +26,7 @@ npm-debug.*
 yarn-debug.*
 yarn-error.*
 .expo-open-app*.log
+.codex-expo-web*.log
 output/
 
 # macOS

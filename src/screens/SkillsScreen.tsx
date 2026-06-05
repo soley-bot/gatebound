@@ -10,6 +10,7 @@ import {
   type GameState,
   type SkillKey,
 } from '../system';
+import { buildProofDexEntries } from '../proofDex';
 import {
   PulseIconFrame,
   SystemIcon,
@@ -47,7 +48,7 @@ type PendingSkillActivation = {
   questId?: string;
 };
 
-type SkillSection = 'class' | 'titles' | 'skills' | 'equipped';
+type SkillSection = 'class' | 'titles' | 'skills' | 'proofdex' | 'equipped';
 
 const fonts = {
   displayBold: 'ChakraPetch_700Bold',
@@ -70,6 +71,8 @@ export default function SkillsScreen({
   const theme = useSystemTheme();
   const activeSkills = game.skills.filter((skill) => skill.type === 'active');
   const passiveSkills = game.skills.filter((skill) => skill.type === 'passive' && skill.unlocked);
+  const proofDexEntries = buildProofDexEntries(game);
+  const unlockedProofDexEntries = proofDexEntries.filter((entry) => entry.unlocked).length;
   const equippedTitle = game.titles.find((title) => title.key === game.equippedTitleKey && title.unlocked)
     ?? game.titles.find((title) => title.unlocked);
   const pendingQuests = game.quests.filter((quest) => quest.status === 'pending');
@@ -103,6 +106,7 @@ export default function SkillsScreen({
     { key: 'class', label: 'Class', meta: classSignal.badge },
     { key: 'titles', label: 'Titles', meta: `${unlockedTitles}/${game.titles.length}` },
     { key: 'skills', label: 'Skills', meta: `${unlockedSkills}/${activeSkills.length}` },
+    { key: 'proofdex', label: 'Proof Dex', meta: `${unlockedProofDexEntries}/${proofDexEntries.length}` },
   ];
 
   if (equippedTitle) {
@@ -127,6 +131,11 @@ export default function SkillsScreen({
       label: 'ACTIVE SKILLS',
       value: `${unlockedSkills}/${activeSkills.length} active / ${passiveSkills.length} passive`,
       meta: 'LIST',
+    },
+    proofdex: {
+      label: 'PROOF DEX',
+      value: `${unlockedProofDexEntries}/${proofDexEntries.length} proof signals`,
+      meta: 'DEX',
     },
     equipped: {
       label: 'EQUIPPED TITLE',
@@ -400,6 +409,53 @@ export default function SkillsScreen({
                   </View>
                   <SystemIcon name="chevron-right" size={18} color={theme.textMuted} />
                 </Pressable>
+              );
+            })}
+          </View>
+        </Panel>
+      ) : null}
+
+      {visibleSection === 'proofdex' ? (
+        <Panel>
+          <View style={styles.skillPanelHeaderRow}>
+            <BracketLabel>{theme.surfaceNoun} / PROOF DEX</BracketLabel>
+            <Text style={[styles.artifactCount, { color: theme.textMuted }]}>{unlockedProofDexEntries}/{proofDexEntries.length} FOUND</Text>
+          </View>
+          <View style={styles.artifactListCompact}>
+            {proofDexEntries.map((entry) => {
+              const progressPct = Math.min(100, Math.round((entry.progress / entry.target) * 100));
+              return (
+                <View
+                  key={entry.key}
+                  style={[
+                    styles.artifactSkillRow,
+                    {
+                      borderColor: entry.unlocked ? theme.secondarySoft : theme.accentSoft,
+                      backgroundColor: entry.unlocked ? theme.secondarySoft : theme.surface,
+                      borderRadius: theme.panelRadius,
+                    },
+                    !entry.unlocked && styles.artifactTileLocked,
+                  ]}
+                >
+                  <PulseIconFrame active={entry.unlocked} style={[styles.activeSkillIcon, { borderColor: theme.secondary, backgroundColor: theme.secondarySoft, shadowColor: theme.secondary }]}>
+                    <SystemIcon name="diamond-stone" size={21} color={theme.secondary} />
+                  </PulseIconFrame>
+                  <View style={styles.artifactTileBody}>
+                    <View style={styles.artifactLineTop}>
+                      <Text style={[styles.skillName, { color: theme.text }]} numberOfLines={1}>{entry.name}</Text>
+                      <Text style={[styles.artifactState, { color: entry.unlocked ? theme.secondary : theme.textMuted }]}>{entry.unlocked ? 'FOUND' : 'LOCKED'}</Text>
+                    </View>
+                    <View style={styles.titleProgressTrackCompact}>
+                      <View style={[styles.titleProgressFill, { width: `${progressPct}%`, backgroundColor: theme.secondary }]} />
+                    </View>
+                    <Text style={[styles.artifactMeta, { color: theme.textMuted }]} numberOfLines={1}>
+                      {entry.sourceLabel} / {entry.progress}/{entry.target}
+                    </Text>
+                    <Text style={[styles.artifactMeta, { color: theme.textMuted }]} numberOfLines={1}>
+                      {entry.unlocked ? entry.cue : entry.description}
+                    </Text>
+                  </View>
+                </View>
               );
             })}
           </View>
