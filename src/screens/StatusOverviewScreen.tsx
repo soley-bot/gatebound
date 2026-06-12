@@ -8,6 +8,7 @@ import { Panel } from '../components/app-shell/ShellPrimitives';
 import { useSystemTheme } from '../components/app-shell/SystemThemeProvider';
 import { StatInfoModal } from '../components/modals/SystemModals';
 import { SystemIcon } from '../components/system';
+import { ReturnGateWidget } from '../components/retention';
 import {
   buildSystemContext,
   getSystemMemoryPanelItems,
@@ -26,9 +27,13 @@ import { getClassEvolutionSignal } from './skills/evolutionCopy';
 
 export function StatusOverviewScreen({
   game,
+  onOpenQuest,
+  onOpenQuestBoard,
   onOpenShareCard,
 }: {
   game: GameState;
+  onOpenQuest: (quest: GameState['quests'][number]) => void;
+  onOpenQuestBoard: () => void;
   onOpenShareCard: () => void;
 }) {
   const [selectedStat, setSelectedStat] = useState<GameState['stats'][number] | null>(null);
@@ -131,6 +136,12 @@ export function StatusOverviewScreen({
             <Text style={[styles.shareStatusButtonText, { color: theme.accentText }]}>Share status</Text>
           </Pressable>
         </Panel>
+
+        <ReturnGateWidget
+          game={game}
+          onOpenQuest={onOpenQuest}
+          onOpenQuestBoard={onOpenQuestBoard}
+        />
 
         <Panel compact animate={false}>
           <View style={styles.identityHeader}>

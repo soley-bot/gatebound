@@ -1,6 +1,7 @@
 import type { GameState, Quest, RecoveryPlan } from '../src/systemTypes';
 import { recommendFocusMission } from '../src/focusMissions';
 import { getReadinessLine } from '../src/readinessLine';
+import { buildReturnGateReadout } from '../src/returnGate';
 import { getStreakProtectionReadout } from '../src/streakProtection';
 
 const HOUR = 60 * 60 * 1000;
@@ -77,6 +78,7 @@ function board(overrides: Partial<GameState> = {}): Pick<GameState,
   'activeEffects' |
   'dailyStreak' |
   'failedQuestCount' |
+  'lastDailyClearAt' |
   'lastPenalty' |
   'maxStamina' |
   'proofStreak' |
@@ -88,6 +90,7 @@ function board(overrides: Partial<GameState> = {}): Pick<GameState,
     activeEffects: { shieldCharges: 0, overdriveCharges: 0 },
     dailyStreak: 0,
     failedQuestCount: 0,
+    lastDailyClearAt: null,
     lastPenalty: null,
     maxStamina: 100,
     proofStreak: 0,
@@ -136,6 +139,47 @@ test('recommendFocusMission reports blocked when every pending quest exceeds cur
   assert.equal(result.quest?.id, 'boss');
   assert.equal(result.lockInMinutes, 10);
   assert.ok(result.reasonCodes.includes('low-stamina'));
+});
+
+test('buildReturnGateReadout turns the focus mission into an actionable retention hook', () => {
+  const result = buildReturnGateReadout(board({
+    dailyStreak: 4,
+    proofStreak: 2,
+    stamina: 22,
+    quests: [
+      quest({ id: 'safe', title: 'Safe Later', difficulty: 'easy', dueAt: NOW + 8 * HOUR }),
+      quest({
+        id: 'urgent-proof',
+        title: 'Submit sprint proof',
+        difficulty: 'hard',
+        stake: 6,
+        dueAt: NOW + 25 * 60 * 1000,
+        verify: 'Submit a note and screenshot proof.',
+      }),
+    ],
+  }), NOW);
+
+  assert.equal(result.status, 'urgent');
+  assert.equal(result.quest?.id, 'urgent-proof');
+  assert.equal(result.timerLabel, '25m');
+  assert.equal(result.ctaLabel, 'Start focus quest');
+  assert.equal(result.progressLabel, '0/2');
+  assert.ok(result.streakLine.includes('4-day'));
+  assert.ok(result.reason.includes('next reason to come back today'));
+});
+
+test('buildReturnGateReadout gives a clear board a return state without inventing a quest', () => {
+  const result = buildReturnGateReadout(board({
+    dailyStreak: 1,
+    lastDailyClearAt: NOW - HOUR,
+    quests: [quest({ id: 'done', status: 'complete' })],
+  }), NOW);
+
+  assert.equal(result.status, 'clear');
+  assert.equal(result.quest, null);
+  assert.equal(result.timerLabel, 'CLEAR');
+  assert.equal(result.ctaLabel, 'Open quest board');
+  assert.equal(result.progressLabel, '1/1');
 });
 
 test('getStreakProtectionReadout distinguishes available earned and spent-like seal states without mutation', () => {

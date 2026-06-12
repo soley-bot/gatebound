@@ -1290,6 +1290,8 @@ function MainApp({
         {game.activeTab === 'Status' ? (
           <StatusOverviewScreen
             game={game}
+            onOpenQuest={setOpenQuest}
+            onOpenQuestBoard={() => onSetTab('Quests')}
             onOpenShareCard={() => setOpenShareCard(buildShareCardData(game, 'awakening'))}
           />
         ) : null}

@@ -6,10 +6,9 @@ import { BracketLabel, StripeDivider } from '../components/app-shell/HudPrimitiv
 import { SegmentedControl, type SegmentOption } from '../components/app-shell/SegmentedControl';
 import { Panel, SystemButton } from '../components/app-shell/ShellPrimitives';
 import { ProofStateCallout } from '../components/proof';
+import { ReturnGateWidget } from '../components/retention';
 import { useSystemTheme } from '../components/app-shell/SystemThemeProvider';
 import { useCountdown } from '../hooks/useCountdown';
-import { recommendFocusMission } from '../focusMissions';
-import { getReadinessLine } from '../readinessLine';
 import { calculateCycleDeadline, type GameState, type Quest } from '../system';
 
 type QuestFilter = 'active' | 'all' | 'closed' | 'boss';
@@ -50,8 +49,6 @@ export function QuestsScreen({
     .reduce<number | null>((min, quest) => (min === null ? quest.dueAt : Math.min(min, quest.dueAt)), null);
   const deadline = earliestDue ?? calculateCycleDeadline(Date.now(), game.profile?.dailyMinutes);
   const countdown = useCountdown(deadline, !allComplete && !allClosedWithFailures);
-  const focusMission = recommendFocusMission(game, now);
-  const readiness = getReadinessLine(game, now);
   const timerTitle = allComplete
     ? 'DAILY CLEAR'
     : allClosedWithFailures
@@ -107,37 +104,11 @@ export function QuestsScreen({
         </View>
       </Panel>
 
-      <Panel>
-        <View style={styles.questHeader}>
-          <View style={styles.questHeaderTitleBlock}>
-            <BracketLabel>{theme.surfaceNoun.toUpperCase()} / FOCUS MISSION</BracketLabel>
-            <Text style={styles.questCycleTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
-              {focusMission.status.toUpperCase()}
-            </Text>
-          </View>
-          <View style={styles.timerBlock}>
-            <Text style={styles.timerText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
-              {readiness.status.toUpperCase()}
-            </Text>
-            <Text style={styles.timerWarn}>READINESS</Text>
-          </View>
-        </View>
-        <StripeDivider />
-        <Text style={styles.bodyText} numberOfLines={2}>
-          {focusMission.readout}
-        </Text>
-        <View style={styles.questProgressRow}>
-          <Text style={styles.questProgressLabel}>LOCK</Text>
-          <View style={styles.questProgressTrack}>
-            <View style={[styles.questProgressFill, { width: `${Math.min(100, focusMission.lockInMinutes * 2)}%`, backgroundColor: theme.secondary }]} />
-          </View>
-          <Text style={[styles.questProgressCount, { color: theme.text }]}>{focusMission.lockInMinutes}m</Text>
-          <Text style={styles.questProgressFailed}>STA {focusMission.staminaCost}</Text>
-        </View>
-        <Text style={styles.statusGoalLine} numberOfLines={1}>
-          LINE / {readiness.readout}
-        </Text>
-      </Panel>
+      <ReturnGateWidget
+        game={game}
+        onOpenQuest={onOpenQuest}
+        onOpenQuestBoard={() => setQuestFilter('active')}
+      />
 
       <Panel>
         <View style={styles.objectivesPanelInner}>
