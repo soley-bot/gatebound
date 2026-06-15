@@ -37,6 +37,7 @@
     },
     "plugins": [
       "expo-font",
+      "./plugins/with-android-home-widget.cjs",
       [
         "expo-image-picker",
         {
