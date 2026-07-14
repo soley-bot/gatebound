@@ -11,6 +11,7 @@ export type ProofRequirementInput = {
   verificationRequirements?: string[];
   previousDecision?: ProofDecisionLike;
   previousQuality?: ProofQualityLike;
+  proofPolicy?: QuestProofPolicy;
 };
 
 export type ProofEvidenceInput = {
@@ -43,6 +44,10 @@ export function buildProofChecklist(
   input: ProofRequirementInput,
   evidence: ProofEvidenceInput,
 ): ProofChecklist {
+  if (input.proofPolicy) {
+    return buildStructuredProofChecklist(input.proofPolicy, evidence);
+  }
+
   const requirements = normalizeRequirementText(input.verificationRequirements);
   const joined = `${input.title ?? ''} ${input.description ?? ''} ${requirements.join(' ')}`.toLowerCase();
   const noteText = evidence.note?.trim() ?? '';
@@ -131,6 +136,69 @@ export function buildProofChecklist(
   };
 }
 
+function buildStructuredProofChecklist(
+  policyInput: QuestProofPolicy,
+  evidence: ProofEvidenceInput,
+): ProofChecklist {
+  const policy = normalizeQuestProofPolicy(policyInput);
+  const model = buildProofFormModel(policy, {
+    note: evidence.note,
+    timerSeconds: evidence.timerSeconds,
+    hasAttachment: Boolean(evidence.hasPhoto) || Number(evidence.photoCount) > 0,
+  });
+  const notePresent = Boolean(evidence.note?.trim());
+  const timerPresent = Number(evidence.timerSeconds) > 0;
+  const photoPresent = Boolean(evidence.hasPhoto) || Number(evidence.photoCount) > 0;
+  const items: ProofChecklistItem[] = [];
+
+  if (model.showNote) {
+    items.push({
+      key: 'note',
+      label: policy.mode === 'declaration' ? 'Declaration' : 'Note',
+      detail: policy.noteRequired ? 'Add the configured proof note.' : 'A short note is optional.',
+      level: policy.noteRequired ? 'required' : 'optional',
+      satisfied: notePresent,
+      missingText: 'Add the required proof note.',
+    });
+  }
+
+  if (model.showTimer) {
+    items.push({
+      key: 'timer',
+      label: 'Timer',
+      detail: policy.timerRequired ? 'Use the recorded time or enter the required duration.' : 'Recorded time is optional.',
+      level: policy.timerRequired ? 'required' : 'optional',
+      satisfied: timerPresent,
+      missingText: 'Record the required time.',
+    });
+  }
+
+  if (model.showAttachments) {
+    items.push({
+      key: 'photo',
+      label: policy.mode === 'screenshot' ? 'Screenshot' : 'Photo or screenshot',
+      detail: policy.attachmentRequired ? 'Add the configured image proof.' : 'Image proof is optional.',
+      level: policy.attachmentRequired ? 'required' : 'optional',
+      satisfied: photoPresent,
+      missingText: 'Add the required screenshot or photo.',
+    });
+  }
+
+  return {
+    items,
+    missingRequired: model.missingRequired,
+    canSubmit: model.canSubmit,
+    noteMinimumChars: policy.noteRequired ? 1 : 0,
+    guideTitle: '',
+    guideLines: [],
+    strictnessLabel: policy.reviewMode === 'strict'
+      ? 'Strict proof'
+      : policy.reviewMode === 'auto_accept'
+      ? 'Local declaration'
+      : 'Fair proof',
+  };
+}
+
 export function normalizeRequirementText(requirements?: string[]) {
   const cleaned = (requirements ?? [])
     .flatMap((requirement) => requirement.split(/\n|;|\u2022|\//))
@@ -188,3 +256,5 @@ function buildProofGuide(source: string, postLikeQuest: boolean, socialQuest: bo
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+import { buildProofFormModel, normalizeQuestProofPolicy } from './proofPolicy';
+import type { QuestProofPolicy } from './systemTypes';

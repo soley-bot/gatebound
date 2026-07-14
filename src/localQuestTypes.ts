@@ -94,6 +94,7 @@ export type LocalGeneratedQuestInput = {
   xp_reward: number;
   stake: number;
   verification_requirements: string[];
+  proof_policy: QuestProofPolicy;
   ai_reasoning: string;
   reward_profile?: {
     stat_allocation?: Partial<Record<LocalStatKey, number>>;
@@ -134,3 +135,4 @@ export type SlotValues = {
   proofNoun: string;
   minutes: string;
 };
+import type { QuestProofPolicy } from './systemTypes';

@@ -19,6 +19,15 @@ export type BaselineKey = 'beginner' | 'intermediate' | 'advanced';
 export type PressureLevel = 'low' | 'standard' | 'hard';
 export type ProofStyle = 'note' | 'photo' | 'timer' | 'mixed';
 export type ProofType = 'note' | 'photo' | 'timer' | 'screenshot';
+export type ProofMode = 'declaration' | 'self_check' | 'note' | 'timer' | 'photo' | 'screenshot' | 'mixed';
+export type ProofReviewMode = 'auto_accept' | 'coach' | 'strict';
+export type QuestProofPolicy = {
+  mode: ProofMode;
+  noteRequired: boolean;
+  attachmentRequired: boolean;
+  timerRequired: boolean;
+  reviewMode: ProofReviewMode;
+};
 export type MotivatingTone = 'firm' | 'steady' | 'recovery' | 'urgent';
 export type FailureReason = 'proof_rejected' | 'missed_reset' | 'quest_too_large' | 'boss_gate';
 export type ProofEvidenceType = 'image';
@@ -55,6 +64,7 @@ export type Quest = {
   difficulty: QuestDifficulty;
   dueAt: number;
   proofDecision: ProofDecision;
+  proofPolicy?: QuestProofPolicy;
   proofNote?: string;
   timerSeconds?: number;
   proofQuality?: StoredProofQuality;
@@ -123,6 +133,7 @@ export type GeneratedQuestInput = {
   xp_reward: number;
   stake: number;
   verification_requirements: string[];
+  proof_policy?: QuestProofPolicy;
   ai_reasoning: string;
   due_at?: string;
   reward_profile?: {

@@ -4,14 +4,14 @@ import { Keyboard, StyleSheet, Text, View } from 'react-native';
 import { uploadProofPhoto } from '../backend';
 import { successHaptic, tapHaptic, warningHaptic } from '../deviceFeedback';
 import type { ProofQuality } from '../proofReview';
+import { buildProofFormModel, normalizeQuestProofPolicy, reviewProofLocally } from '../proofPolicy';
 import { buildProofChecklist, normalizeRequirementText } from '../proofRequirements';
 import { syncReviewProof } from '../sync';
 import { useSystemTheme } from './app-shell/SystemThemeProvider';
 import {
   ProofActionRow,
+  DeclarationProofForm,
   ProofDraftPanel,
-  ProofFallbackPanel,
-  ProofRequirementPanel,
   ProofReviewResultPanel,
   type ProofFormResult,
   type ProofPhotoMetadata,
@@ -51,10 +51,10 @@ export default function ProofForm({
   const [note, setNote] = useState(initialNote ?? '');
   const [timerMinutes, setTimerMinutes] = useState(formatInitialTimerMinutes(initialTimerSeconds));
   const [photos, setPhotos] = useState<ProofPhotoMetadata[]>([]);
+  const [optionalAttachmentsExpanded, setOptionalAttachmentsExpanded] = useState(false);
   const [picker] = useState<Picker | null>(() => loadPicker());
-  const [phase, setPhase] = useState<'idle' | 'uploading' | 'submitting' | 'done' | 'fallback'>('idle');
+  const [phase, setPhase] = useState<'idle' | 'uploading' | 'submitting' | 'done'>('idle');
   const [error, setError] = useState<string | null>(null);
-  const [photoUploadError, setPhotoUploadError] = useState<string | null>(null);
   const [result, setResult] = useState<ProofFormResult | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
   const submitInFlightRef = useRef(false);
@@ -62,7 +62,21 @@ export default function ProofForm({
   const proofRequirements = normalizeRequirementText(quest?.verification_requirements?.length
     ? quest.verification_requirements
     : verificationRequirements.split(/\n|;|\u2022|\//));
-  const currentTimerSeconds = getTimerSeconds(timerMinutes);
+  const proofPolicy = normalizeQuestProofPolicy(quest?.proof_policy, {
+    title: questTitle,
+    verificationRequirements: proofRequirements,
+    difficulty: quest?.difficulty,
+  });
+  const recordedTimerSeconds = Number.isFinite(initialTimerSeconds) && Number(initialTimerSeconds) > 0
+    ? Number(initialTimerSeconds)
+    : undefined;
+  const currentTimerSeconds = recordedTimerSeconds ?? getTimerSeconds(timerMinutes);
+  const formModel = buildProofFormModel(proofPolicy, {
+    note,
+    timerSeconds: getTimerSeconds(timerMinutes),
+    recordedTimerSeconds,
+    hasAttachment: photos.length > 0,
+  });
   const proofChecklist = buildProofChecklist({
     title: questTitle,
     description: quest?.description,
@@ -71,22 +85,15 @@ export default function ProofForm({
     verificationRequirements: proofRequirements,
     previousDecision: quest?.proof_decision,
     previousQuality: quest?.proof_quality,
+    proofPolicy,
   }, {
     note,
     timerSeconds: currentTimerSeconds,
     hasPhoto: photos.length > 0,
     photoCount: photos.length,
   });
-  const checklistItems = proofChecklist.items.map((item) => ({
-    id: item.key,
-    label: item.label,
-    detail: item.detail,
-    level: item.level,
-    satisfied: item.satisfied,
-  }));
-  const hasPrefilledRetry = Boolean(initialNote?.trim()) || Number.isFinite(initialTimerSeconds);
-  const canEdit = phase === 'idle' || phase === 'fallback';
-  const canSubmit = proofChecklist.canSubmit && canEdit && !submitInFlightRef.current;
+  const canEdit = phase === 'idle';
+  const canSubmit = formModel.canSubmit && canEdit && !submitInFlightRef.current;
   const submitDisabledHint = getSubmitDisabledHint(
     proofChecklist.missingRequired,
     canEdit,
@@ -97,6 +104,7 @@ export default function ProofForm({
     setNote(initialNote ?? '');
     setTimerMinutes(formatInitialTimerMinutes(initialTimerSeconds));
     setPhotos([]);
+    setOptionalAttachmentsExpanded(false);
   }, [questId, initialNote, initialTimerSeconds]);
 
   async function handlePickPhoto() {
@@ -174,24 +182,19 @@ export default function ProofForm({
     setPhotos((current) => current.filter((item) => item.id !== id));
   }
 
-  function handleRetryPhoto(id: string) {
-    tapHaptic();
-    setPhotos((current) => current.map((item) =>
-      item.id === id
-        ? { ...item, upload_status: 'local', uploaded: false, local_only: true, upload_error: undefined, storage_path: undefined }
-        : item,
-    ));
-    setPhotoUploadError(null);
-  }
-
   async function handleSubmit() {
     if (!canSubmit || submitInFlightRef.current) return;
     submitInFlightRef.current = true;
     Keyboard.dismiss();
     tapHaptic();
     setError(null);
-    setPhotoUploadError(null);
     let proofPhotos = photos;
+
+    if (proofPolicy.reviewMode === 'auto_accept') {
+      setPhase('submitting');
+      submitAcceptedResult(createLocalResult(proofPhotos));
+      return;
+    }
 
     if (photos.length > 0) {
       setPhase('uploading');
@@ -232,10 +235,6 @@ export default function ProofForm({
     const uploadedPhotos = getStorageBackedProofPhotos(proofPhotos);
     const primaryPhoto = uploadedPhotos[0];
     const photoPath = primaryPhoto?.storage_path;
-    const failedUploadCount = proofPhotos.filter((item) => item.upload_status === 'failed').length;
-    if (failedUploadCount > 0) {
-      setPhotoUploadError(`${failedUploadCount} evidence upload(s) stayed local.`);
-    }
     const systemProofChecklist = buildProofChecklist({
       title: questTitle,
       description: quest?.description,
@@ -244,16 +243,17 @@ export default function ProofForm({
       verificationRequirements: proofRequirements,
       previousDecision: quest?.proof_decision,
       previousQuality: quest?.proof_quality,
+      proofPolicy,
     }, {
       note: proofNote,
       timerSeconds,
-      hasPhoto: uploadedPhotos.length > 0,
-      photoCount: uploadedPhotos.length,
+      hasPhoto: proofPhotos.length > 0,
+      photoCount: proofPhotos.length,
     });
 
     if (!systemProofChecklist.canSubmit) {
-      setError(formatUploadedProofError(systemProofChecklist.missingRequired, failedUploadCount));
-      setPhase('fallback');
+      setError(systemProofChecklist.missingRequired[0] ?? 'Add the required proof.');
+      setPhase('idle');
       submitInFlightRef.current = false;
       warningHaptic();
       return;
@@ -297,15 +297,12 @@ export default function ProofForm({
     }
 
     if (!response || response.error) {
-      setError(formatProofError(response?.error));
-      setPhase('fallback');
-      submitInFlightRef.current = false;
-      warningHaptic();
+      submitAcceptedResult(createLocalResult(proofPhotos));
       return;
     }
 
     const proofQuality = response.quality ?? getFallbackQuality(response.decision);
-    setResult({
+    const reviewedResult: ProofFormResult = {
       decision: response.decision as ProofReviewDecision,
       reasoning: response.reasoning,
       quality: proofQuality,
@@ -313,47 +310,68 @@ export default function ProofForm({
       note: proofNote,
       timer_seconds: timerSeconds,
       has_local_photo: proofPhotos.some((item) => item.local_only || item.upload_status !== 'uploaded'),
-      photo: primaryPhoto,
-      photos: uploadedPhotos,
-      evidence_items: uploadedPhotos,
-      evidence_count: uploadedPhotos.length,
+      photo: proofPhotos[0],
+      photos: proofPhotos,
+      evidence_items: proofPhotos,
+      evidence_count: proofPhotos.length,
       proof_submission_id: response.proof_submission_id,
       attempt_number: response.attempt_number,
       review_source: 'ai',
-    });
-    setPhase('done');
-    submitInFlightRef.current = false;
-    response.decision === 'accepted' ? successHaptic() : warningHaptic();
-  }
+    };
 
-  function handleLocalAccept() {
-    if (result || submitInFlightRef.current) return;
-    if (!proofChecklist.canSubmit) {
-      setError(proofChecklist.missingRequired[0] ?? 'Add the required proof before local review.');
-      warningHaptic();
+    if (reviewedResult.decision === 'accepted') {
+      submitAcceptedResult(reviewedResult);
       return;
     }
-    submitInFlightRef.current = true;
-    Keyboard.dismiss();
-    tapHaptic();
-    const fallback = {
-      decision: 'accepted' as ProofReviewDecision,
-      reasoning: 'Local proof rules passed. Reward can be granted, but System review will still be stronger.',
-      quality: 'accepted_weak' as ProofQuality,
-      suggested_next_proof: 'Use System proof check later for stronger feedback and cleaner proof memory.',
-      note: note.trim(),
-      timer_seconds: currentTimerSeconds,
-      has_local_photo: photos.length > 0,
-      photo: photos[0],
-      photos,
-      evidence_items: photos,
-      evidence_count: photos.length,
-      attempt_number: 1,
-      review_source: 'local_rule' as const,
-    };
-    setResult(fallback);
+
+    setResult(reviewedResult);
     setPhase('done');
     submitInFlightRef.current = false;
+    warningHaptic();
+  }
+
+  function createLocalResult(evidenceItems: ProofPhotoMetadata[]): ProofFormResult {
+    const localReview = reviewProofLocally(proofPolicy, {
+      note: note.trim(),
+      timerSeconds: getTimerSeconds(timerMinutes),
+      recordedTimerSeconds,
+      hasAttachment: evidenceItems.length > 0,
+    });
+
+    return {
+      decision: localReview.decision,
+      reasoning: localReview.reasoning,
+      quality: localReview.quality,
+      suggested_next_proof: localReview.suggestedNextProof,
+      note: note.trim(),
+      timer_seconds: currentTimerSeconds,
+      has_local_photo: evidenceItems.some((item) => item.local_only || item.upload_status !== 'uploaded'),
+      photo: evidenceItems[0],
+      photos: evidenceItems,
+      evidence_items: evidenceItems,
+      evidence_count: evidenceItems.length,
+      attempt_number: 1,
+      review_source: 'local_rule',
+    };
+  }
+
+  function submitAcceptedResult(acceptedResult: ProofFormResult) {
+    if (acceptedResult.decision !== 'accepted' || acknowledgedRef.current) return;
+    acknowledgedRef.current = true;
+    successHaptic();
+    submitInFlightRef.current = false;
+    onSubmitted(acceptedResult);
+  }
+
+  function handleClearWeak() {
+    if (proofPolicy.reviewMode === 'strict' || !formModel.canSubmit) return;
+    submitInFlightRef.current = true;
+    const localResult = createLocalResult(photos);
+    submitAcceptedResult({
+      ...localResult,
+      reasoning: 'Plausible progress cleared with weak local proof.',
+      quality: 'accepted_weak',
+    });
   }
 
   function handleAcknowledge() {
@@ -369,7 +387,6 @@ export default function ProofForm({
     tapHaptic();
     setResult(null);
     setError(null);
-    setPhotoUploadError(null);
     setAcknowledged(false);
     acknowledgedRef.current = false;
     submitInFlightRef.current = false;
@@ -381,12 +398,18 @@ export default function ProofForm({
     onCancel();
   }
 
-  function handleRetryAiCheck() {
-    if (submitInFlightRef.current) return;
-    setError(null);
-    setPhase('idle');
-    tapHaptic();
-    setTimeout(() => void handleSubmit(), 80);
+  if (proofPolicy.mode === 'declaration') {
+    return (
+      <DeclarationProofForm
+        title={questTitle}
+        instruction={getPrimaryRequirement(proofRequirements, proofPolicy.mode)}
+        note={note}
+        canSubmit={canSubmit}
+        busy={phase !== 'idle'}
+        onNoteChange={setNote}
+        onSubmit={handleSubmit}
+      />
+    );
   }
 
   return (
@@ -402,24 +425,15 @@ export default function ProofForm({
     >
       <Text style={[styles.bracketLabel, { color: theme.text }]}>[ {theme.surfaceNoun.toUpperCase()} / PROOF ]</Text>
       <Text style={[styles.panelTitle, { color: theme.text }]}>{questTitle}</Text>
-
-      <ProofRequirementPanel
-        strictnessLabel={proofChecklist.strictnessLabel}
-        requirements={proofRequirements}
-        checklistItems={checklistItems}
-        canSubmit={proofChecklist.canSubmit}
-        canEdit={canEdit}
-        missingRequired={proofChecklist.missingRequired}
-      />
+      <Text style={[styles.requirementText, { color: theme.textMuted }]}>{getPrimaryRequirement(proofRequirements, proofPolicy.mode)}</Text>
 
       {!result ? (
         <ProofDraftPanel
+          model={formModel}
           note={note}
           timerMinutes={timerMinutes}
-          guideTitle={proofChecklist.guideTitle}
-          guideLines={proofChecklist.guideLines}
-          noteMinimumChars={proofChecklist.noteMinimumChars}
-          hasPrefilledRetry={hasPrefilledRetry}
+          recordedTimerSeconds={recordedTimerSeconds}
+          optionalAttachmentsExpanded={optionalAttachmentsExpanded}
           canEdit={canEdit}
           canUsePhoto={Boolean(picker)}
           canUseCamera={Boolean(picker?.launchCameraAsync)}
@@ -427,38 +441,25 @@ export default function ProofForm({
           maxEvidenceItems={MAX_EVIDENCE_ITEMS}
           onNoteChange={setNote}
           onTimerMinutesChange={(value) => setTimerMinutes(sanitizeMinutesInput(value))}
+          onShowOptionalAttachments={() => setOptionalAttachmentsExpanded(true)}
           onTakePhoto={handleTakePhoto}
           onPickPhoto={handlePickPhoto}
           onRemovePhoto={handleRemovePhoto}
-          onRetryPhoto={handleRetryPhoto}
         />
       ) : null}
 
-      {photoUploadError && !result ? (
-        <Text style={styles.warningText}>
-          {photoUploadError} Try System again to upload, or complete with weak local proof.
-        </Text>
-      ) : null}
+      {error && !result ? <Text style={styles.errorText}>{error}</Text> : null}
 
-      {error && phase !== 'fallback' && !result ? <Text style={styles.errorText}>{error}</Text> : null}
-
-      {phase === 'uploading' ? <Text style={styles.statusText}>UPLOADING...</Text> : null}
+      {phase === 'uploading' ? <Text style={styles.statusText}>SAVING PROOF...</Text> : null}
       {phase === 'submitting' ? <Text style={styles.statusText}>CHECKING PROOF...</Text> : null}
-
-      {phase === 'fallback' && !result ? (
-        <ProofFallbackPanel
-          message={error ?? 'The proof was saved on this phone. Try System again or use local proof rules.'}
-          canRetrySystem={canSubmit}
-          onRetrySystem={handleRetryAiCheck}
-          onLocalAccept={handleLocalAccept}
-        />
-      ) : null}
 
       {result ? (
         <ProofReviewResultPanel
           result={result}
           acknowledged={acknowledged}
+          canClearWeak={proofPolicy.reviewMode !== 'strict' && formModel.canSubmit}
           onEditProof={handleEditProof}
+          onClearWeak={handleClearWeak}
           onAcknowledge={handleAcknowledge}
         />
       ) : null}
@@ -467,6 +468,7 @@ export default function ProofForm({
         <ProofActionRow
           canSubmit={canSubmit}
           disabledHint={submitDisabledHint}
+          submitLabel={formModel.primaryActionLabel}
           onCancel={handleCancel}
           onSubmit={handleSubmit}
         />
@@ -484,17 +486,6 @@ function getSubmitDisabledHint(missingRequired: string[], canEdit: boolean, subm
     : `${missingRequired[0]} ${missingRequired.length - 1} more required item(s) remain.`;
 }
 
-function formatProofError(error?: string) {
-  if (!error) return 'System check failed. You can try again or use local proof rules.';
-  if (/sign in/i.test(error)) return 'Sign in in Settings to use System check. Local proof rules can still check the required items.';
-  if (/quota|credits?|prepaid|AI_PROVIDER/i.test(error)) {
-    return 'System credits are exhausted. Try later or use local proof rules if the checklist is complete.';
-  }
-  if (/limit/i.test(error)) return 'Daily System check limit reached. Local proof rules can still check the required items.';
-  if (/network|fetch|timeout/i.test(error)) return 'Network issue. Try System again or use local proof rules.';
-  return error.length > 120 ? `${error.slice(0, 117).trim()}...` : error;
-}
-
 function getStorageBackedProofPhotos(photos: ProofPhotoMetadata[]) {
   return photos.filter((photo) => {
     const storagePath = typeof photo.storage_path === 'string' ? photo.storage_path.trim() : '';
@@ -502,12 +493,15 @@ function getStorageBackedProofPhotos(photos: ProofPhotoMetadata[]) {
   });
 }
 
-function formatUploadedProofError(missingRequired: string[], failedUploadCount: number) {
-  const missing = missingRequired[0] ?? 'Required proof is missing.';
-  if (failedUploadCount > 0) {
-    return `${missing} Required image proof did not upload. Try System again to retry upload, or use local proof rules for local-only proof.`;
-  }
-  return `${missing} Add uploaded evidence before System review, or use local proof rules if the checklist is complete.`;
+function getPrimaryRequirement(requirements: string[], mode: string) {
+  if (mode === 'declaration') return 'Write one sentence about what you want The System to train you toward.';
+  if (mode === 'self_check') return 'Confirm that the quest action is complete.';
+  if (mode === 'note') return 'Add one short note showing what you completed.';
+  if (mode === 'timer') return 'Use the recorded time for this quest.';
+  if (mode === 'photo') return 'Add one photo showing the finished result.';
+  if (mode === 'screenshot') return 'Add one screenshot showing the finished result.';
+  const requirement = requirements[0]?.trim() || 'Show the requested progress.';
+  return requirement.length > 120 ? `${requirement.slice(0, 117).trim()}...` : requirement;
 }
 
 function getPhotoMetadata(result: any, source: ProofPhotoMetadata['source']): ProofPhotoMetadata | null {
@@ -612,19 +606,17 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '900',
   },
+  requirementText: {
+    fontFamily: 'JetBrainsMono_400Regular',
+    fontSize: 11,
+    lineHeight: 16,
+  },
   errorText: {
     color: '#FF5C72',
     fontFamily: 'JetBrainsMono_700Bold',
     fontSize: 11,
     letterSpacing: 0,
     marginTop: 4,
-  },
-  warningText: {
-    color: '#FFD24D',
-    fontFamily: 'JetBrainsMono_500Medium',
-    fontSize: 10,
-    lineHeight: 15,
-    marginTop: 6,
   },
   statusText: {
     color: '#FBBF24',

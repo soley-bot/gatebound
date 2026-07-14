@@ -1,5 +1,5 @@
 import type { ProofQuality } from '../../proofReview';
-import type { ProofEvidenceItem } from '../../system';
+import type { ProofEvidenceItem, QuestProofPolicy } from '../../system';
 
 export type ProofReviewDecision = 'accepted' | 'rejected' | 'needs_more_evidence';
 
@@ -13,6 +13,7 @@ export type ProofQuestPayload = {
   verification_requirements: string[];
   proof_decision?: 'accepted' | 'rejected' | 'needs_more_evidence' | 'not_submitted';
   proof_quality?: ProofQuality;
+  proof_policy?: QuestProofPolicy;
 };
 
 export type ProofPhotoMetadata = ProofEvidenceItem & { local_uri: string };

@@ -15,7 +15,7 @@ import {
   loadCloudState,
 } from './backend';
 import { isSupabaseConfigured, supabase } from './supabase';
-import { AllocationInput, BossGateFlavor, GameState, SkillKey, SystemDirective, SystemEventType, SystemEvolutionFlavor, SystemRewardFlavor } from './system';
+import { AllocationInput, BossGateFlavor, GameState, QuestProofPolicy, SkillKey, SystemDirective, SystemEventType, SystemEvolutionFlavor, SystemRewardFlavor } from './system';
 import { canBackupCloudState } from './cloudState';
 import { normalizeSystemDirective } from './systemDirector';
 import { normalizeProofReview, type ProofReview } from './proofReview';
@@ -100,6 +100,7 @@ export async function syncReviewProof(input: {
     difficulty: string;
     stake?: number;
     verification_requirements: string[];
+    proof_policy?: QuestProofPolicy;
   };
   payload?: unknown;
 }): Promise<ProofReview | null> {

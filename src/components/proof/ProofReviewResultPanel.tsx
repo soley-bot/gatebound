@@ -6,14 +6,18 @@ import type { ProofFormResult } from './types';
 type Props = {
   result: ProofFormResult;
   acknowledged: boolean;
+  canClearWeak?: boolean;
   onEditProof: () => void;
+  onClearWeak?: () => void;
   onAcknowledge: () => void;
 };
 
 export function ProofReviewResultPanel({
   result,
   acknowledged,
+  canClearWeak = false,
   onEditProof,
+  onClearWeak,
   onAcknowledge,
 }: Props) {
   const resultStatus = proofStatusMeta({ decision: result.decision, quality: result.quality });
@@ -23,9 +27,6 @@ export function ProofReviewResultPanel({
     <View style={[styles.resultBlock, { borderColor: resultBorderColor }]}>
       <ProofStatusPill decision={result.decision} quality={result.quality} />
       <Text style={styles.resultReasoning}>{result.reasoning}</Text>
-      <Text style={styles.evidenceSummary}>
-        EVIDENCE / {result.evidence_count} item(s) / {result.evidence_items.some((item) => item.storage_path) ? 'uploaded proof present' : 'local only'}
-      </Text>
       <Text style={styles.resultGuidance}>{resultStatus.guidance}</Text>
       {result.suggested_next_proof ? (
         <View style={styles.nextProofBox}>
@@ -44,13 +45,23 @@ export function ProofReviewResultPanel({
             </Text>
           </Pressable>
         ) : null}
+        {result.decision !== 'accepted' && canClearWeak && onClearWeak ? (
+          <Pressable
+            onPress={onClearWeak}
+            accessibilityRole="button"
+            accessibilityLabel="Clear quest with weak proof"
+            style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.secondaryButtonText}>CLEAR WITH WEAK PROOF</Text>
+          </Pressable>
+        ) : null}
         <Pressable
           onPress={onAcknowledge}
           disabled={acknowledged}
           style={({ pressed }) => [styles.primaryButton, acknowledged && styles.primaryButtonDisabled, pressed && styles.pressed]}
         >
           <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
-            {result.decision === 'accepted' ? 'COMPLETE QUEST' : 'CLOSE REVIEW'}
+            {result.decision === 'accepted' ? 'CONTINUE' : 'CLOSE REVIEW'}
           </Text>
         </Pressable>
       </View>
@@ -85,12 +96,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 16,
   },
-  evidenceSummary: {
-    color: 'rgba(186, 230, 253, 0.62)',
-    fontFamily: 'JetBrainsMono_700Bold',
-    fontSize: 10,
-    letterSpacing: 0,
-  },
   nextProofBox: {
     borderTopWidth: 1,
     borderTopColor: 'rgba(107, 219, 255, 0.18)',
@@ -110,7 +115,6 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   resultActions: {
-    flexDirection: 'row',
     gap: 8,
     marginTop: 4,
   },

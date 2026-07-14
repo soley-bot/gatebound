@@ -20,11 +20,14 @@ import type {
   Profile,
   ProofEvidenceItem,
   ProofDecision,
+  ProofMode,
+  ProofReviewMode,
   ProofStyle,
   ProofType,
   Quest,
   QuestCompletionProof,
   QuestDifficulty,
+  QuestProofPolicy,
   QuestStatus,
   RecoveryPlan,
   Skill,
@@ -48,6 +51,7 @@ import type {
   TitleKey,
   TitleProgress,
 } from './systemTypes';
+import { createQuestProofPolicy, normalizeQuestProofPolicy } from './proofPolicy';
 
 import {
   LOG_CAP,
@@ -196,11 +200,14 @@ export type {
   Profile,
   ProofEvidenceItem,
   ProofDecision,
+  ProofMode,
+  ProofReviewMode,
   ProofStyle,
   ProofType,
   Quest,
   QuestCompletionProof,
   QuestDifficulty,
+  QuestProofPolicy,
   QuestStatus,
   RecoveryPlan,
   Skill,
@@ -393,6 +400,7 @@ export function createAwakeningState(profile: Profile): GameState {
     difficulty: 'easy',
     dueAt,
     proofDecision: 'not_submitted',
+    proofPolicy: normalizeQuestProofPolicy({ mode: 'declaration' }),
     rewardProfile: {
       statAllocation: { SNS: 1, INT: 1, VIT: 1 },
       skillFocus: 'BREAKDOWN',
@@ -469,6 +477,11 @@ export function createQuestFromGeneratedInput(
     difficulty: quest.difficulty,
     dueAt: fallbackDueAt,
     proofDecision: 'not_submitted',
+    proofPolicy: normalizeQuestProofPolicy(quest.proof_policy, {
+      title: quest.title,
+      verificationRequirements: quest.verification_requirements,
+      difficulty: quest.difficulty,
+    }),
     rewardProfile: normalizeAiRewardProfile(quest.reward_profile),
   };
 }
@@ -1231,6 +1244,11 @@ function normalizeSavedQuest(raw: unknown, index: number): Quest | null {
     difficulty,
     dueAt,
     proofDecision: normalizeProofDecision(quest.proofDecision ?? quest.proof_decision),
+    proofPolicy: normalizeQuestProofPolicy(quest.proofPolicy ?? quest.proof_policy, {
+      title: quest.title,
+      verificationRequirements: quest.verification_requirements ?? verify,
+      difficulty,
+    }),
     ...(typeof quest.proofNote === 'string' ? { proofNote: quest.proofNote } : {}),
     ...(Number.isFinite(quest.timerSeconds) ? { timerSeconds: Math.max(0, Math.trunc(Number(quest.timerSeconds))) } : {}),
     ...(normalizeProofQuality(quest.proofQuality) ? { proofQuality: normalizeProofQuality(quest.proofQuality) } : {}),
@@ -1487,6 +1505,7 @@ function createQuestFromLocalDraft(quest: LocalQuestDraft, cycle: number, index:
     status: 'pending',
     dueAt,
     proofDecision: 'not_submitted',
+    proofPolicy: createQuestProofPolicy(quest.proofTypes, quest.difficulty),
   };
 }
 

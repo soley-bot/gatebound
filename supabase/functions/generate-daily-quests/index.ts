@@ -6,6 +6,7 @@ import { goalSources, isGoalSource, type GoalSource } from '../_shared/quest-mix
 const statKeys = ['STR', 'AGI', 'VIT', 'INT', 'SNS', 'CHA'] as const;
 const skillFocusKeys = ['REROLL', 'SHIELD', 'OVERDRIVE', 'TIME_EXTEND', 'BREAKDOWN'] as const;
 const rewardStyles = ['balanced', 'power', 'guard', 'rush', 'focus', 'social'] as const;
+const proofModes = ['self_check', 'note', 'timer', 'photo', 'screenshot', 'mixed'] as const;
 
 type StatKey = typeof statKeys[number];
 type SkillFocusKey = typeof skillFocusKeys[number];
@@ -41,6 +42,19 @@ const rewardProfileSchema = {
   },
 };
 
+const proofPolicySchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['mode', 'noteRequired', 'attachmentRequired', 'timerRequired', 'reviewMode'],
+  properties: {
+    mode: { type: 'string', enum: proofModes },
+    noteRequired: { type: 'boolean' },
+    attachmentRequired: { type: 'boolean' },
+    timerRequired: { type: 'boolean' },
+    reviewMode: { type: 'string', enum: ['auto_accept', 'coach'] },
+  },
+};
+
 const questSchema = {
   type: 'object',
   additionalProperties: false,
@@ -54,7 +68,7 @@ const questSchema = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['title', 'description', 'stat_key', 'difficulty', 'xp_reward', 'stake', 'verification_requirements', 'ai_reasoning', 'reward_profile', 'goal_source'],
+        required: ['title', 'description', 'stat_key', 'difficulty', 'xp_reward', 'stake', 'verification_requirements', 'proof_policy', 'ai_reasoning', 'reward_profile', 'goal_source'],
         properties: {
           title: { type: 'string' },
           description: { type: 'string' },
@@ -64,6 +78,7 @@ const questSchema = {
           xp_reward: { type: 'integer' },
           stake: { type: 'integer' },
           verification_requirements: { type: 'array', items: { type: 'string' } },
+          proof_policy: proofPolicySchema,
           ai_reasoning: { type: 'string' },
           reward_profile: rewardProfileSchema,
         },
@@ -231,6 +246,32 @@ function normalizeRewardProfile(input: unknown, quest: Record<string, unknown>):
   };
 }
 
+function normalizeProofPolicy(input: unknown) {
+  const raw = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+  const mode = proofModes.includes(raw.mode as typeof proofModes[number])
+    ? raw.mode as typeof proofModes[number]
+    : 'note';
+  const defaults = {
+    noteRequired: mode === 'note',
+    attachmentRequired: mode === 'photo' || mode === 'screenshot',
+    timerRequired: mode === 'timer',
+  };
+  const noteRequired = typeof raw.noteRequired === 'boolean' ? raw.noteRequired : defaults.noteRequired;
+  const attachmentRequired = typeof raw.attachmentRequired === 'boolean' ? raw.attachmentRequired : defaults.attachmentRequired;
+  const timerRequired = typeof raw.timerRequired === 'boolean' ? raw.timerRequired : defaults.timerRequired;
+  const hasRequiredSignal = noteRequired || attachmentRequired || timerRequired || mode === 'self_check';
+
+  return {
+    mode,
+    noteRequired: hasRequiredSignal ? noteRequired : true,
+    attachmentRequired,
+    timerRequired,
+    reviewMode: mode === 'self_check' && raw.reviewMode === 'auto_accept' ? 'auto_accept' : 'coach',
+  };
+}
+
 function clampQuest(quest: Record<string, unknown>): Record<string, unknown> & {
   difficulty: keyof typeof xpRanges;
   xp_reward: number;
@@ -249,6 +290,7 @@ function clampQuest(quest: Record<string, unknown>): Record<string, unknown> & {
     xp_reward: Math.max(range.min, Math.min(range.max, Number(quest.xp_reward))),
     stake: Math.max(1, Math.min(10, Number(quest.stake))),
     goal_source: isGoalSource(quest.goal_source) ? quest.goal_source : 'focus',
+    proof_policy: normalizeProofPolicy(quest.proof_policy),
     reward_profile: normalizeRewardProfile(quest.reward_profile, quest),
   };
 }
@@ -309,7 +351,7 @@ Deno.serve(async (req) => {
         buildQuestPlanInstructions(useAwakeningPlan),
         'Every ai_reasoning must be one short phone-readable reason beginning with Assigned because.',
         'Use simple English for quest titles, descriptions, proof instructions, reasons, and logs. Avoid hard words like calibration, protocol, artifact, directive, transmission, operator, and objective.',
-        'Use note, photo/screenshot, and timer proof only. Phrase proof instructions with clear strength words: required, recommended, or optional. Hard or high-stake quests should usually require a note plus a timer or photo/screenshot signal.',
+        'Give each ordinary quest one primary proof mode through proof_policy: self_check, note, timer, photo, screenshot, or mixed only when two explicit fields are truly needed. Keep reviewMode coach except self_check may auto_accept. Phrase one short verification instruction that matches the structured policy.',
         'No shame, medical diagnosis, dangerous fitness advice, money penalties, device locks, or extreme punishments.',
         'Respect XP ranges: easy 40-70, normal 80-140, hard 150-240. Boss quests are generated only by deterministic app code; never return boss difficulty from this function.',
         'For every quest, return reward_profile. The System may choose reward_profile fields only inside this strict flavor contract: stat_allocation has STR, AGI, VIT, INT, SNS, CHA integers from 0 to 2 and should total 3 as a recommended growth profile; skill_focus is one of REROLL, SHIELD, OVERDRIVE, TIME_EXTEND, BREAKDOWN; title_signal is a short phone-readable phrase; reward_style is one of balanced, power, guard, rush, focus, social; reason is one short phone-readable reason.',
@@ -358,6 +400,7 @@ Deno.serve(async (req) => {
       xp_reward: quest.xp_reward,
       stake: quest.stake,
       verification_requirements: quest.verification_requirements,
+      proof_policy: quest.proof_policy,
       ai_reasoning: quest.ai_reasoning,
       due_at: resetAt.toISOString(),
     }));
@@ -365,7 +408,7 @@ Deno.serve(async (req) => {
     const { data: insertedQuests, error: insertError } = await service
       .from('quests')
       .insert(rows)
-      .select('id, title, description, stat_key, difficulty, xp_reward, stake, verification_requirements, ai_reasoning, due_at');
+      .select('id, title, description, stat_key, difficulty, xp_reward, stake, verification_requirements, proof_policy, ai_reasoning, due_at');
 
     if (insertError) return jsonResponse({ error: insertError.message }, 400);
 

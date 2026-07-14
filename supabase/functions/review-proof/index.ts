@@ -30,6 +30,14 @@ type NormalizedEvidenceItem = {
   file_size?: number;
 };
 
+type QuestProofPolicy = {
+  mode: 'declaration' | 'self_check' | 'note' | 'timer' | 'photo' | 'screenshot' | 'mixed';
+  noteRequired: boolean;
+  attachmentRequired: boolean;
+  timerRequired: boolean;
+  reviewMode: 'auto_accept' | 'coach' | 'strict';
+};
+
 function arrayBufferToBase64(buffer: ArrayBuffer) {
   const bytes = new Uint8Array(buffer);
   const chunkSize = 0x8000;
@@ -105,6 +113,23 @@ async function handleReviewProof(req: Request) {
     return jsonResponse({ error: evidenceResult.error }, 400);
   }
   const evidenceItems = evidenceResult.items;
+  const proofPolicy = normalizeQuestProofPolicy(quest.proof_policy, quest);
+  const missingRequired = getMissingRequiredProof(proofPolicy, {
+    note: body.note,
+    timerSeconds: body.timer_seconds,
+    attachmentCount: evidenceItems.length,
+  });
+
+  if (missingRequired.length > 0) {
+    return jsonResponse({
+      decision: 'needs_more_evidence',
+      quality: 'needs_more_detail',
+      reasoning: missingRequired[0],
+      suggested_next_proof: missingRequired[0],
+      system_log: 'Required proof is missing.',
+      review_source: 'deterministic',
+    });
+  }
   const firstUploadedEvidence = evidenceItems.find((item) => item.storage_path);
   const firstEvidence = evidenceItems[0];
   const photoPath = firstUploadedEvidence?.storage_path ?? null;
@@ -138,9 +163,11 @@ async function handleReviewProof(req: Request) {
   const instructions = [
     'You are THE SYSTEM proof reviewer.',
     'Use the compact System payload and current quest proof only. Do not request full history.',
-    'Judge only whether the submitted note/photo/timer proof reasonably supports the quest.',
-    'Use client_proof_rules as deterministic UI context: if required items are marked missing, do not accept proof.',
-    'Classify proof quality: accepted_strong for clear proof, accepted_weak for acceptable but thin proof, needs_more_detail when the user should add detail, rejected when it does not match.',
+    'Assume good faith and judge only whether the submitted note/photo/timer proof plausibly supports progress on the quest.',
+    'Treat proof_policy and client_proof_rules as deterministic context. Never accept proof when a configured required field is missing.',
+    'For ordinary non-strict quests, accept plausible progress even when wording does not perfectly match the generated instruction. Use accepted_weak for thin but credible proof and coach the next attempt.',
+    'Use needs_more_evidence only when no credible progress is shown. Reject only proof that is clearly unrelated or contradicts the claimed quest progress.',
+    'For strict Boss Gates, require every configured field and judge correspondence more strictly.',
     'Return suggested_next_proof as one short practical improvement for next time.',
     'Use simple English in reasoning and system_log. Prefer proof over evidence.',
     'Rejected proof does not fail a quest unless the backend deadline has passed.',
@@ -155,6 +182,7 @@ async function handleReviewProof(req: Request) {
       stat_key: quest.stat_key,
       difficulty: quest.difficulty,
       verification_requirements: quest.verification_requirements,
+      proof_policy: proofPolicy,
     },
     proof: {
       note: typeof body.note === 'string' ? body.note.slice(0, 1200) : '',
@@ -325,7 +353,72 @@ function normalizeLocalQuest(input: unknown) {
     difficulty,
     stake: typeof quest.stake === 'number' ? quest.stake : undefined,
     verification_requirements: verification,
+    proof_policy: normalizeQuestProofPolicy(quest.proof_policy, {
+      title,
+      difficulty,
+      verification_requirements: verification,
+    }),
   };
+}
+
+function normalizeQuestProofPolicy(input: unknown, quest: Record<string, unknown>): QuestProofPolicy {
+  const raw = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+  const modes = ['declaration', 'self_check', 'note', 'timer', 'photo', 'screenshot', 'mixed'];
+  const title = String(quest.title ?? '').trim().toLowerCase();
+  const requirements = Array.isArray(quest.verification_requirements)
+    ? quest.verification_requirements.filter((item): item is string => typeof item === 'string').join(' ').toLowerCase()
+    : '';
+  const inferredMode = title === 'awakening trial'
+    ? 'declaration'
+    : /screenshot/.test(requirements)
+    ? 'screenshot'
+    : /\b(photo|image|picture)\b/.test(requirements)
+    ? 'photo'
+    : /\b(timer|minutes?|time spent|duration)\b/.test(requirements)
+    ? 'timer'
+    : 'note';
+  const mode = modes.includes(String(raw.mode)) ? String(raw.mode) as QuestProofPolicy['mode'] : inferredMode;
+  const reviewMode = raw.reviewMode === 'strict' || raw.review_mode === 'strict' || quest.difficulty === 'boss'
+    ? 'strict'
+    : mode === 'declaration' || mode === 'self_check'
+    ? 'auto_accept'
+    : 'coach';
+
+  if (mode === 'declaration') {
+    return { mode, noteRequired: true, attachmentRequired: false, timerRequired: false, reviewMode: 'auto_accept' };
+  }
+  if (mode === 'self_check') {
+    return { mode, noteRequired: false, attachmentRequired: false, timerRequired: false, reviewMode: 'auto_accept' };
+  }
+
+  return {
+    mode,
+    noteRequired: typeof raw.noteRequired === 'boolean' ? raw.noteRequired : mode === 'note',
+    attachmentRequired: typeof raw.attachmentRequired === 'boolean'
+      ? raw.attachmentRequired
+      : mode === 'photo' || mode === 'screenshot',
+    timerRequired: typeof raw.timerRequired === 'boolean' ? raw.timerRequired : mode === 'timer',
+    reviewMode,
+  };
+}
+
+function getMissingRequiredProof(
+  policy: QuestProofPolicy,
+  proof: { note: unknown; timerSeconds: unknown; attachmentCount: number },
+) {
+  const missing: string[] = [];
+  if (policy.noteRequired && (typeof proof.note !== 'string' || proof.note.trim().length === 0)) {
+    missing.push('Add the required proof note.');
+  }
+  if (policy.timerRequired && (!Number.isFinite(Number(proof.timerSeconds)) || Number(proof.timerSeconds) <= 0)) {
+    missing.push('Record the required time.');
+  }
+  if (policy.attachmentRequired && proof.attachmentCount === 0) {
+    missing.push('Add the required screenshot or photo.');
+  }
+  return missing;
 }
 
 function normalizePhotoMetadata(input: unknown) {

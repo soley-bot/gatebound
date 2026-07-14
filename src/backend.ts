@@ -4,6 +4,7 @@ import {
   GameState,
   GeneratedQuestInput,
   Profile,
+  QuestProofPolicy,
   SkillKey,
   SystemDirective,
   SystemEventType,
@@ -244,6 +245,7 @@ export function reviewProof(input: {
     difficulty: string;
     stake?: number;
     verification_requirements: string[];
+    proof_policy?: QuestProofPolicy;
   };
   payload?: unknown;
 }) {

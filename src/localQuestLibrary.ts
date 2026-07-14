@@ -26,6 +26,7 @@ import type {
   QuestTemplate,
   SlotValues,
 } from './localQuestTypes';
+import { createQuestProofPolicy } from './proofPolicy';
 
 export type {
   LocalGeneratedQuestInput,
@@ -83,6 +84,7 @@ export function localQuestDraftToGeneratedInput(
     xp_reward: draft.xpReward,
     stake: draft.stake,
     verification_requirements: [draft.verify],
+    proof_policy: createQuestProofPolicy(draft.proofTypes, draft.difficulty),
     ai_reasoning: draft.reasoning,
     ...(draft.rewardProfile
       ? {

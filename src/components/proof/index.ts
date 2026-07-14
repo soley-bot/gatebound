@@ -1,4 +1,5 @@
 export { ProofActionRow } from './ProofActionRow';
+export { DeclarationProofForm } from './DeclarationProofForm';
 export { ProofChecklist, type ProofChecklistDisplayItem } from './ProofChecklist';
 export { ProofDraftPanel } from './ProofDraftPanel';
 export { ProofFallbackPanel } from './ProofFallbackPanel';

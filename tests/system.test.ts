@@ -66,6 +66,11 @@ import { shouldRunDailyReset } from '../src/hooks/useDailyResetCheck';
 import { buildPhoneCapabilityAiContext, getPhoneCapabilityModel } from '../src/phoneCapabilities';
 import { buildProofChecklist } from '../src/proofRequirements';
 import {
+  buildProofFormModel,
+  normalizeQuestProofPolicy,
+  reviewProofLocally,
+} from '../src/proofPolicy';
+import {
   canBackupCloudState,
   canImplicitlyBackupCloudState,
   getCloudStateSyncAction,
@@ -293,6 +298,13 @@ test('normalizeSavedState repairs stale cloud quest skill and memory shapes', ()
   assert.equal(restored.quests[0].xpReward, 140);
   assert.equal(restored.quests[0].stake, 1);
   assert.ok(Number.isFinite(restored.quests[0].dueAt));
+  assert.deepEqual(restored.quests[0].proofPolicy, {
+    mode: 'note',
+    noteRequired: true,
+    attachmentRequired: false,
+    timerRequired: false,
+    reviewMode: 'coach',
+  });
 
   const reroll = restored.skills.find((skill) => skill.key === 'REROLL');
   assert.equal(reroll?.unlocked, true);
@@ -1018,6 +1030,13 @@ test('starter profile opens with one awakening trial instead of generic daily qu
   assert.equal(state.questCycle, 0);
   assert.equal(state.quests.length, 1);
   assert.equal(state.quests[0].id, AWAKENING_QUEST_ID);
+  assert.deepEqual(state.quests[0].proofPolicy, {
+    mode: 'declaration',
+    noteRequired: true,
+    attachmentRequired: false,
+    timerRequired: false,
+    reviewMode: 'auto_accept',
+  });
   assert.equal(getAwakeningPhase(state), 'awakening');
   assert.deepEqual(getUnlockedTabs(state), ['Quests', 'Settings']);
   assert.ok(state.systemProtocol.hiddenTrial.includes('Declare your first gate'));
@@ -1025,12 +1044,20 @@ test('starter profile opens with one awakening trial instead of generic daily qu
 
 test('completing the awakening trial declares the first gate and unlocks candidate UI', () => {
   const state = createAwakeningState(createStarterProfile());
+  const policy = state.quests[0].proofPolicy;
+  const form = buildProofFormModel(policy, { note: 'I want to build Gatebound daily' });
+  const localReview = reviewProofLocally(policy, { note: 'I want to build Gatebound daily' });
   const awakened = completeQuest(state, AWAKENING_QUEST_ID, {
     note: 'I want to build Gatebound daily',
-    decision: 'accepted',
+    decision: localReview.decision,
+    quality: localReview.quality,
     reviewSource: 'local_rule',
   });
 
+  assert.equal(form.canSubmit, true);
+  assert.equal(form.showTimer, false);
+  assert.equal(form.showAttachments, false);
+  assert.equal(form.primaryActionLabel, 'DECLARE MY GATE');
   assert.equal(awakened.profile?.focus, 'build Gatebound daily');
   assert.equal(awakened.profile?.name, 'Awakened Candidate');
   assert.equal(awakened.profile?.goals[0], 'build Gatebound daily');
@@ -1479,6 +1506,130 @@ test('adaptive proof checklist treats any evidence image as the photo signal', (
 
   assert.equal(checklist.canSubmit, true);
   assert.ok(checklist.items.find((item) => item.key === 'photo')?.detail.includes('Up to 3'));
+});
+
+test('structured proof policies expose only configured proof controls', () => {
+  const notePolicy = normalizeQuestProofPolicy({
+    mode: 'note',
+    noteRequired: true,
+    attachmentRequired: false,
+    timerRequired: false,
+    reviewMode: 'coach',
+  });
+  const timerPolicy = normalizeQuestProofPolicy({
+    mode: 'timer',
+    noteRequired: false,
+    attachmentRequired: false,
+    timerRequired: true,
+    reviewMode: 'coach',
+  });
+  const photoPolicy = normalizeQuestProofPolicy({
+    mode: 'photo',
+    noteRequired: false,
+    attachmentRequired: true,
+    timerRequired: false,
+    reviewMode: 'coach',
+  });
+
+  const emptyNote = buildProofFormModel(notePolicy, {});
+  const validNote = buildProofFormModel(notePolicy, { note: 'Done' });
+  const recordedTimer = buildProofFormModel(timerPolicy, { recordedTimerSeconds: 1500 });
+  const emptyPhoto = buildProofFormModel(photoPolicy, {});
+  const validPhoto = buildProofFormModel(photoPolicy, { hasAttachment: true });
+
+  assert.equal(emptyNote.showNote, true);
+  assert.equal(emptyNote.showTimer, false);
+  assert.equal(emptyNote.showAttachments, false);
+  assert.equal(emptyNote.canSubmit, false);
+  assert.equal(validNote.canSubmit, true);
+  assert.equal(recordedTimer.showRecordedTimer, true);
+  assert.equal(recordedTimer.showManualTimer, false);
+  assert.equal(recordedTimer.canSubmit, true);
+  assert.equal(emptyPhoto.showNote, true);
+  assert.equal(emptyPhoto.noteRequired, false);
+  assert.equal(emptyPhoto.attachmentsPrimary, true);
+  assert.equal(emptyPhoto.canSubmit, false);
+  assert.equal(validPhoto.canSubmit, true);
+});
+
+test('local proof review accepts plausible ordinary proof but keeps strict boss requirements', () => {
+  const ordinaryPolicy = normalizeQuestProofPolicy({
+    mode: 'note',
+    noteRequired: true,
+    attachmentRequired: false,
+    timerRequired: false,
+    reviewMode: 'coach',
+  });
+  const bossPolicy = normalizeQuestProofPolicy({
+    mode: 'mixed',
+    noteRequired: true,
+    attachmentRequired: true,
+    timerRequired: false,
+    reviewMode: 'strict',
+  });
+
+  const ordinary = reviewProofLocally(ordinaryPolicy, { note: 'Finished the planned work.' });
+  const missingBossPhoto = reviewProofLocally(bossPolicy, { note: 'Finished the boss gate.' });
+  const completeBoss = reviewProofLocally(bossPolicy, {
+    note: 'Finished the boss gate.',
+    hasAttachment: true,
+  });
+  const state = activeState();
+  const locallyCompleted = completeQuest(state, state.quests[0].id, {
+    decision: ordinary.decision,
+    quality: ordinary.quality,
+    note: 'Finished the planned work.',
+    reviewSource: 'local_rule',
+  });
+
+  assert.equal(ordinary.decision, 'accepted');
+  assert.equal(ordinary.quality, 'accepted_weak');
+  assert.equal(locallyCompleted.quests[0].status, 'complete');
+  assert.equal(missingBossPhoto.decision, 'needs_more_evidence');
+  assert.equal(completeBoss.decision, 'accepted');
+});
+
+test('accepted proof completes exactly once', () => {
+  const state = activeState();
+  const once = completeQuest(state, state.quests[0].id, acceptedProof({
+    note: 'Finished once.',
+    reviewSource: 'local_rule',
+  }));
+  const twice = completeQuest(once, state.quests[0].id, acceptedProof({
+    note: 'Submitted twice.',
+    reviewSource: 'local_rule',
+  }));
+
+  assert.equal(twice.xp, once.xp);
+  assert.equal(twice.proofStreak, once.proofStreak);
+  assert.equal(twice.quests[0].proofNote, once.quests[0].proofNote);
+});
+
+test('failed upload metadata survives local acceptance and saved-state normalization', () => {
+  const state = activeState();
+  const completed = completeQuest(state, state.quests[0].id, acceptedProof({
+    note: 'Finished with proof saved on this phone.',
+    quality: 'accepted_weak',
+    reviewSource: 'local_rule',
+    hasLocalPhoto: true,
+    evidenceItems: [{
+      id: 'local-failed-upload',
+      type: 'image',
+      local_uri: 'file:///gatebound-proof.jpg',
+      uploaded: false,
+      local_only: true,
+      upload_status: 'failed',
+      upload_error: 'Network unavailable',
+      source: 'camera',
+      picked_at: 1000,
+    }],
+  }));
+  const restored = normalizeSavedState(JSON.parse(JSON.stringify(completed)) as GameState);
+
+  assert.equal(restored.quests[0].status, 'complete');
+  assert.equal(restored.quests[0].proofQuality, 'accepted_weak');
+  assert.equal(restored.quests[0].proofEvidenceItems?.[0]?.upload_status, 'failed');
+  assert.equal(restored.quests[0].proofEvidenceItems?.[0]?.local_uri, 'file:///gatebound-proof.jpg');
 });
 
 test('recordProofReview stores non-accepted proof without completing quest', () => {

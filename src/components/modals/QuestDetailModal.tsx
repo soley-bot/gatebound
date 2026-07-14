@@ -64,6 +64,7 @@ export function QuestDetailModal({
                     difficulty: quest.difficulty,
                     stake: quest.stake,
                     verification_requirements: [quest.verify],
+                    proof_policy: quest.proofPolicy,
                     proof_decision: quest.proofDecision,
                     proof_quality: quest.proofQuality,
                   }}
