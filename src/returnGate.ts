@@ -54,7 +54,7 @@ export function buildReturnGateReadout(
       primaryLine: state.lastDailyClearAt ? 'Daily board cleared' : 'No active gate',
       reason: state.lastDailyClearAt
         ? `Last clear logged at ${formatClock(state.lastDailyClearAt)}. Come back when the next gate opens.`
-        : 'Create the next daily quest set when you are ready to continue.',
+        : 'Create the next Main Gate when you are ready to continue.',
       timerLabel: 'CLEAR',
       timerHint: 'WAITING',
       ctaLabel: 'Open quest board',

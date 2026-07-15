@@ -1,34 +1,35 @@
-export const goalSources = ['focus', 'side_goal', 'body_or_weak_stat', 'focus_support'] as const;
+export const goalSources = ['active_path', 'focus', 'explicit_goal', 'fallback'] as const;
 
 export type GoalSource = typeof goalSources[number];
 
 export type QuestMix = {
   focus: string;
-  sideGoals: string[];
-  slots: GoalSource[];
+  explicitGoals: string[];
+  slots: ['main_gate'];
+  priority: ['unfinished_or_recent_path', 'primary_focus', 'explicit_goal', 'recent_patterns', 'fallback'];
   rule: string;
 };
 
 export const questMixSlots = {
-  withSideGoals: ['focus', 'focus', 'side_goal', 'body_or_weak_stat'] as const,
-  focusOnly: ['focus', 'focus', 'focus_support', 'body_or_weak_stat'] as const,
+  mainGate: ['main_gate'] as const,
 };
 
 export const questMixRules = {
-  withSideGoals: 'Generate 2 focus quests, 1 side-goal quest, and 1 body or weak-stat quest. Optional hard quest may use focus or rotate through side goals.',
-  focusOnly: 'Generate 3 focus-path quests and 1 body or weak-stat quest because no distinct side goals exist.',
+  mainGate: 'Generate exactly one ordinary Main Gate. Prefer unfinished or recent work, then the primary focus, then one relevant explicit goal. Use memory only to resize or clarify the action.',
 };
+
+export const questMixPriority = ['unfinished_or_recent_path', 'primary_focus', 'explicit_goal', 'recent_patterns', 'fallback'] as const;
 
 export function buildQuestMix(focusInput: unknown, goalsInput: unknown, fallbackFocus = 'main focus'): QuestMix {
   const focus = normalizeQuestMixText(focusInput, fallbackFocus);
-  const sideGoals = normalizeGoalsForFocus(goalsInput, focus);
-  const hasSideGoals = sideGoals.length > 0;
+  const explicitGoals = normalizeGoalsForFocus(goalsInput, focus);
 
   return {
     focus,
-    sideGoals,
-    slots: [...(hasSideGoals ? questMixSlots.withSideGoals : questMixSlots.focusOnly)],
-    rule: hasSideGoals ? questMixRules.withSideGoals : questMixRules.focusOnly,
+    explicitGoals,
+    slots: [...questMixSlots.mainGate],
+    priority: [...questMixPriority],
+    rule: questMixRules.mainGate,
   };
 }
 

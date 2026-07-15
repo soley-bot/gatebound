@@ -1,4 +1,5 @@
 import { buildQuestMix, normalizeGoalsForFocus, normalizeQuestMix } from './quest-mix.ts';
+import { sortQuestRecordsByRecency } from './ordinary-quest-contract.ts';
 
 export const TOKEN_BUDGET = {
   protocolMaxBytes: 2600,
@@ -41,7 +42,9 @@ export function buildCompactSystemPayload(task: PayloadTask, context: Record<str
       key: String(context.system_persona ?? 'TACTICIAN'),
       systemVoice: protocol.systemVoice,
     },
-    system_protocol: protocol,
+    system_protocol: task === 'generate_quests'
+      ? { ...protocol, questDoctrine: [questMix.rule] }
+      : protocol,
     snapshot: {
       rank: state?.rank ?? context.rank ?? 'E',
       level: state?.level ?? context.level ?? 1,
@@ -55,9 +58,10 @@ export function buildCompactSystemPayload(task: PayloadTask, context: Record<str
       },
       profile: {
         focus: questMix.focus,
-        goals: questMix.sideGoals,
+        goals: questMix.explicitGoals,
         pressure: profile.pressureLevel ?? context.pressure_level ?? 'standard',
         proof: profile.proofStyle ?? context.proof_style ?? 'mixed',
+        dailyMinutes,
         dailyCycleHours: Math.max(1, Math.min(24, Math.round(dailyMinutes / 60))),
       },
       quest_mix: questMix,
@@ -76,6 +80,18 @@ export function buildCompactSystemPayload(task: PayloadTask, context: Record<str
           proof: typeof quest.verify === 'string'
             ? [clampText(quest.verify, 'Submit proof.', 60)]
             : clampList(quest.verification_requirements, [], 3, 60),
+        })),
+      recent_quests: sortQuestRecordsByRecency(
+        quests.filter((quest) => quest.status !== 'pending'),
+      )
+        .slice(0, 3)
+        .map((quest) => ({
+          id: quest.id,
+          title: clampText(quest.title, 'Quest', 80),
+          description: clampText(quest.description, '', 120),
+          status: quest.status,
+          stat: quest.stat_key ?? quest.statKey,
+          difficulty: quest.difficulty,
         })),
       memory: {
         repeatedFailures: clampList(memories?.repeated_failures, [], 3, 60),
@@ -140,16 +156,19 @@ export function normalizeClientSystemPayload(input: unknown, expectedTask?: Payl
   if (!snapshot) return null;
 
   const persona = normalizePersona(raw.persona);
+  const systemProtocol = normalizeProtocol({
+    system_protocol: raw.system_protocol,
+    system_persona: persona.key,
+    focus: snapshot.profile.focus,
+    proof_style: snapshot.profile.proof,
+  });
   const payload = trimPayload({
     protocol_version: 1,
     task,
     persona,
-    system_protocol: normalizeProtocol({
-      system_protocol: raw.system_protocol,
-      system_persona: persona.key,
-      focus: snapshot.profile.focus,
-      proof_style: snapshot.profile.proof,
-    }),
+    system_protocol: task === 'generate_quests'
+      ? { ...systemProtocol, questDoctrine: [snapshot.quest_mix.rule] }
+      : systemProtocol,
     snapshot,
     event: normalizeEvent(raw.event),
     limits: TOKEN_BUDGET,
@@ -191,7 +210,7 @@ function normalizeSnapshot(input: unknown) {
     streaks: normalizeStreaks(snapshot.streaks),
     profile: {
       ...profile,
-      goals: questMix.sideGoals,
+      goals: questMix.explicitGoals,
     },
     quest_mix: questMix,
     stats: clampArray(snapshot.stats, 6)
@@ -206,6 +225,16 @@ function normalizeSnapshot(input: unknown) {
         difficulty: string;
         dueInMinutes?: number;
         proof: string[];
+      } => Boolean(quest)),
+    recent_quests: clampArray(snapshot.recent_quests, 3)
+      .map(normalizeRecentQuest)
+      .filter((quest): quest is {
+        id: string;
+        title: string;
+        description: string;
+        status: string;
+        stat: string;
+        difficulty: string;
       } => Boolean(quest)),
     memory: normalizeMemory(snapshot.memory),
     phone_capabilities: normalizePhoneCapabilities(snapshot.phone_capabilities),
@@ -224,6 +253,7 @@ function normalizeSnapshotProfile(input: unknown) {
     goals: normalizeGoalsForFocus(profile.goals, focus),
     pressure: clampText(profile.pressure, 'standard', 32),
     proof: clampText(profile.proof, 'mixed', 32),
+    dailyMinutes: clampNumber(profile.dailyMinutes, 45, 5, 1440),
     dailyCycleHours: clampNumber(profile.dailyCycleHours, 24, 1, 24),
   };
 }
@@ -269,6 +299,24 @@ function normalizeActiveQuest(input: unknown) {
     difficulty: normalizeDifficulty(quest.difficulty),
     ...(quest.dueInMinutes === undefined ? {} : { dueInMinutes: clampNumber(quest.dueInMinutes, 0, 0, 1440) }),
     proof: normalizeQuestProof(quest.proof),
+  };
+}
+
+function normalizeRecentQuest(input: unknown) {
+  const quest = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+  const id = clampText(quest.id, '', 90);
+  const title = clampText(quest.title, '', 80);
+  if (!id || !title) return null;
+
+  return {
+    id,
+    title,
+    description: clampText(quest.description, '', 120),
+    status: clampText(quest.status, 'complete', 16),
+    stat: normalizeStatKey(quest.stat) ?? 'INT',
+    difficulty: normalizeDifficulty(quest.difficulty),
   };
 }
 
@@ -396,7 +444,7 @@ function normalizeProtocol(context: Record<string, unknown>) {
     hiddenTrial: simplifyText(clampText(protocol.hiddenTrial, `Turn ${focus} into proof.`, 120)),
     statDoctrine: simplifyText(clampText(protocol.statDoctrine, 'Stats alter quests, skills, proof, and penalties.', 180)),
     rankPath: clampList(protocol.rankPath, ['E: stabilize', 'D: specialize', 'C+: evolve'], 4, 72).map(simplifyText),
-    questDoctrine: clampList(protocol.questDoctrine, ['Create main, side, and proof quests for the current path.'], 4, 140).map(simplifyText),
+    questDoctrine: clampList(protocol.questDoctrine, ['Create one ordinary Main Gate for the current path.'], 4, 140).map(simplifyText),
     rewardDoctrine: clampList(protocol.rewardDoctrine, ['Reward action with proof using XP, stat pressure, and unlock hints.'], 3, 140).map(simplifyText),
     penaltyDoctrine: clampList(protocol.penaltyDoctrine, ['Use in-app consequences only.'], 3, 140).map(simplifyText),
     proofRules: clampList(protocol.proofRules, [`Preferred proof: ${context.proof_style ?? 'mixed'}.`], 4, 120).map(simplifyText),
@@ -421,7 +469,7 @@ function simplifyText(text: string) {
     .replace(/\boperator(s?)\b/gi, 'user$1');
 }
 
-function trimPayload<T extends { snapshot: { active_quests: unknown[]; memory?: unknown }; limits: typeof TOKEN_BUDGET }>(payload: T): T {
+function trimPayload<T extends { snapshot: { active_quests: unknown[]; recent_quests?: unknown[]; memory?: unknown }; limits: typeof TOKEN_BUDGET }>(payload: T): T {
   if (JSON.stringify(payload).length <= payload.limits.totalMaxBytes) {
     return payload;
   }
@@ -431,6 +479,7 @@ function trimPayload<T extends { snapshot: { active_quests: unknown[]; memory?: 
     snapshot: {
       ...payload.snapshot,
       active_quests: payload.snapshot.active_quests.slice(0, 3),
+      recent_quests: payload.snapshot.recent_quests?.slice(0, 1),
       memory: undefined,
     },
   };

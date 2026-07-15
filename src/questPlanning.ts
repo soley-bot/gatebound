@@ -2,18 +2,13 @@ import type { GameState } from './system';
 import { buildCompactAiPayload } from './systemDirector';
 import { buildQuestMix } from './questMix';
 
+export function takeGeneratedMainGate<T>(quests: readonly T[]): T[] {
+  return quests.slice(0, 1);
+}
+
 export function buildDailyQuestPlanningPayload(state: GameState) {
   const memory = state.aiMemory;
   const questMix = buildQuestMix(state.profile?.focus, state.profile?.goals ?? []);
-  const planningState = state.profile
-    ? {
-      ...state,
-      profile: {
-        ...state.profile,
-        goals: questMix.sideGoals,
-      },
-    }
-    : state;
   const avoidedStats = memory.avoidedQuestStats.length > 0
     ? memory.avoidedQuestStats.join(', ')
     : memory.repeatedFailures.length > 0
@@ -34,21 +29,26 @@ export function buildDailyQuestPlanningPayload(state: GameState) {
     ? `fail ${memory.failureReasons.join(', ')}`
     : 'fail none';
 
-  const payload = buildCompactAiPayload(planningState, 'generate_quests', {
+  const payload = buildCompactAiPayload(state, 'generate_quests', {
     type: 'quest_cycle_requested',
     summary: [
-      `Generate quests with why for ${questMix.focus}; goals ${questMix.sideGoals.join(', ') || 'none'}; quest mix 2 focus, 1 side-goal, 1 body/weak.`,
-      `${bestTime}; strong ${preferredStats}; avoid ${avoidedStats}; ${proofPreference}; ${failurePattern}.`,
+      `Generate one Main Gate with why for ${questMix.focus}; goals ${questMix.explicitGoals.join(', ') || 'none'}; continuity first.`,
+      `${bestTime}; prefer ${preferredStats}; resize ${avoidedStats}; ${proofPreference}; ${failurePattern}.`,
     ].join(' '),
   });
 
   return {
     ...payload,
+    system_protocol: {
+      ...payload.system_protocol,
+      questDoctrine: [questMix.rule],
+    },
     snapshot: {
       ...payload.snapshot,
       profile: {
         ...payload.snapshot.profile,
-        goals: questMix.sideGoals,
+        goals: questMix.explicitGoals,
+        dailyMinutes: state.profile?.dailyMinutes ?? 45,
       },
       quest_mix: questMix,
     },

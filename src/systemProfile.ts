@@ -73,7 +73,7 @@ export function createSystemProtocol(profileInput: Partial<Profile> | null, stat
     questDoctrine: [
       persona.questDirective,
       `Use one 24-hour daily cycle and pressure ${profile.pressureLevel}.`,
-      'Create main, side, and proof quests from the current path, not generic habits.',
+      'Create one ordinary Main Gate from the current path; keep completion criteria separate from proof reporting.',
     ],
     rewardDoctrine: [
       'Reward action with proof using XP, stat pressure, title hints, and skill clues.',

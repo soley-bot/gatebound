@@ -52,6 +52,7 @@ import type {
   TitleProgress,
 } from './systemTypes';
 import { createQuestProofPolicy, normalizeQuestProofPolicy } from './proofPolicy';
+import { selectContinuityQuest } from './questRecency';
 
 import {
   LOG_CAP,
@@ -451,7 +452,7 @@ export function initializeProfileWithQuests(
     questCycle: 1,
     lastQuestGenAt: Date.now(),
     logs: [
-      createLog('AI', `System quests created. ${quests.length} quest(s) received from The System.`),
+      createLog('AI', `System Gate created. ${quests.length} active quest(s) received from The System.`),
       createLog('SYS', 'PROFILE SCAN COMPLETE. Remote parameters recorded.'),
     ],
   }));
@@ -494,6 +495,7 @@ export function regenerateQuests(state: GameState, timestamp = Date.now()): Game
   const closedState = closeOverduePendingQuests(state, timestamp);
   const nextCycle = closedState.questCycle + 1;
   const profile = closedState.profile ?? state.profile;
+  const continuityQuest = selectContinuityQuest(closedState.quests);
   const quests = generateQuests(
     profile,
     nextCycle,
@@ -501,6 +503,7 @@ export function regenerateQuests(state: GameState, timestamp = Date.now()): Game
     closedState.questCycle === 0,
     closedState.aiMemory,
     timestamp,
+    continuityQuest,
   );
   const bossGateLogs = buildBossGateOpenLogDrafts(quests, nextCycle).map((log) => createLog(log.type, log.text));
 
@@ -804,7 +807,9 @@ export function failQuest(state: GameState, questId: string): GameState {
     const nextState: GameState = {
       ...state,
       quests: state.quests.map((item) =>
-        item.id === questId ? { ...item, status: 'failed', proofDecision: 'rejected' } : item,
+        item.id === questId
+          ? { ...item, status: 'failed', proofDecision: 'rejected', proofReviewedAt: timestamp }
+          : item,
       ),
       activeEffects: {
         ...state.activeEffects,
@@ -841,7 +846,9 @@ export function failQuest(state: GameState, questId: string): GameState {
   const nextState: GameState = {
     ...state,
     quests: state.quests.map((item) =>
-      item.id === questId ? { ...item, status: 'failed', proofDecision: 'rejected' } : item,
+      item.id === questId
+        ? { ...item, status: 'failed', proofDecision: 'rejected', proofReviewedAt: timestamp }
+        : item,
     ),
     stats: adjustStat(state.stats, quest.statKey, -statLoss),
     xp: nextXp,
@@ -927,7 +934,7 @@ export function runDailyReset(state: GameState, timestamp = Date.now()): GameSta
     ...state,
     quests: state.quests.map((quest) =>
       quest.status === 'pending' && quest.dueAt <= timestamp
-        ? { ...quest, status: 'failed', proofDecision: 'rejected' }
+        ? { ...quest, status: 'failed', proofDecision: 'rejected', proofReviewedAt: timestamp }
         : quest,
     ),
     stats: penalizedStats,
@@ -1447,6 +1454,7 @@ function generateQuests(
   introCycle = false,
   memory?: AiMemory,
   timestamp = Date.now(),
+  recentPath?: Pick<Quest, 'title' | 'description'>,
 ): Quest[] {
   const dueAt = calculateCycleDeadline(timestamp, profile.dailyMinutes);
 
@@ -1455,8 +1463,10 @@ function generateQuests(
     cycle,
     stats,
     introCycle,
-    questCount: introCycle ? 2 : 4,
+    questCount: 1,
     bossInterval: 7,
+    recentPath: recentPath?.title,
+    recentPathDescription: recentPath?.description,
     memory: memory ? {
       strongestStat: memory.strongestStat,
       weakestStat: memory.weakestStat,

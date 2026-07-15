@@ -54,7 +54,7 @@ import {
   createFallbackSystemDirective,
   normalizeSystemDirective,
 } from '../src/systemDirector';
-import { buildDailyQuestPlanningPayload } from '../src/questPlanning';
+import { buildDailyQuestPlanningPayload, takeGeneratedMainGate } from '../src/questPlanning';
 import { normalizeChatResponse } from '../src/chatActions';
 import {
   editProofAfterReview,
@@ -95,6 +95,11 @@ import {
 import { getSystemTheme, systemThemes } from '../src/systemTheme';
 import { buildLocalQuestDrafts } from '../src/localQuestLibrary';
 import { getLocalQuestArcPlan, getRepeatedFailureEvent } from '../src/localQuestArcs';
+import {
+  normalizeGeneratedOrdinaryQuests,
+  ordinaryQuestResponseSchema,
+  sortQuestRecordsByRecency,
+} from '../supabase/functions/_shared/ordinary-quest-contract.js';
 
 const assert = {
   equal(actual: unknown, expected: unknown) {
@@ -138,6 +143,16 @@ function activeState() {
     dailyMinutes: 60,
     proofStyle: 'mixed',
   });
+}
+
+function withQuestCopies(state: GameState, count: number): GameState {
+  return {
+    ...state,
+    quests: Array.from({ length: count }, (_, index) => ({
+      ...state.quests[index % state.quests.length],
+      id: `${state.quests[index % state.quests.length].id}-copy-${index + 1}`,
+    })),
+  };
 }
 
 function acceptedProof(overrides: Partial<QuestCompletionProof> = {}): QuestCompletionProof {
@@ -373,7 +388,7 @@ test('system memory panel exposes simple remembered signals', () => {
 });
 
 test('memory learns compact quest preferences and failure patterns without proof text', () => {
-  const base = activeState();
+  const base = withQuestCopies(activeState(), 2);
   const state = {
     ...base,
     quests: base.quests.map((quest, index) =>
@@ -828,7 +843,7 @@ test('runDailyReset leaves pending future quests active', () => {
     ...base,
     quests: [
       { ...base.quests[0], id: 'past-due', dueAt: timestamp - 1 },
-      { ...base.quests[1], id: 'future-due', dueAt: timestamp + 60 * 60 * 1000 },
+      { ...base.quests[0], id: 'future-due', dueAt: timestamp + 60 * 60 * 1000 },
     ],
   };
 
@@ -841,7 +856,7 @@ test('runDailyReset leaves pending future quests active', () => {
 
 test('runDailyReset uses shield charges on only the first failed quests', () => {
   const timestamp = new Date('2026-05-15T21:00:00.000Z').getTime();
-  const base = activeState();
+  const base = withQuestCopies(activeState(), 2);
   const state = {
     ...base,
     xp: 500,
@@ -908,7 +923,7 @@ test('completeQuest does not grant daily clear when another quest already failed
     completedCycles: 3,
     quests: [
       { ...base.quests[0], id: 'failed-quest', status: 'failed' as const },
-      { ...base.quests[1], id: 'last-pending', status: 'pending' as const },
+      { ...base.quests[0], id: 'last-pending', status: 'pending' as const },
     ],
   };
 
@@ -944,7 +959,7 @@ test('accepted proof clears active recovery plan without changing reward rules',
     ...base,
     quests: [
       { ...base.quests[0], id: 'missed-proof', stake: 2 },
-      { ...base.quests[1], id: 'recovery-proof', status: 'pending' as const },
+      { ...base.quests[0], id: 'recovery-proof', status: 'pending' as const },
     ],
   }, 'missed-proof');
 
@@ -1458,7 +1473,7 @@ test('daily quest planning payload uses local memory and simple why context', ()
   assert.ok(payload.event?.summary.includes('missed_reset'));
 });
 
-test('daily quest planning payload sends a balanced goal mix', () => {
+test('daily quest planning payload keeps explicit goals without forcing slot variety', () => {
   const base = activeState();
   const state = {
     ...base,
@@ -1469,6 +1484,7 @@ test('daily quest planning payload sends a balanced goal mix', () => {
     },
   };
   const payload = buildDailyQuestPlanningPayload(state) as unknown as {
+    system_protocol: { questDoctrine: string[] };
     snapshot: {
       profile: {
         focus: string;
@@ -1476,7 +1492,8 @@ test('daily quest planning payload sends a balanced goal mix', () => {
       };
       quest_mix: {
         focus: string;
-        sideGoals: string[];
+        explicitGoals: string[];
+        slots: string[];
         rule: string;
       };
     };
@@ -1486,12 +1503,175 @@ test('daily quest planning payload sends a balanced goal mix', () => {
   assert.equal(payload.snapshot.profile.focus, 'Post on Tiktok consistently.');
   assert.deepEqual(payload.snapshot.profile.goals, ['Learn JavaScript', 'Becoming fit']);
   assert.equal(payload.snapshot.quest_mix.focus, 'Post on Tiktok consistently.');
-  assert.deepEqual(payload.snapshot.quest_mix.sideGoals, ['Learn JavaScript', 'Becoming fit']);
-  assert.ok(payload.snapshot.quest_mix.rule.includes('2 focus quests'));
-  assert.ok(payload.snapshot.quest_mix.rule.includes('1 side-goal quest'));
-  assert.ok(payload.event?.summary.includes('quest mix'));
+  assert.deepEqual(payload.snapshot.quest_mix.explicitGoals, ['Learn JavaScript', 'Becoming fit']);
+  assert.deepEqual(payload.snapshot.quest_mix.slots, ['main_gate']);
+  assert.ok(payload.snapshot.quest_mix.rule.includes('exactly one ordinary Main Gate'));
+  assert.ok(payload.event?.summary.includes('one Main Gate'));
   assert.ok(payload.event?.summary.includes('Learn JavaScript'));
   assert.ok(payload.event?.summary.includes('Becoming fit'));
+});
+
+test('daily quest planning payload describes one continuity-first Main Gate', () => {
+  const base = activeState();
+  const state = {
+    ...base,
+    profile: {
+      ...base.profile!,
+      focus: 'Ship Gatebound proof flow',
+      goals: ['Finish the Android release', 'Write launch notes'],
+      dailyMinutes: 35,
+    },
+    quests: [
+      {
+        ...base.quests[0],
+        id: 'older-complete-path',
+        title: 'Old proof flow polish',
+        description: 'Remove friction from proof submission.',
+        status: 'complete' as const,
+        proofReviewedAt: 100,
+      },
+      {
+        ...base.quests[0],
+        id: 'newer-failed-path',
+        title: 'Current Android release path',
+        status: 'failed' as const,
+        proofReviewedAt: 200,
+      },
+    ],
+  };
+  const payload = buildDailyQuestPlanningPayload(state) as unknown as {
+    system_protocol: { questDoctrine: string[] };
+    snapshot: {
+      profile: { focus: string; goals: string[]; dailyMinutes: number };
+      quest_mix: { slots: string[]; rule: string; priority: string[] };
+      recent_quests: Array<{ title: string; status: string }>;
+    };
+    event: { summary: string } | null;
+  };
+
+  assert.equal(payload.snapshot.profile.dailyMinutes, 35);
+  assert.equal(payload.system_protocol.questDoctrine.some((rule) => /side|body|weak-stat/i.test(rule)), false);
+  assert.deepEqual(payload.snapshot.quest_mix.slots, ['main_gate']);
+  assert.equal(payload.snapshot.quest_mix.rule.includes('side-goal'), false);
+  assert.equal(payload.snapshot.quest_mix.rule.includes('weak-stat'), false);
+  assert.deepEqual(payload.snapshot.quest_mix.priority, ['unfinished_or_recent_path', 'primary_focus', 'explicit_goal', 'recent_patterns', 'fallback']);
+  assert.equal(payload.snapshot.recent_quests[0].title, 'Current Android release path');
+  assert.ok(payload.event?.summary.includes('one Main Gate'));
+});
+
+test('ordinary AI schema and server normalizer enforce exactly one coherent quest', () => {
+  const questsSchema = ordinaryQuestResponseSchema.properties.quests;
+  const verificationSchema = questsSchema.items.properties.verification_requirements;
+  const proofModeSchema = questsSchema.items.properties.proof_policy.properties.mode;
+
+  assert.equal(questsSchema.minItems, 1);
+  assert.equal(questsSchema.maxItems, 1);
+  assert.equal(verificationSchema.minItems, 1);
+  assert.equal(verificationSchema.maxItems, 1);
+  assert.equal((proofModeSchema.enum as readonly string[]).includes('mixed'), false);
+
+  const normalized = normalizeGeneratedOrdinaryQuests({
+    quests: [
+      {
+        title: 'Review proof flow',
+        description: 'Write down the three most annoying proof-flow steps.',
+        verification_requirements: ['Upload a screenshot.', 'Add a note.', 'Run a timer.'],
+        proof_policy: {
+          mode: 'mixed',
+          noteRequired: true,
+          attachmentRequired: true,
+          timerRequired: true,
+          reviewMode: 'strict',
+        },
+      },
+      {
+        title: 'Filler quest',
+        description: 'This second quest must be discarded.',
+        verification_requirements: ['Done when filler is complete.'],
+        proof_policy: { mode: 'self_check' },
+      },
+    ],
+  });
+
+  assert.equal(normalized.length, 1);
+  assert.equal(normalized[0].title, 'Review proof flow');
+  assert.deepEqual(normalized[0].proof_policy, {
+    mode: 'note',
+    noteRequired: true,
+    attachmentRequired: false,
+    timerRequired: false,
+    reviewMode: 'coach',
+  });
+  assert.equal(normalized[0].verification_requirements.length, 1);
+  assert.ok(normalized[0].verification_requirements[0].startsWith('Done when'));
+  assert.equal(/screenshot|timer|required note/i.test(normalized[0].verification_requirements[0]), false);
+});
+
+test('ordinary normalizer never derives a completion criterion from proof directives', () => {
+  const [normalized] = normalizeGeneratedOrdinaryQuests({
+    quests: [{
+      title: 'Finish the release checkpoint',
+      description: 'Upload a screenshot after finishing the release checkpoint.',
+      verification_requirements: ['Attach a photo and add a note.'],
+      proof_policy: {
+        mode: 'mixed',
+        noteRequired: true,
+        attachmentRequired: true,
+        timerRequired: false,
+        reviewMode: 'strict',
+      },
+    }],
+  });
+
+  assert.equal(normalized.verification_requirements[0], 'Done when finish the release checkpoint is complete.');
+  assert.equal(/upload|attach|screenshot|photo|note/i.test(normalized.verification_requirements[0]), false);
+});
+
+test('remote and client boundaries keep only the first newly generated Main Gate', () => {
+  const generated = [
+    { id: 'main-gate' },
+    { id: 'old-edge-filler-1' },
+    { id: 'old-edge-filler-2' },
+  ];
+
+  assert.deepEqual(takeGeneratedMainGate(generated), [{ id: 'main-gate' }]);
+});
+
+test('Edge payload recency handles snake-case and legacy quest timestamps', () => {
+  const sorted = sortQuestRecordsByRecency([
+    { id: 'old-array-first', proof_reviewed_at: '2026-07-10T00:00:00.000Z' },
+    { id: 'newest', proofReviewedAt: new Date('2026-07-12T00:00:00.000Z').getTime() },
+    { id: 'middle', due_at: '2026-07-11T00:00:00.000Z' },
+  ]);
+
+  assert.deepEqual(sorted.map((quest) => quest.id), ['newest', 'middle', 'old-array-first']);
+});
+
+test('ordinary server proof policies allow only their single configured signal', () => {
+  const cases = [
+    ['self_check', false, false, false, 'auto_accept'],
+    ['note', true, false, false, 'coach'],
+    ['timer', false, false, true, 'coach'],
+    ['photo', false, true, false, 'coach'],
+    ['screenshot', false, true, false, 'coach'],
+  ] as const;
+
+  for (const [mode, noteRequired, attachmentRequired, timerRequired, reviewMode] of cases) {
+    const [quest] = normalizeGeneratedOrdinaryQuests({
+      quests: [{
+        title: `${mode} quest`,
+        description: 'Finish one concrete action.',
+        verification_requirements: ['Done when the concrete action is finished.'],
+        proof_policy: { mode, noteRequired, attachmentRequired, timerRequired, reviewMode },
+      }],
+    });
+    const policy = quest.proof_policy;
+    const requiredSignals = [policy.noteRequired, policy.attachmentRequired, policy.timerRequired].filter(Boolean).length;
+
+    assert.equal(policy.mode, mode);
+    assert.equal(policy.reviewMode, reviewMode);
+    assert.equal(requiredSignals, mode === 'self_check' ? 0 : 1);
+  }
 });
 
 test('proof review normalizes quality and next proof guidance', () => {
@@ -1641,6 +1821,23 @@ test('local proof review accepts plausible ordinary proof but keeps strict boss 
   assert.equal(locallyCompleted.quests[0].status, 'complete');
   assert.equal(missingBossPhoto.decision, 'needs_more_evidence');
   assert.equal(completeBoss.decision, 'accepted');
+});
+
+test('self-check quests auto-accept locally without proof fields', () => {
+  const policy = normalizeQuestProofPolicy({
+    mode: 'self_check',
+    noteRequired: false,
+    attachmentRequired: false,
+    timerRequired: false,
+    reviewMode: 'auto_accept',
+  });
+  const form = buildProofFormModel(policy, {});
+  const review = reviewProofLocally(policy, {});
+
+  assert.equal(form.canSubmit, true);
+  assert.equal(form.primaryActionLabel, 'CONFIRM COMPLETE');
+  assert.equal(review.decision, 'accepted');
+  assert.equal(review.missingRequired.length, 0);
 });
 
 test('accepted proof completes exactly once', () => {
@@ -2681,7 +2878,7 @@ test('initializeProfileWithQuests accepts AI quest text while local code owns th
     assert.equal(state.quests[0].statKey, 'INT');
     assert.equal(state.quests[0].xpReward, 120);
     assert.equal(state.quests[0].dueAt, startedAt + 24 * 60 * 60 * 1000);
-    assert.equal(state.logs[0].text.includes('System quests created'), true);
+    assert.equal(state.logs[0].text.includes('System Gate created'), true);
   } finally {
     Date.now = originalNow;
   }
@@ -2739,7 +2936,7 @@ test('regenerateQuests can anchor an auto cycle to the gate open time', () => {
   }
 });
 
-test('local quest library varies early cycles while staying deterministic', () => {
+test('local Main Gate varies by cycle while staying deterministic and single-signal', () => {
   const originalNow = Date.now;
   const startedAt = new Date('2026-05-17T20:00:00+07:00').getTime();
   Date.now = () => startedAt;
@@ -2767,19 +2964,19 @@ test('local quest library varies early cycles while staying deterministic', () =
     const cycleSignatures = earlyCycles.map(signature);
     const repeatedCycleFour = signature(generateCycle(4));
     const allEarlyQuests = earlyCycles.flat();
-    const uniqueStats = new Set(allEarlyQuests.map((quest) => quest.statKey));
-    const proofText = allEarlyQuests.map((quest) => quest.verify.toLowerCase()).join(' ');
     const bossCycle = generateCycle(7);
 
     assert.ok(new Set(cycleSignatures.map((item) => JSON.stringify(item))).size > 1);
     assert.deepEqual(repeatedCycleFour, cycleSignatures[2]);
-    assert.ok(uniqueStats.size >= 5);
-    assert.ok(proofText.includes('note'));
-    assert.ok(proofText.includes('timer'));
-    assert.ok(proofText.includes('photo'));
-    assert.ok(proofText.includes('screenshot'));
+    assert.equal(earlyCycles.every((quests) => quests.length === 1), true);
+    assert.equal(allEarlyQuests.every((quest) => quest.verify.startsWith('Done when')), true);
+    assert.equal(allEarlyQuests.every((quest) => {
+      const policy = quest.proofPolicy!;
+      return [policy.noteRequired, policy.attachmentRequired, policy.timerRequired].filter(Boolean).length <= 1;
+    }), true);
     assert.equal(allEarlyQuests.every((quest) => quest.dueAt - startedAt === base.profile!.dailyMinutes * 60 * 1000), true);
     assert.equal(allEarlyQuests.some((quest) => quest.difficulty === 'boss'), false);
+    assert.equal(bossCycle.filter((quest) => quest.difficulty !== 'boss').length, 1);
     assert.equal(bossCycle.filter((quest) => quest.difficulty === 'boss').length, 1);
   } finally {
     Date.now = originalNow;
@@ -2805,9 +3002,10 @@ test('long-tail local quest arcs rotate weekly after the second week', () => {
   assert.equal(cycle15Arc.week, 3);
   assert.equal(cycle15Arc.cycleInWeek, 1);
   assert.ok(cycle15Arc.name !== cycle22Arc.name);
+  assert.equal(cycle15.length, 1);
   assert.ok(cycle15.some((quest) => quest.arc.includes(cycle15Arc.name)));
   assert.ok(cycle15.some((quest) => quest.reasoning.includes('Week 3, day 1')));
-  assert.ok(cycle15.some((quest) => quest.verify.includes('Weekly arc:')));
+  assert.ok(cycle15.every((quest) => quest.verify.startsWith('Done when')));
   assert.equal(cycle15.every((quest) => {
     if (quest.difficulty === 'easy') return quest.xpReward >= 50 && quest.xpReward <= 110 && quest.stake >= 1 && quest.stake <= 4;
     if (quest.difficulty === 'normal') return quest.xpReward >= 80 && quest.xpReward <= 150 && quest.stake >= 1 && quest.stake <= 4;
@@ -2816,7 +3014,7 @@ test('long-tail local quest arcs rotate weekly after the second week', () => {
   }), true);
 });
 
-test('long-tail repeated-failure event creates a deterministic recovery signal', () => {
+test('long-tail failure memory resizes the focus path without creating weak-stat filler', () => {
   const base = activeState();
   const memory = {
     strongestStat: 'INT' as const,
@@ -2838,10 +3036,231 @@ test('long-tail repeated-failure event creates a deterministic recovery signal',
 
   assert.equal(eventBeforeLongTail, undefined);
   assert.equal(event?.statKey, 'VIT');
-  assert.equal(drafts[0].statKey, 'VIT');
-  assert.ok(drafts[0].reasoning.includes('Repeated failure event'));
-  assert.ok(drafts[0].verify.includes('Repeated failure check'));
+  assert.equal(drafts.length, 1);
+  assert.equal(drafts[0].statKey === 'VIT', false);
+  assert.ok(drafts[0].reasoning.includes(base.profile!.focus));
+  assert.ok(drafts[0].verify.startsWith('Done when'));
   assert.equal(drafts[0].difficulty === 'boss', false);
+});
+
+test('local fallback creates one focus-linked Main Gate with one proof signal', () => {
+  const base = activeState();
+  const drafts = buildLocalQuestDrafts({
+    profile: {
+      ...base.profile!,
+      focus: 'Ship Gatebound proof flow',
+      goals: ['Finish the Android release', 'Unrelated fitness target', 'Unrelated social target'],
+      dailyMinutes: 30,
+    },
+    stats: base.stats.map((stat) => stat.key === 'VIT' ? { ...stat, value: 1 } : stat),
+    cycle: 3,
+    questCount: 4,
+    recentPath: 'Proof flow polish',
+    memory: {
+      weakestStat: 'VIT',
+      repeatedFailures: ['VIT'],
+      avoidedQuestStats: ['VIT'],
+      motivatingTone: 'recovery',
+    },
+  });
+
+  assert.equal(drafts.length, 1);
+  assert.equal(drafts[0].difficulty === 'boss', false);
+  assert.equal(drafts[0].statKey === 'VIT', false);
+  assert.ok(`${drafts[0].description} ${drafts[0].reasoning}`.includes('Proof flow polish'));
+  assert.equal(`${drafts[0].description} ${drafts[0].reasoning}`.includes('Unrelated fitness target'), false);
+  assert.equal(`${drafts[0].description} ${drafts[0].reasoning}`.includes('Unrelated social target'), false);
+  assert.equal(drafts[0].proofTypes.length, 1);
+  assert.ok(drafts[0].verify.startsWith('Done when'));
+});
+
+test('ordinary local completion criteria omit proof-choice instructions', () => {
+  const base = activeState();
+  const proofCheck = Array.from({ length: 40 }, (_, index) => buildLocalQuestDrafts({
+    profile: {
+      ...base.profile!,
+      focus: 'Review proof quality',
+      goals: [],
+    },
+    stats: base.stats,
+    cycle: index + 2,
+  }).find((quest) => quest.title === 'Proof Check')).find(Boolean);
+
+  assert.ok(proofCheck);
+  assert.equal(/screenshot|photo|note|timer/i.test(proofCheck?.verify ?? ''), false);
+});
+
+test('scheduled Boss Gates preserve legacy focus and proof priority', () => {
+  const base = activeState();
+  const drafts = buildLocalQuestDrafts({
+    profile: {
+      ...base.profile!,
+      focus: 'Ship Gatebound proof flow',
+      goals: ['Finish the Android release'],
+      proofStyle: 'timer',
+    },
+    stats: base.stats,
+    cycle: 7,
+    recentPath: 'Recent ordinary continuation',
+    memory: {
+      strongestStat: 'INT',
+      preferredProofTypes: ['screenshot'],
+    },
+  });
+  const boss = drafts.find((quest) => quest.difficulty === 'boss');
+
+  assert.ok(boss);
+  assert.deepEqual(boss?.proofTypes, ['screenshot', 'timer', 'note']);
+  assert.ok(boss?.description.includes('Ship Gatebound proof flow'));
+  assert.equal(`${boss?.description} ${boss?.reasoning}`.includes('Recent ordinary continuation'), false);
+});
+
+test('new local cycles contain one ordinary Main Gate and preserve scheduled Boss Gates', () => {
+  const base = activeState();
+  const generateAfter = (questCycle: number) => regenerateQuests({
+    ...base,
+    questCycle,
+    quests: [{ ...base.quests[0], title: 'Current proof path', status: 'complete' as const }],
+  });
+  const ordinaryCycle = generateAfter(2);
+  const bossCycle = generateAfter(6);
+
+  assert.equal(ordinaryCycle.quests.length, 1);
+  assert.equal(ordinaryCycle.quests[0].difficulty === 'boss', false);
+  assert.equal(bossCycle.quests.filter((quest) => quest.difficulty !== 'boss').length, 1);
+  assert.equal(bossCycle.quests.filter((quest) => quest.difficulty === 'boss').length, 1);
+});
+
+test('regenerateQuests continues the newest resolved path regardless of array order', () => {
+  const base = activeState();
+  const older = {
+    ...base.quests[0],
+    id: 'older-resolved-path',
+    title: 'Old proof cleanup',
+    status: 'complete' as const,
+    proofReviewedAt: 100,
+  };
+  const newer = {
+    ...base.quests[0],
+    id: 'newer-resolved-path',
+    title: 'Current Android release path',
+    description: 'Finish the signed Android release candidate.',
+    status: 'failed' as const,
+    proofReviewedAt: 200,
+  };
+  const next = regenerateQuests({
+    ...base,
+    quests: [older, newer],
+  });
+  const ordinary = next.quests.find((quest) => quest.difficulty !== 'boss');
+
+  assert.ok(ordinary);
+  assert.ok(`${ordinary?.description} ${ordinary?.reasoning}`.includes(newer.title));
+  assert.ok(`${ordinary?.description} ${ordinary?.reasoning}`.includes(newer.description));
+  assert.equal(`${ordinary?.description} ${ordinary?.reasoning}`.includes(older.title), false);
+});
+
+test('failQuest stamps the real resolution time used by the next continuity path', () => {
+  const originalNow = Date.now;
+  const failedAt = new Date('2026-07-15T09:00:00.000Z').getTime();
+  Date.now = () => failedAt;
+
+  try {
+    const base = activeState();
+    const older = {
+      ...base.quests[0],
+      id: 'older-completed-path',
+      title: 'Old completed path',
+      status: 'complete' as const,
+      proofReviewedAt: failedAt - 60_000,
+    };
+    const justFailed = {
+      ...base.quests[0],
+      id: 'just-failed-path',
+      title: 'Repair Android release signing',
+      description: 'Resolve the current release signing blocker.',
+      status: 'pending' as const,
+      dueAt: failedAt + 60_000,
+    };
+    const failed = failQuest({ ...base, quests: [older, justFailed] }, justFailed.id);
+    const resolved = failed.quests.find((quest) => quest.id === justFailed.id);
+    const next = regenerateQuests(failed, failedAt + 1);
+    const ordinary = next.quests.find((quest) => quest.difficulty !== 'boss');
+
+    assert.equal(resolved?.proofReviewedAt, failedAt);
+    assert.ok(`${ordinary?.description} ${ordinary?.reasoning}`.includes(justFailed.title));
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test('runDailyReset stamps overdue quests with their durable resolution time', () => {
+  const base = activeState();
+  const resetAt = new Date('2026-07-15T10:00:00.000Z').getTime();
+  const reset = runDailyReset({
+    ...base,
+    quests: [
+      {
+        ...base.quests[0],
+        id: 'older-completed-path',
+        status: 'complete' as const,
+        proofReviewedAt: resetAt - 60_000,
+      },
+      {
+        ...base.quests[0],
+        id: 'overdue-path',
+        title: 'Recover the missed release gate',
+        status: 'pending' as const,
+        dueAt: resetAt - 1,
+      },
+    ],
+  }, resetAt);
+
+  assert.equal(reset.quests.find((quest) => quest.id === 'overdue-path')?.proofReviewedAt, resetAt);
+});
+
+test('historical multi-quest saves remain intact after normalization', () => {
+  const base = activeState();
+  const historicalQuests = Array.from({ length: 4 }, (_, index) => ({
+    ...base.quests[index % base.quests.length],
+    id: `historical-${index + 1}`,
+    status: index === 0 ? 'pending' as const : 'complete' as const,
+  }));
+  const restored = normalizeSavedState({ ...base, quests: historicalQuests });
+
+  assert.equal(restored.quests.length, 4);
+  assert.deepEqual(restored.quests.map((quest) => quest.id), historicalQuests.map((quest) => quest.id));
+});
+
+test('one-Main-Gate clear, reset, REROLL, and BREAKDOWN mechanics remain valid', () => {
+  const base = activeState();
+  const oneQuestState = {
+    ...base,
+    quests: [{ ...base.quests[0], status: 'pending' as const }],
+    skills: base.skills.map((skill) =>
+      skill.key === 'REROLL' || skill.key === 'BREAKDOWN'
+        ? { ...skill, unlocked: true, level: 1, cooldownUntil: null }
+        : skill,
+    ),
+    mp: 100,
+  };
+  const cleared = completeWithProof(oneQuestState, oneQuestState.quests[0].id);
+  const rerolled = useSkill(oneQuestState, 'REROLL', oneQuestState.quests[0].id, 1000);
+  const brokenDown = useSkill(oneQuestState, 'BREAKDOWN', oneQuestState.quests[0].id, 1000);
+  const resetAt = oneQuestState.quests[0].dueAt + 1;
+  const reset = runDailyReset({
+    ...oneQuestState,
+    quests: [{ ...oneQuestState.quests[0], dueAt: resetAt - 1 }],
+  }, resetAt);
+
+  assert.equal(cleared.completedCycles, oneQuestState.completedCycles + 1);
+  assert.equal(cleared.dailyStreak, oneQuestState.dailyStreak + 1);
+  assert.equal(rerolled.quests.length, 1);
+  assert.ok(rerolled.quests[0].id.includes('-reroll-'));
+  assert.equal(brokenDown.quests.length, 1);
+  assert.ok((brokenDown.quests[0].breakdown?.length ?? 0) > 0);
+  assert.equal(reset.quests.length, 1);
+  assert.equal(reset.quests[0].status, 'failed');
 });
 
 test('REROLL preserves the current quest cycle deadline', () => {
@@ -3008,7 +3427,7 @@ test('TIME_EXTEND closes overdue pending quests instead of rescuing them', () =>
     ),
     quests: [
       { ...base.quests[0], id: 'overdue', dueAt: now - 1 },
-      { ...base.quests[1], id: 'future', dueAt: now + 60 * 60 * 1000 },
+      { ...base.quests[0], id: 'future', dueAt: now + 60 * 60 * 1000 },
     ],
   };
 
@@ -3102,22 +3521,23 @@ test('early progression requires more than two normal quests to reach level 2', 
   assert.equal(calculateLevel(220), 1);
   assert.equal(calculateLevel(320), 2);
 
-  const base = activeState();
+  const base = withQuestCopies(activeState(), 2);
   const twoQuestState = completeWithProof(completeWithProof(base, base.quests[0].id), base.quests[1].id);
 
   assert.equal(twoQuestState.level, 1);
 });
 
-test('a full starter cycle reaches level 2 but not level 3', () => {
+test('one Main Gate advances starter XP without changing level thresholds', () => {
   const base = activeState();
   const completed = base.quests.reduce((state, quest) => completeWithProof(state, quest.id), base);
 
-  assert.equal(completed.level, 2);
-  assert.equal(completed.pendingAllocation?.level, 2);
+  assert.equal(completed.level, 1);
+  assert.ok(completed.xp > base.xp);
+  assert.equal(completed.pendingAllocation, null);
 });
 
 test('System reward skills are passive and cannot be activated without handlers', () => {
-  const base = activeState();
+  const base = withQuestCopies(activeState(), 2);
   const rewarded = completeWithProof(completeWithProof(base, base.quests[0].id), base.quests[1].id);
   const systemSkill = rewarded.skills.find((skill) => skill.key === 'SYS_SKILL_PROOF_SENSE');
 

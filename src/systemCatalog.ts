@@ -220,7 +220,7 @@ export const defaultTitles: Title[] = [
     name: 'NIGHT HUNTER',
     icon: '◐',
     unlocked: false,
-    desc: 'Granted by completing late-night quest sets.',
+    desc: 'Granted by completing late-night Gates.',
     effect: 'Identity title. Marks late-cycle momentum; no stat mutation in v1.',
     effectType: 'identity',
     origin: 'core',
@@ -268,9 +268,9 @@ export const titleDropPools: Array<{
     id: 'CYCLE_CLEAR',
     shouldDrop: (state: GameState) => state.completedCycles >= 1,
     titles: [
-      { name: 'CYCLE BREAKER', icon: '⬡', desc: 'Granted for finishing a full daily quest set.', effect: 'Daily completion becomes an important reward signal.' },
+      { name: 'CYCLE BREAKER', icon: '⬡', desc: 'Granted for finishing a full daily Gate.', effect: 'Daily completion becomes an important reward signal.' },
       { name: 'DAWN OPERATOR', icon: '☼', desc: 'The first complete loop stabilized your operating pattern.', effect: 'Future quests lean toward repeatable routines.' },
-      { name: 'FOUNDATION HUNTER', icon: '◆', desc: 'Your first basic quest set was completed.', effect: 'Early progress becomes easier to notice.' },
+      { name: 'FOUNDATION HUNTER', icon: '◆', desc: 'Your first basic Gate was completed.', effect: 'Early progress becomes easier to notice.' },
     ],
   },
   {

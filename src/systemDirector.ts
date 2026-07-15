@@ -16,10 +16,14 @@ import {
   type SystemProtocolPatch,
 } from './system';
 import { buildPhoneCapabilityAiContext } from './phoneCapabilities';
+import { sortQuestsByRecency } from './questRecency';
 
 export function buildCompactAiPayload(state: GameState, task: AiPayloadTask, event?: AiPayloadEvent) {
   const context = buildSystemContext(state);
   const pendingQuests = state.quests.filter((quest) => quest.status === 'pending');
+  const recentQuests = sortQuestsByRecency(
+    state.quests.filter((quest) => quest.status !== 'pending'),
+  ).slice(0, 3);
   const now = Date.now();
   const snapshot = {
     rank: state.rank,
@@ -38,7 +42,8 @@ export function buildCompactAiPayload(state: GameState, task: AiPayloadTask, eve
       goals: context.profile.goals.slice(0, 3),
       pressure: context.profile.pressureLevel,
       proof: context.profile.proofStyle,
-      dailyCycleHours: 24,
+      dailyMinutes: context.profile.dailyMinutes,
+      dailyCycleHours: Math.max(1, Math.min(24, Math.ceil(context.profile.dailyMinutes / 60))),
     },
     stats: state.stats.map((stat) => ({
       key: stat.key,
@@ -52,6 +57,14 @@ export function buildCompactAiPayload(state: GameState, task: AiPayloadTask, eve
       difficulty: quest.difficulty,
       dueInMinutes: Math.max(0, Math.ceil((quest.dueAt - now) / 60000)),
       proof: quest.verify,
+    })),
+    recent_quests: recentQuests.map((quest) => ({
+      id: quest.id,
+      title: quest.title.slice(0, 80),
+      description: quest.description.slice(0, 120),
+      status: quest.status,
+      stat: quest.statKey,
+      difficulty: quest.difficulty,
     })),
     memory: {
       bestCompletionHour: state.aiMemory.bestCompletionHour,
@@ -163,8 +176,8 @@ export function createFallbackSystemDirective(state: GameState, eventType: Syste
     quest_completed: {
       notificationTitle: 'QUEST RESULT',
       systemMessage: `${protocol.playerClass} proof accepted. ${protocol.currentArc} stays active until the daily quests are done.`,
-      nextAction: nextQuest ? `Open ${nextQuest.title}.` : 'Create or wait for the next quest set.',
-      unlockHint: pendingCount > 0 ? `${pendingCount} quest(s) remain today.` : 'Finishing daily sets can unlock future titles.',
+      nextAction: nextQuest ? `Open ${nextQuest.title}.` : 'Create or wait for the next Main Gate.',
+      unlockHint: pendingCount > 0 ? `${pendingCount} quest(s) remain today.` : 'Finishing daily Gates can unlock future titles.',
     },
     level_up: {
       notificationTitle: 'LEVEL UP READY',

@@ -56,6 +56,8 @@ export type LocalQuestContext = {
   profile: LocalQuestProfile;
   cycle: number;
   stats: LocalQuestStat[];
+  recentPath?: string;
+  recentPathDescription?: string;
   memory?: LocalQuestMemory;
   introCycle?: boolean;
   questCount?: number;

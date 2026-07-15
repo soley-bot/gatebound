@@ -1,12 +1,16 @@
 import { corsHeaders, createServiceClient, jsonResponse, requireAiAccess, toSystemErrorMessage } from '../_shared/http.ts';
 import { callAiJson, getProviderDefaults } from '../_shared/ai-provider.ts';
 import { buildCompactSystemPayload, normalizeClientSystemPayload } from '../_shared/system-payload.ts';
-import { goalSources, isGoalSource, type GoalSource } from '../_shared/quest-mix.ts';
+import { isGoalSource } from '../_shared/quest-mix.ts';
+import {
+  normalizeGeneratedOrdinaryQuests,
+  normalizeOrdinaryQuest,
+  ordinaryQuestResponseSchema,
+} from '../_shared/ordinary-quest-contract.ts';
 
 const statKeys = ['STR', 'AGI', 'VIT', 'INT', 'SNS', 'CHA'] as const;
 const skillFocusKeys = ['REROLL', 'SHIELD', 'OVERDRIVE', 'TIME_EXTEND', 'BREAKDOWN'] as const;
 const rewardStyles = ['balanced', 'power', 'guard', 'rush', 'focus', 'social'] as const;
-const proofModes = ['self_check', 'note', 'timer', 'photo', 'screenshot', 'mixed'] as const;
 
 type StatKey = typeof statKeys[number];
 type SkillFocusKey = typeof skillFocusKeys[number];
@@ -18,73 +22,6 @@ type RewardProfile = {
   title_signal: string;
   reward_style: RewardStyle;
   reason: string;
-};
-
-const rewardProfileSchema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['stat_allocation', 'skill_focus', 'title_signal', 'reward_style', 'reason'],
-  properties: {
-    stat_allocation: {
-      type: 'object',
-      additionalProperties: false,
-      required: statKeys,
-      properties: Object.fromEntries(statKeys.map((key) => [key, {
-        type: 'integer',
-        minimum: 0,
-        maximum: 2,
-      }])),
-    },
-    skill_focus: { type: 'string', enum: skillFocusKeys },
-    title_signal: { type: 'string' },
-    reward_style: { type: 'string', enum: rewardStyles },
-    reason: { type: 'string' },
-  },
-};
-
-const proofPolicySchema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['mode', 'noteRequired', 'attachmentRequired', 'timerRequired', 'reviewMode'],
-  properties: {
-    mode: { type: 'string', enum: proofModes },
-    noteRequired: { type: 'boolean' },
-    attachmentRequired: { type: 'boolean' },
-    timerRequired: { type: 'boolean' },
-    reviewMode: { type: 'string', enum: ['auto_accept', 'coach'] },
-  },
-};
-
-const questSchema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['quests', 'system_log'],
-  properties: {
-    system_log: { type: 'string' },
-    quests: {
-      type: 'array',
-      minItems: 4,
-      maxItems: 5,
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['title', 'description', 'stat_key', 'difficulty', 'xp_reward', 'stake', 'verification_requirements', 'proof_policy', 'ai_reasoning', 'reward_profile', 'goal_source'],
-        properties: {
-          title: { type: 'string' },
-          description: { type: 'string' },
-          goal_source: { type: 'string', enum: goalSources },
-          stat_key: { type: 'string', enum: statKeys },
-          difficulty: { type: 'string', enum: ['easy', 'normal', 'hard'] },
-          xp_reward: { type: 'integer' },
-          stake: { type: 'integer' },
-          verification_requirements: { type: 'array', items: { type: 'string' } },
-          proof_policy: proofPolicySchema,
-          ai_reasoning: { type: 'string' },
-          reward_profile: rewardProfileSchema,
-        },
-      },
-    },
-  },
 };
 
 const xpRanges = {
@@ -172,17 +109,14 @@ function shouldUseAwakeningQuestPlan(profile: Record<string, unknown>, payload: 
 function buildQuestPlanInstructions(useAwakeningPlan: boolean) {
   if (useAwakeningPlan) {
     return [
-      'This is an awakening/low-history quest cycle. Keep schema shape the same, but make the work tiny.',
-      'Return exactly 4 quests: 2 easy micro-action quests, 1 easy setup or reflection quest, and 1 clearly optional easy stretch quest.',
-      'Do not generate hard quests in awakening mode. Use normal only if the payload contains a concrete goal that can be done in 15 minutes or less.',
-      'Each awakening quest should take 5 to 15 minutes, have one clear action, and require only one proof item.',
-      'Do not assign four full chores, long cleaning sessions, full workouts, study marathons, or multi-step life admin.',
-      'The optional stretch quest should feel safe to skip and should say optional in the title or description.',
-      'System log should frame this as first signal gathering, not a full daily load.',
+      'This is an awakening or low-history cycle. Return one easy Main Gate that takes 5 to 15 minutes.',
+      'Use the focus or one concrete explicit goal. Ask for one tiny real action with one visible outcome.',
+      'Do not generate hard difficulty, a stretch quest, a generic reflection, or a multi-step life-admin task.',
+      'The system log should frame this Main Gate as first signal gathering, not a full daily load.',
     ].join(' ');
   }
 
-  return 'Generate 3 normal daily quests and 1 optional hard quest tied to the current path.';
+  return 'Return exactly one ordinary Main Gate sized to snapshot.profile.dailyMinutes. Use hard difficulty only for genuinely substantial work that still fits this cycle; pressure level alone never makes a quest hard.';
 }
 
 function clampText(input: unknown, fallback: string, maxLength: number) {
@@ -246,52 +180,26 @@ function normalizeRewardProfile(input: unknown, quest: Record<string, unknown>):
   };
 }
 
-function normalizeProofPolicy(input: unknown) {
-  const raw = input && typeof input === 'object' && !Array.isArray(input)
-    ? input as Record<string, unknown>
-    : {};
-  const mode = proofModes.includes(raw.mode as typeof proofModes[number])
-    ? raw.mode as typeof proofModes[number]
-    : 'note';
-  const defaults = {
-    noteRequired: mode === 'note',
-    attachmentRequired: mode === 'photo' || mode === 'screenshot',
-    timerRequired: mode === 'timer',
-  };
-  const noteRequired = typeof raw.noteRequired === 'boolean' ? raw.noteRequired : defaults.noteRequired;
-  const attachmentRequired = typeof raw.attachmentRequired === 'boolean' ? raw.attachmentRequired : defaults.attachmentRequired;
-  const timerRequired = typeof raw.timerRequired === 'boolean' ? raw.timerRequired : defaults.timerRequired;
-  const hasRequiredSignal = noteRequired || attachmentRequired || timerRequired || mode === 'self_check';
-
-  return {
-    mode,
-    noteRequired: hasRequiredSignal ? noteRequired : true,
-    attachmentRequired,
-    timerRequired,
-    reviewMode: mode === 'self_check' && raw.reviewMode === 'auto_accept' ? 'auto_accept' : 'coach',
-  };
-}
-
 function clampQuest(quest: Record<string, unknown>): Record<string, unknown> & {
   difficulty: keyof typeof xpRanges;
   xp_reward: number;
   stake: number;
   reward_profile: RewardProfile;
 } {
-  const rawDifficulty = String(quest.difficulty);
+  const normalizedQuest = normalizeOrdinaryQuest(quest);
+  const rawDifficulty = String(normalizedQuest.difficulty);
   const difficulty = rawDifficulty === 'easy' || rawDifficulty === 'normal' || rawDifficulty === 'hard'
     ? rawDifficulty
     : 'normal';
   const range = xpRanges[difficulty] ?? xpRanges.normal;
 
   return {
-    ...quest,
+    ...normalizedQuest,
     difficulty,
-    xp_reward: Math.max(range.min, Math.min(range.max, Number(quest.xp_reward))),
-    stake: Math.max(1, Math.min(10, Number(quest.stake))),
-    goal_source: isGoalSource(quest.goal_source) ? quest.goal_source : 'focus',
-    proof_policy: normalizeProofPolicy(quest.proof_policy),
-    reward_profile: normalizeRewardProfile(quest.reward_profile, quest),
+    xp_reward: Math.max(range.min, Math.min(range.max, Number(normalizedQuest.xp_reward))),
+    stake: Math.max(1, Math.min(10, Number(normalizedQuest.stake))),
+    goal_source: isGoalSource(normalizedQuest.goal_source) ? normalizedQuest.goal_source : 'focus',
+    reward_profile: normalizeRewardProfile(normalizedQuest.reward_profile, normalizedQuest),
   };
 }
 
@@ -336,7 +244,7 @@ Deno.serve(async (req) => {
     const clientPayload = normalizeClientSystemPayload(body.payload, 'generate_quests');
     const payload = clientPayload ?? buildCompactSystemPayload('generate_quests', profile, {
       type: 'quest_cycle_requested',
-      summary: 'Generate the next compact daily quest set from the active System setup.',
+      summary: 'Generate one compact Main Gate from the active System setup.',
     });
     const useAwakeningPlan = shouldUseAwakeningQuestPlan(profile, payload);
     const generated = await callAiJson({
@@ -345,24 +253,31 @@ Deno.serve(async (req) => {
         'You are THE SYSTEM, a cold but safe self-improvement RPG engine.',
         'Use only the compact System payload. Do not ask for raw logs or full history.',
         'Follow the user-specific System setup: class, current path, hidden trial, rank path, proof rules, voice, and compact memory.',
-        'Use the focus as the main path, but include sub-goals from snapshot.profile.goals when assigning quest variety. Do not collapse every quest into only the focus if sub-goals exist.',
-        'Follow snapshot.quest_mix when present: create 2 focus quests, 1 side-goal quest from sideGoals, and 1 body or weak-stat quest for a 4 quest cycle. The optional hard quest may be a focus quest or rotate through a side goal. Set goal_source to match the slot used.',
-        'Use memory to explain why each quest exists: best completion time, repeated failed stat, preferred quest stat, blocker, and proof trend when available.',
+        'Return exactly one ordinary Main Gate: the smallest meaningful action the user can complete today that genuinely advances the current path.',
+        'Choose continuity in this order: unfinished active quest, most relevant recent quest, primary focus, one relevant explicit goal, recent completion or failure patterns, then a conservative focus-linked fallback.',
+        'Use snapshot.active_quests and snapshot.recent_quests before inventing novel work. Set goal_source to active_path, focus, explicit_goal, or fallback to match the source actually used.',
+        'Memory may resize or clarify the action. Never create an unrelated weak-stat, body, wellness, or RPG-balancing chore.',
         buildQuestPlanInstructions(useAwakeningPlan),
-        'Every ai_reasoning must be one short phone-readable reason beginning with Assigned because.',
+        'The Main Gate must contain one clear action, one meaningful outcome, and no bundled checklist, broad aspiration, full project, vague reflection, or generic filler.',
+        'Return exactly one concise verification_requirements item beginning with Done when. It describes what makes the action complete, not how proof is submitted.',
+        'Every ai_reasoning must be one short phone-readable reason beginning with Assigned because and must name the continuity or focus signal used.',
         'Use simple English for quest titles, descriptions, proof instructions, reasons, and logs. Avoid hard words like calibration, protocol, artifact, directive, transmission, operator, and objective.',
-        'Give each ordinary quest one primary proof mode through proof_policy: self_check, note, timer, photo, screenshot, or mixed only when two explicit fields are truly needed. Keep reviewMode coach except self_check may auto_accept. Phrase one short verification instruction that matches the structured policy.',
+        'Choose exactly one primary proof mode. self_check requires no fields and uses auto_accept. note requires only note and uses coach. timer requires only timer and uses coach. photo or screenshot requires only attachment and uses coach. Never use mixed or strict.',
+        'Use photo or screenshot only for an inherently visual result, timer only when sustained time is the task, note when a short result description is useful, and self_check when extra proof would be pointless.',
         'No shame, medical diagnosis, dangerous fitness advice, money penalties, device locks, or extreme punishments.',
         'Respect XP ranges: easy 40-70, normal 80-140, hard 150-240. Boss quests are generated only by deterministic app code; never return boss difficulty from this function.',
         'For every quest, return reward_profile. The System may choose reward_profile fields only inside this strict flavor contract: stat_allocation has STR, AGI, VIT, INT, SNS, CHA integers from 0 to 2 and should total 3 as a recommended growth profile; skill_focus is one of REROLL, SHIELD, OVERDRIVE, TIME_EXTEND, BREAKDOWN; title_signal is a short phone-readable phrase; reward_style is one of balanced, power, guard, rush, focus, social; reason is one short phone-readable reason.',
         'Return xp_reward and reward_profile only as System suggestions within the schema; deterministic app code clamps XP and owns deadlines, rewards, rank, penalties, cooldowns, skill costs, skill unlock requirements, title unlock requirements, stat totals, quest completion, and proof acceptance.',
       ].join(' '),
       input: payload,
-      schema: questSchema,
+      schema: ordinaryQuestResponseSchema,
     });
     await auth.logAiSuccess(aiModel);
 
-    const quests = (generated.quests as Array<Record<string, unknown>>).map(clampQuest);
+    const quests = normalizeGeneratedOrdinaryQuests(generated).map(clampQuest);
+    if (quests.length !== 1) {
+      throw new Error('AI returned no usable Main Gate.');
+    }
     const service = createServiceClient();
     const resetAt = nextCycleDeadline(profile.daily_minutes);
     const cycleDate = resetAt.toISOString().slice(0, 10);

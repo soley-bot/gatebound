@@ -46,27 +46,21 @@ function test(name: string, fn: () => void) {
 }
 
 test('gate trial builds a deterministic five-day arc from GameState fields', () => {
+  const base = activeState();
   const state: GameState = {
-    ...activeState(),
+    ...base,
     questCycle: 8,
     aiMemory: {
-      ...activeState().aiMemory,
+      ...base.aiMemory,
       weakestStat: 'VIT',
       proofQualityTrend: 'steady',
       blockers: ['scope creep after work'],
     },
-    quests: activeState().quests.map((quest, index) => {
-      if (index === 0) {
-        return { ...quest, status: 'complete' as const, proofDecision: 'accepted' as const };
-      }
-      if (index === 1) {
-        return { ...quest, status: 'failed' as const, proofDecision: 'rejected' as const };
-      }
-      if (index === 2) {
-        return { ...quest, id: 'boss-quest', title: 'Deep Work Gate', difficulty: 'boss' as const, status: 'pending' as const };
-      }
-      return quest;
-    }),
+    quests: [
+      { ...base.quests[0], status: 'complete' as const, proofDecision: 'accepted' as const },
+      { ...base.quests[0], id: 'failed-gate', status: 'failed' as const, proofDecision: 'rejected' as const },
+      { ...base.quests[0], id: 'boss-quest', title: 'Deep Work Gate', difficulty: 'boss' as const, status: 'pending' as const },
+    ],
   };
   const signal = getGateTrialSignal(state);
   const repeated = getGateTrialSignal(JSON.parse(JSON.stringify(state)) as GameState);

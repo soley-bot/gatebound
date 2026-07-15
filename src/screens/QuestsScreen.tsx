@@ -58,7 +58,7 @@ export function QuestsScreen({
     : 'DAILY RESET IN';
   const timerValue = allComplete || allClosedWithFailures ? 'DONE' : countdown.formatted;
   const timerHint = allComplete
-    ? 'QUESTS CLEAR'
+    ? 'GATE CLEAR'
     : allClosedWithFailures
     ? 'FAILED QUESTS RECORDED'
     : countdown.expired
@@ -66,19 +66,19 @@ export function QuestsScreen({
     : 'TIME LEFT';
   const hasExpiredPendingQuests = countdown.expired && overduePendingCount > 0;
   const controlCopy = allComplete
-    ? 'All quests are done. Create a new daily set to keep going.'
+    ? 'This Gate is clear. Create the next Main Gate to keep going.'
     : allClosedWithFailures
-    ? 'Failed quests are recorded. Create new quests when you are ready to continue.'
+    ? 'Failed quests are recorded. Create the next Main Gate when you are ready to continue.'
     : hasExpiredPendingQuests
     ? `Daily time is over. Run daily reset from Log first so ${overduePendingCount} overdue ${overduePendingCount === 1 ? 'quest is' : 'quests are'} recorded before new quests are created.`
     : countdown.expired
-    ? 'Daily time is over, but no overdue pending quests are waiting for penalty. Create a fresh set and continue.'
+    ? 'Daily time is over, but no overdue pending quests are waiting for penalty. Create the next Main Gate and continue.'
     : 'No active quests found.';
   const controlLabel = isGenerating
-    ? 'Creating System quests...'
+    ? 'Creating Main Gate...'
     : hasExpiredPendingQuests
     ? 'Reset overdue quests first'
-    : 'Create new quests';
+    : 'Create Main Gate';
 
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.screenContent}>
@@ -123,7 +123,7 @@ export function QuestsScreen({
           <StripeDivider />
           <BracketLabel>{getQuestFilterTitle(questFilter)}</BracketLabel>
           {game.quests.length === 0 ? (
-            <Text style={styles.bodyText}>No quests yet. Create a new daily set to continue.</Text>
+            <Text style={styles.bodyText}>No quests yet. Create a Main Gate to continue.</Text>
           ) : visibleQuests.length === 0 ? (
             <Text style={styles.bodyText}>{getQuestFilterEmptyCopy(questFilter)}</Text>
           ) : (
@@ -183,7 +183,7 @@ function getQuestFilterTitle(filter: QuestFilter) {
 }
 
 function getQuestFilterEmptyCopy(filter: QuestFilter) {
-  if (filter === 'active') return 'No active quests in this cycle. Check Closed for resolved quests or create a new daily set when available.';
+  if (filter === 'active') return 'No active quests in this cycle. Check Closed for resolved quests or create the next Main Gate when available.';
   if (filter === 'closed') return 'No closed quests yet. Active quests will move here after completion or failure.';
   if (filter === 'boss') return 'No boss gate is present in this cycle.';
   return 'No quests match this view.';

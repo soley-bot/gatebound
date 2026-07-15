@@ -291,6 +291,14 @@ test('mechanics e2e: skills and reset penalties remain deterministic across a ch
       ...activeState().quests.map((quest, index) => ({ ...quest, dueAt: startAt + 8 * HOUR, stake: index === 0 ? 3 : quest.stake })),
       {
         ...activeState().quests[0],
+        id: 'historical-pending-gate',
+        title: 'Historical Pending Gate',
+        dueAt: startAt + 8 * HOUR,
+        status: 'pending' as const,
+        proofDecision: 'not_submitted' as const,
+      },
+      {
+        ...activeState().quests[0],
         id: 'contract-boss',
         title: 'Contract Boss Gate',
         difficulty: 'boss' as const,

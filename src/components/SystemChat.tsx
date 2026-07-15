@@ -209,7 +209,7 @@ export default function SystemChat({
     if (isGreeting) {
       return {
         message: `${pickTone('opener')} ${arcLine} ${questSignal}`,
-        next_action: quest ? `Open ${quest.title} and submit proof.` : 'Create new quests.',
+        next_action: quest ? `Open ${quest.title} and submit proof.` : 'Create the next Main Gate.',
         action: quest ? {
           type: 'open_quest',
           label: 'Open quest',
@@ -233,7 +233,7 @@ export default function SystemChat({
 
     return {
       message: `${pickTone('general')} ${arcLine} ${signalLine} The useful version is the one that leaves proof instead of staying in your head.`,
-      next_action: quest ? `Open ${quest.title} and complete the first clear step.` : 'Create new quests.',
+      next_action: quest ? `Open ${quest.title} and complete the first clear step.` : 'Create the next Main Gate.',
       action: quest ? {
         type: 'open_quest',
         label: 'Open quest',

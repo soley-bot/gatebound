@@ -118,7 +118,14 @@ test('proof dex records repair and recovery signals without depending on AI text
   assertUnlocked(repair);
   assert.equal(JSON.stringify(buildProofDexEntries(reviewed)).includes('AI text should not'), false);
 
-  const failed = failQuest(base, base.quests[0].id);
+  const recoveryState = {
+    ...base,
+    quests: [
+      base.quests[0],
+      { ...base.quests[0], id: `${base.quests[0].id}-recovery` },
+    ],
+  };
+  const failed = failQuest(recoveryState, recoveryState.quests[0].id);
   const recovered = completeQuest(failed, failed.quests[1].id, acceptedProof({
     note: 'Private recovery proof note should stay out of the dex.',
   }));

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Gatebound",
     "slug": "gatebound",
-    "version": "1.1.1",
+    "version": "1.1.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "gatebound",
@@ -19,7 +19,7 @@
     },
     "android": {
       "package": "com.gatebound.app",
-      "versionCode": 5,
+      "versionCode": 6,
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "android.permission.CAMERA",

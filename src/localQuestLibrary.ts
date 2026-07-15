@@ -49,11 +49,9 @@ export function buildLocalQuestDrafts(context: LocalQuestContext): LocalQuestDra
     return pickIntroDrafts(normalized, slots);
   }
 
-  const targetCount = clampInt(normalized.questCount ?? 4, 2, 6);
   const bossInterval = clampInt(normalized.bossInterval ?? 7, 4, 14);
   const includeBoss = normalized.cycle > 1 && normalized.cycle % bossInterval === 0;
-  const regularCount = includeBoss ? Math.max(1, targetCount) : targetCount;
-  const statPlan = buildStatPlan(normalized, regularCount);
+  const statPlan = buildStatPlan(normalized);
   const usedTemplateKeys = new Set<string>();
   const drafts = statPlan.map((statKey, index) =>
     buildDraftFromTemplate(
@@ -118,49 +116,25 @@ function normalizeContext(context: LocalQuestContext): Required<Pick<LocalQuestC
       proofStyle: normalizeProofStyle(context.profile.proofStyle),
     },
     stats: mergeStats(context.stats),
+    recentPath: sanitizeText(context.recentPath ?? '', ''),
+    recentPathDescription: sanitizeText(context.recentPathDescription ?? '', ''),
     memory: normalizeMemory(context.memory),
   };
 }
 
 function pickIntroDrafts(context: LocalQuestContext, slots: SlotValues): LocalQuestDraft[] {
-  const count = clampInt(context.questCount ?? 2, 1, 3);
   const seed = buildSeed(context);
   const start = positiveModulo(seed, INTRO_QUESTS.length);
 
-  return Array.from({ length: count }, (_, index) => {
+  return Array.from({ length: 1 }, (_, index) => {
     const template = INTRO_QUESTS[(start + index) % INTRO_QUESTS.length];
     return buildDraftFromTemplate(template, context, slots, index);
   });
 }
 
-function buildStatPlan(context: LocalQuestContext, count: number): LocalStatKey[] {
-  const memory = context.memory;
-  const strongest = memory?.strongestStat ?? getStrongestStat(context.stats);
-  const weakest = memory?.weakestStat ?? getWeakestStat(context.stats);
-  const preferred = normalizeStatList(memory?.preferredQuestStats ?? []);
-  const avoided = normalizeStatList([
-    ...(memory?.avoidedQuestStats ?? []),
-    ...(memory?.repeatedFailures ?? []),
-  ]);
-  const failureEvent = getRepeatedFailureEvent(memory, context.cycle);
-  const dayOffset = positiveModulo(context.cycle - 1, STAT_KEYS.length);
-  const rotation = rotate(STAT_KEYS, dayOffset);
-  const focusStat = inferFocusStat(context.profile.focus, context.profile.goals);
-  const planned = uniqueStats([
-    focusStat,
-    failureEvent?.statKey,
-    weakest,
-    ...preferred,
-    rotation[0],
-    rotation[1],
-    strongest,
-    ...rotation,
-  ]);
-  const softened = planned.sort(
-    (a, b) => statPlanWeight(a, avoided, failureEvent) - statPlanWeight(b, avoided, failureEvent),
-  );
-
-  return fillStats(softened, count);
+function buildStatPlan(context: LocalQuestContext): LocalStatKey[] {
+  const continuityPath = context.recentPathDescription || context.recentPath || context.profile.focus;
+  return [inferFocusStat(continuityPath, [])];
 }
 
 function pickTemplate(
@@ -199,33 +173,44 @@ function buildDraftFromTemplate(
   slots: SlotValues,
   index: number,
 ): LocalQuestDraft {
-  const proofTypes = tuneProofTypes(template.proofTypes, context.profile.proofStyle, context.memory?.preferredProofTypes);
   const difficulty = tuneDifficulty(template, context);
+  const draftSlots = difficulty === 'boss' ? buildBossSlotValues(context) : slots;
+  const proofTypes = tuneProofTypes(
+    template.proofTypes,
+    context.profile.proofStyle,
+    context.memory?.preferredProofTypes,
+    difficulty,
+  );
   const statAllocation = buildStatAllocation(template.statKey, context.memory?.weakestStat);
   const arcPlan = getLocalQuestArcPlan(context.cycle);
   const failureEvent = getRepeatedFailureEvent(context.memory, context.cycle);
   const arc = arcPlan.isLongTail
     ? `${arcPlan.name} / ${ARC_NAMES[positiveModulo(context.cycle - 1, ARC_NAMES.length)]}`
     : ARC_NAMES[positiveModulo(context.cycle - 1, ARC_NAMES.length)];
-  const verify = buildVerifyText(
-    proofTypesToVerify(proofTypes, renderTemplate(template.verify, slots)),
-    arcPlan,
-    failureEvent,
-    template.statKey,
-  );
+  const description = renderTemplate(template.description, { ...draftSlots, minutes: String(scaleMinutes(template.minutes, context)) });
+  const verify = difficulty === 'boss'
+    ? buildVerifyText(
+      proofTypesToVerify(proofTypes, renderTemplate(template.verify, draftSlots)),
+      arcPlan,
+      failureEvent,
+      template.statKey,
+    )
+    : buildCompletionCriterion(description);
 
   return {
     title: template.title,
-    description: renderTemplate(template.description, { ...slots, minutes: String(scaleMinutes(template.minutes, context)) }),
+    description,
     statKey: template.statKey,
     xpReward: scaleXp(template.xpReward, difficulty, context),
     stake: tuneStake(template.stake, difficulty, context),
     verify,
     penalty: template.penalty,
-    reasoning: buildReasoning(template, context, arc, arcPlan, failureEvent),
+    reasoning: difficulty === 'boss'
+      ? buildReasoning(template, context, arc, arcPlan, failureEvent)
+      : `Continuing ${buildContinuityLabel(context, draftSlots.focus)}. ${buildReasoning(template, context, arc, arcPlan, failureEvent)}`,
     difficulty,
     proofTypes,
-    breakdown: template.breakdown.map((step) => renderTemplate(step, slots)),
+    breakdown: template.breakdown.map((step) => renderTemplate(step, draftSlots)),
     rewardProfile: {
       statAllocation,
       titleSignal: `${template.statKey} ${arcPlan.isLongTail ? arcPlan.titleSignal : arc}`,
@@ -274,7 +259,7 @@ function tuneDifficulty(
     ...(context.memory?.repeatedFailures ?? []),
   ]);
 
-  if (context.memory?.motivatingTone === 'recovery' && template.difficulty === 'hard') {
+  if (template.difficulty === 'hard' && (context.memory?.motivatingTone === 'recovery' || template.minutes > dailyMinutes)) {
     return 'normal';
   }
   if (avoided.includes(template.statKey) && template.difficulty === 'hard') {
@@ -315,23 +300,45 @@ function scaleXp(baseXp: number, difficulty: LocalQuestDifficulty, context: Loca
 }
 
 function buildSlotValues(context: LocalQuestContext): SlotValues {
-  const goals = context.profile.goals.filter(Boolean);
-  const focus = sanitizeText(context.profile.focus, 'main goal');
-  const firstGoal = goals[0] ?? focus;
-  const secondGoal = goals[1] ?? 'daily discipline';
-  const thirdGoal = goals[2] ?? 'visible progress';
+  const profileFocus = sanitizeText(context.profile.focus, 'main goal');
+  const recentDescription = sanitizeText(context.recentPathDescription ?? '', '');
+  const recentTitle = sanitizeText(context.recentPath ?? '', '');
+  const focus = recentDescription || recentTitle || profileFocus;
   const blocker = context.memory?.blockers?.find(Boolean) ?? 'the current blocker';
   const proofNoun = proofStyleToNoun(context.profile.proofStyle);
 
   return {
     focus,
-    firstGoal,
-    secondGoal,
-    thirdGoal,
+    firstGoal: focus,
+    secondGoal: focus,
+    thirdGoal: focus,
     blocker,
     proofNoun,
     minutes: String(context.profile.dailyMinutes ?? 45),
   };
+}
+
+function buildBossSlotValues(context: LocalQuestContext): SlotValues {
+  const goals = context.profile.goals.filter(Boolean);
+  const focus = sanitizeText(context.profile.focus, 'main goal');
+  const blocker = context.memory?.blockers?.find(Boolean) ?? 'the current blocker';
+
+  return {
+    focus,
+    firstGoal: goals[0] ?? focus,
+    secondGoal: goals[1] ?? 'daily discipline',
+    thirdGoal: goals[2] ?? 'visible progress',
+    blocker,
+    proofNoun: proofStyleToNoun(context.profile.proofStyle),
+    minutes: String(context.profile.dailyMinutes ?? 45),
+  };
+}
+
+function buildContinuityLabel(context: LocalQuestContext, fallback: string) {
+  const title = sanitizeText(context.recentPath ?? '', '');
+  const description = sanitizeText(context.recentPathDescription ?? '', '');
+  if (title && description) return `${title}: ${description}`;
+  return title || description || fallback;
 }
 
 function renderTemplate(template: string, slots: SlotValues): string {
@@ -357,10 +364,23 @@ function tuneProofTypes(
   baseProofTypes: LocalProofType[],
   proofStyle?: LocalProofStyle,
   preferredProofTypes?: LocalProofType[],
+  difficulty: LocalQuestDifficulty = 'normal',
 ): LocalProofType[] {
-  const styleProof = proofStyle && proofStyle !== 'mixed' ? [proofStyle] : [];
-  const preferred = preferredProofTypes ?? [];
-  return uniqueProofTypes([...preferred, ...styleProof, ...baseProofTypes]).slice(0, 3);
+  const base = uniqueProofTypes(baseProofTypes);
+  if (difficulty === 'boss') {
+    const styleProof = proofStyle && proofStyle !== 'mixed' ? [proofStyle] : [];
+    return uniqueProofTypes([...(preferredProofTypes ?? []), ...styleProof, ...baseProofTypes]).slice(0, 3);
+  }
+
+  const preferred = (preferredProofTypes ?? []).find((type) => base.includes(type));
+  const styled = proofStyle && proofStyle !== 'mixed' && base.includes(proofStyle) ? proofStyle : undefined;
+  return [preferred ?? styled ?? base[0] ?? 'note'];
+}
+
+function buildCompletionCriterion(description: string) {
+  const firstSentence = description.match(/^[^.!?]+[.!?]?/)?.[0] ?? description;
+  const action = sanitizeText(firstSentence, 'complete the Main Gate').replace(/[.!?]+$/, '');
+  return `Done when ${action.charAt(0).toLowerCase()}${action.slice(1)}.`;
 }
 
 function buildStatAllocation(
@@ -406,10 +426,6 @@ function inferFocusStat(focus: string, goals: string[]): LocalStatKey {
 
 function getStrongestStat(stats: LocalQuestStat[]): LocalStatKey {
   return [...stats].sort((a, b) => b.value - a.value)[0]?.key ?? 'INT';
-}
-
-function getWeakestStat(stats: LocalQuestStat[]): LocalStatKey {
-  return [...stats].sort((a, b) => a.value - b.value)[0]?.key ?? 'SNS';
 }
 
 function mergeStats(stats: LocalQuestStat[]): LocalQuestStat[] {
@@ -459,34 +475,6 @@ function uniqueStats(stats: Array<LocalStatKey | undefined>): LocalStatKey[] {
 function uniqueProofTypes(proofTypes: LocalProofType[]): LocalProofType[] {
   const valid: LocalProofType[] = ['note', 'photo', 'timer', 'screenshot'];
   return Array.from(new Set(proofTypes.filter((type) => valid.includes(type))));
-}
-
-function fillStats(stats: LocalStatKey[], count: number): LocalStatKey[] {
-  const output = [...stats];
-  let index = 0;
-
-  while (output.length < count) {
-    output.push(STAT_KEYS[index % STAT_KEYS.length]);
-    index += 1;
-  }
-
-  return output.slice(0, count);
-}
-
-function avoidedWeight(stat: LocalStatKey, avoidedStats: LocalStatKey[]): number {
-  return avoidedStats.includes(stat) ? 2 : 0;
-}
-
-function statPlanWeight(
-  stat: LocalStatKey,
-  avoidedStats: LocalStatKey[],
-  failureEvent?: LocalQuestFailureEvent,
-): number {
-  if (failureEvent?.statKey === stat) {
-    return -1;
-  }
-
-  return avoidedWeight(stat, avoidedStats);
 }
 
 function buildVerifyText(

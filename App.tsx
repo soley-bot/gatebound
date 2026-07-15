@@ -98,7 +98,7 @@ import {
   type RewardFlavorRequest,
 } from './src/rewardFlavor';
 import { buildBossGatePayload } from './src/bossGate';
-import { buildDailyQuestPlanningPayload } from './src/questPlanning';
+import { buildDailyQuestPlanningPayload, takeGeneratedMainGate } from './src/questPlanning';
 import {
   requestStartupAccess,
   startupAccessCopy,
@@ -746,7 +746,7 @@ export default function App() {
           setRegeneratedQuests((state) => {
             const next = regenerateQuests(state, cycleStartedAt);
             const dueAt = calculateCycleDeadline(cycleStartedAt, next.profile?.dailyMinutes);
-            const generatedQuests = result.quests.map((quest, index): Quest =>
+            const generatedQuests = takeGeneratedMainGate(result.quests).map((quest, index): Quest =>
               createQuestFromGeneratedInput(quest, next.questCycle, index, dueAt),
             );
             const bossQuest = next.quests.find((quest) => quest.difficulty === 'boss');
@@ -760,13 +760,13 @@ export default function App() {
             };
           });
           setSystemNotice(source === 'auto'
-            ? `Gate opened. New System quests ready / ${result.ai_model ?? 'model'}.`
-            : `New System quests ready / ${result.ai_model ?? 'model'}.`);
+            ? `Gate opened. New Main Gate ready / ${result.ai_model ?? 'model'}.`
+            : `New Main Gate ready / ${result.ai_model ?? 'model'}.`);
           return;
         }
       }
       setRegeneratedQuests((state) => regenerateQuests(state, cycleStartedAt));
-      setSystemNotice(source === 'auto' ? 'Gate opened. New local quests ready.' : 'New local quests ready.');
+      setSystemNotice(source === 'auto' ? 'Gate opened. New local Main Gate ready.' : 'New local Main Gate ready.');
     } catch (error) {
       setRegeneratedQuests((state) => regenerateQuests(state, cycleStartedAt));
       setSystemNotice(error instanceof Error ? `REMOTE REFRESH FAILED / ${error.message}` : 'REMOTE REFRESH FAILED / local fallback.');
