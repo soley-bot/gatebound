@@ -8,6 +8,7 @@ export function DeclarationProofForm({
   note,
   canSubmit,
   busy,
+  error,
   onNoteChange,
   onSubmit,
 }: {
@@ -16,6 +17,7 @@ export function DeclarationProofForm({
   note: string;
   canSubmit: boolean;
   busy: boolean;
+  error?: string | null;
   onNoteChange: (value: string) => void;
   onSubmit: () => void;
 }) {
@@ -44,6 +46,7 @@ export function DeclarationProofForm({
           },
         ]}
       />
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
       <Pressable
         onPress={onSubmit}
         disabled={!canSubmit || busy}
@@ -68,6 +71,7 @@ const styles = StyleSheet.create({
   title: { fontFamily: 'ChakraPetch_700Bold', fontSize: 20, fontWeight: '900' },
   instruction: { fontFamily: 'JetBrainsMono_400Regular', fontSize: 12, lineHeight: 18 },
   input: { minHeight: 82, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 10, textAlignVertical: 'top', fontFamily: 'JetBrainsMono_400Regular', fontSize: 13 },
+  errorText: { color: '#FF7A8B', fontFamily: 'JetBrainsMono_700Bold', fontSize: 10, lineHeight: 15 },
   button: { minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   buttonText: { fontFamily: 'JetBrainsMono_700Bold', fontSize: 12, textAlign: 'center' },
   disabled: { opacity: 0.4 },

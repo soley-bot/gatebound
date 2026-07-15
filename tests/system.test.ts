@@ -56,7 +56,13 @@ import {
 } from '../src/systemDirector';
 import { buildDailyQuestPlanningPayload } from '../src/questPlanning';
 import { normalizeChatResponse } from '../src/chatActions';
-import { normalizeProofReview } from '../src/proofReview';
+import {
+  editProofAfterReview,
+  normalizeProofReview,
+  presentProofReviewResult,
+  resolveProofCompletionResult,
+  type ProofReviewPresentationState,
+} from '../src/proofReview';
 import { buildShareCardData, getShareCardReason } from '../src/shareCard';
 import { proofStatusMeta } from '../src/proofStatus';
 import { buildLogFeed } from '../src/logFeed';
@@ -76,7 +82,11 @@ import {
   getCloudStateSyncAction,
   shouldRestoreCloudState,
 } from '../src/cloudState';
-import { getAwakeningPhase, getUnlockedTabs } from '../src/awakeningProgression';
+import {
+  getAwakeningPhase,
+  getAwakeningQuestModalPresentation,
+  getUnlockedTabs,
+} from '../src/awakeningProgression';
 import {
   getLatestGateOpenAt,
   getNextGateOpenAt,
@@ -1067,6 +1077,50 @@ test('completing the awakening trial declares the first gate and unlocks candida
   assert.deepEqual(getUnlockedTabs(awakened), ['Status', 'Quests', 'Chat', 'Log', 'Settings']);
 });
 
+test('awakening proof exposes only the declaration interaction', () => {
+  const state = createAwakeningState(createStarterProfile());
+  const form = buildProofFormModel(state.quests[0].proofPolicy, { note: '' });
+
+  assert.equal(form.showNote, true);
+  assert.equal(form.showTimer, false);
+  assert.equal(form.showManualTimer, false);
+  assert.equal(form.showRecordedTimer, false);
+  assert.equal(form.showAttachments, false);
+  assert.equal(form.canAddOptionalAttachment, false);
+  assert.equal(form.primaryActionLabel, 'DECLARE MY GATE');
+  assert.equal(form.canSubmit, false);
+});
+
+test('awakening quest modal opens directly to declaration without a generic proof header', () => {
+  assert.deepEqual(getAwakeningQuestModalPresentation(AWAKENING_QUEST_ID), {
+    isAwakening: true,
+    openProofInitially: true,
+    showProofHeader: false,
+  });
+  assert.deepEqual(getAwakeningQuestModalPresentation('ordinary-quest'), {
+    isAwakening: false,
+    openProofInitially: false,
+    showProofHeader: true,
+  });
+});
+
+test('awakening completion is applied exactly once', () => {
+  const state = createAwakeningState(createStarterProfile());
+  const proof = {
+    note: 'I want to build Gatebound daily',
+    decision: 'accepted' as const,
+    quality: 'accepted_strong' as const,
+    reviewSource: 'local_rule' as const,
+  };
+  const once = completeQuest(state, AWAKENING_QUEST_ID, proof);
+  const twice = completeQuest(once, AWAKENING_QUEST_ID, proof);
+
+  assert.equal(twice.xp, once.xp);
+  assert.equal(twice.proofStreak, once.proofStreak);
+  assert.equal(twice.profile?.focus, once.profile?.focus);
+  assert.equal(twice.quests[0].proofNote, once.quests[0].proofNote);
+});
+
 test('awakening proof creates the first gate without overwriting an existing profile focus', () => {
   const state = createAwakeningState({
     ...createStarterProfile('boundless improvement'),
@@ -1603,6 +1657,83 @@ test('accepted proof completes exactly once', () => {
   assert.equal(twice.xp, once.xp);
   assert.equal(twice.proofStreak, once.proofStreak);
   assert.equal(twice.quests[0].proofNote, once.quests[0].proofNote);
+});
+
+test('accepted proof presents its verdict and invokes completion exactly once', () => {
+  let state: ProofReviewPresentationState<{ note: string }> = {
+    draft: { note: 'Finished the planned work.' },
+    decision: null,
+    completionApplied: false,
+  };
+  let completionCount = 0;
+  const complete = () => {
+    completionCount += 1;
+    return { applied: true, rewardLabel: '+50 EXP' };
+  };
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const transition = presentProofReviewResult(state, 'accepted');
+    state = transition.shouldApplyCompletion
+      ? resolveProofCompletionResult(transition.state, complete()).state
+      : transition.state;
+  }
+
+  assert.equal(completionCount, 1);
+  assert.equal(state.decision, 'accepted');
+  assert.equal(state.completionApplied, true);
+});
+
+test('failed accepted completion releases the claim and does not show a reward', () => {
+  const claimed = presentProofReviewResult({
+    draft: { note: 'Completed but stamina is too low.' },
+    decision: null,
+    completionApplied: false,
+  }, 'accepted').state;
+  const failed = resolveProofCompletionResult(claimed, {
+    applied: false,
+    error: 'LOW STAMINA / NEED 6',
+  });
+
+  assert.equal(failed.showResult, false);
+  assert.equal(failed.rewardLabel, undefined);
+  assert.equal(failed.state.decision, null);
+  assert.equal(failed.state.completionApplied, false);
+  assert.equal(failed.error, 'LOW STAMINA / NEED 6');
+});
+
+test('accepted completion result uses the actual awarded XP label', () => {
+  const claimed = presentProofReviewResult({
+    draft: { note: 'Completed with an XP multiplier.' },
+    decision: null,
+    completionApplied: false,
+  }, 'accepted').state;
+  const completed = resolveProofCompletionResult(claimed, {
+    applied: true,
+    rewardLabel: '+75 EXP',
+  });
+
+  assert.equal(completed.showResult, true);
+  assert.equal(completed.rewardLabel, '+75 EXP');
+  assert.equal(completed.state.decision, 'accepted');
+  assert.equal(completed.state.completionApplied, true);
+});
+
+test('rejected proof preserves entered values when returning to edit', () => {
+  const draft = {
+    note: 'I completed the first half and saved a photo.',
+    timerMinutes: '18',
+    evidenceIds: ['proof-photo-1'],
+  };
+  const reviewed = presentProofReviewResult({
+    draft,
+    decision: null,
+    completionApplied: false,
+  }, 'rejected').state;
+  const editing = editProofAfterReview(reviewed);
+
+  assert.deepEqual(editing.draft, draft);
+  assert.equal(editing.decision, null);
+  assert.equal(editing.completionApplied, false);
 });
 
 test('failed upload metadata survives local acceptance and saved-state normalization', () => {

@@ -1,4 +1,4 @@
-import type { GameState, TabKey } from './system';
+import { AWAKENING_QUEST_ID, type GameState, type TabKey } from './system';
 
 export type AwakeningFeatureKey =
   | 'profile_scan'
@@ -44,6 +44,15 @@ const CANDIDATE_TABS: TabKey[] = ['Status', 'Quests', 'Chat', 'Log', 'Settings']
 const HUNTER_TABS: TabKey[] = ['Status', 'Quests', 'Skills', 'Chat', 'Log', 'Settings'];
 
 export type AwakeningPhase = 'unregistered' | 'awakening' | 'candidate' | 'hunter';
+
+export function getAwakeningQuestModalPresentation(questId: string) {
+  const isAwakening = questId === AWAKENING_QUEST_ID;
+  return {
+    isAwakening,
+    openProofInitially: isAwakening,
+    showProofHeader: !isAwakening,
+  };
+}
 
 export function isAwakeningStage(state: AwakeningState | null | undefined) {
   if (!state) {

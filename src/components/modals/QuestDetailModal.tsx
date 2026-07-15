@@ -7,6 +7,8 @@ import { BracketLabel, StripeDivider } from '../app-shell/HudPrimitives';
 import { Overlay, SystemButton } from '../app-shell/ShellPrimitives';
 import { useSystemTheme } from '../app-shell/SystemThemeProvider';
 import type { ProofDecision, Quest } from '../../system';
+import type { ProofCompletionOutcome } from '../../proofReview';
+import { getAwakeningQuestModalPresentation } from '../../awakeningProgression';
 import { BossGateMoment } from '../moments';
 import { ProofStateCallout } from '../proof';
 
@@ -21,23 +23,27 @@ export function QuestDetailModal({
   proofPayload?: unknown;
   onClose: () => void;
   onProofReviewed: (decision: ProofDecision, review?: ProofFormResult) => void;
-  onVerify: (review?: ProofFormResult) => void;
+  onVerify: (review?: ProofFormResult) => ProofCompletionOutcome;
 }) {
   const theme = useSystemTheme();
-  const [showProof, setShowProof] = useState(false);
+  const presentation = getAwakeningQuestModalPresentation(quest.id);
+  const { isAwakening } = presentation;
+  const [showProof, setShowProof] = useState(presentation.openProofInitially);
   const proofNeedsWork = isProofNeedsWork(quest);
 
   return (
     <Overlay onClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 14 : 0}
         style={styles.modalKeyboardAvoid}
       >
         <View style={[styles.modalCard, showProof ? styles.proofModalCard : styles.questModalCard]}>
           <View style={styles.modalShell}>
-            <View style={styles.modalTopRow}>
-              <BracketLabel>{showProof ? `${theme.surfaceNoun.toUpperCase()} / PROOF` : `${theme.surfaceNoun.toUpperCase()} / QUEST`}</BracketLabel>
+            <View style={[styles.modalTopRow, showProof && !presentation.showProofHeader ? styles.modalTopRowCloseOnly : null]}>
+              {showProof && !presentation.showProofHeader ? null : (
+                <BracketLabel>{showProof ? `${theme.surfaceNoun.toUpperCase()} / PROOF` : `${theme.surfaceNoun.toUpperCase()} / QUEST`}</BracketLabel>
+              )}
               <Pressable onPress={onClose} style={styles.closeButton}>
                 <Text style={styles.closeButtonText}>X</Text>
               </Pressable>
@@ -72,14 +78,14 @@ export function QuestDetailModal({
                   initialNote={proofNeedsWork ? quest.proofNote : undefined}
                   initialTimerSeconds={proofNeedsWork ? quest.timerSeconds : undefined}
                   onSubmitted={(result) => {
-                    setShowProof(false);
                     if (result.decision === 'accepted') {
-                      onVerify(result);
-                      return;
+                      return onVerify(result);
                     }
+                    setShowProof(false);
                     onProofReviewed(result.decision, result);
                   }}
-                  onCancel={() => setShowProof(false)}
+                  onAcceptedContinue={onClose}
+                  onCancel={() => isAwakening ? onClose() : setShowProof(false)}
                 />
               </ScrollView>
             ) : (

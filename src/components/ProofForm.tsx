@@ -3,10 +3,17 @@ import { Keyboard, StyleSheet, Text, View } from 'react-native';
 
 import { uploadProofPhoto } from '../backend';
 import { successHaptic, tapHaptic, warningHaptic } from '../deviceFeedback';
-import type { ProofQuality } from '../proofReview';
+import {
+  editProofAfterReview,
+  presentProofReviewResult,
+  resolveProofCompletionResult,
+  type ProofCompletionOutcome,
+  type ProofQuality,
+} from '../proofReview';
 import { buildProofFormModel, normalizeQuestProofPolicy, reviewProofLocally } from '../proofPolicy';
 import { buildProofChecklist, normalizeRequirementText } from '../proofRequirements';
 import { syncReviewProof } from '../sync';
+import { AWAKENING_QUEST_ID } from '../system';
 import { useSystemTheme } from './app-shell/SystemThemeProvider';
 import {
   ProofActionRow,
@@ -32,7 +39,8 @@ type Props = {
   payload?: unknown;
   initialNote?: string;
   initialTimerSeconds?: number;
-  onSubmitted: (result: ProofFormResult) => void;
+  onSubmitted: (result: ProofFormResult) => ProofCompletionOutcome | void;
+  onAcceptedContinue?: () => void;
   onCancel: () => void;
 };
 
@@ -45,6 +53,7 @@ export default function ProofForm({
   initialNote,
   initialTimerSeconds,
   onSubmitted,
+  onAcceptedContinue,
   onCancel,
 }: Props) {
   const theme = useSystemTheme();
@@ -56,13 +65,23 @@ export default function ProofForm({
   const [phase, setPhase] = useState<'idle' | 'uploading' | 'submitting' | 'done'>('idle');
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ProofFormResult | null>(null);
+  const [appliedRewardLabel, setAppliedRewardLabel] = useState<string | undefined>();
   const [acknowledged, setAcknowledged] = useState(false);
   const submitInFlightRef = useRef(false);
+  const completionAppliedRef = useRef(false);
   const acknowledgedRef = useRef(false);
   const proofRequirements = normalizeRequirementText(quest?.verification_requirements?.length
     ? quest.verification_requirements
     : verificationRequirements.split(/\n|;|\u2022|\//));
-  const proofPolicy = normalizeQuestProofPolicy(quest?.proof_policy, {
+  const proofPolicy = normalizeQuestProofPolicy(questId === AWAKENING_QUEST_ID
+    ? {
+        mode: 'declaration',
+        noteRequired: true,
+        attachmentRequired: false,
+        timerRequired: false,
+        reviewMode: 'auto_accept',
+      }
+    : quest?.proof_policy, {
     title: questTitle,
     verificationRequirements: proofRequirements,
     difficulty: quest?.difficulty,
@@ -105,6 +124,14 @@ export default function ProofForm({
     setTimerMinutes(formatInitialTimerMinutes(initialTimerSeconds));
     setPhotos([]);
     setOptionalAttachmentsExpanded(false);
+    setPhase('idle');
+    setError(null);
+    setResult(null);
+    setAppliedRewardLabel(undefined);
+    setAcknowledged(false);
+    submitInFlightRef.current = false;
+    completionAppliedRef.current = false;
+    acknowledgedRef.current = false;
   }, [questId, initialNote, initialTimerSeconds]);
 
   async function handlePickPhoto() {
@@ -324,10 +351,7 @@ export default function ProofForm({
       return;
     }
 
-    setResult(reviewedResult);
-    setPhase('done');
-    submitInFlightRef.current = false;
-    warningHaptic();
+    presentReviewedResult(reviewedResult);
   }
 
   function createLocalResult(evidenceItems: ProofPhotoMetadata[]): ProofFormResult {
@@ -356,11 +380,55 @@ export default function ProofForm({
   }
 
   function submitAcceptedResult(acceptedResult: ProofFormResult) {
-    if (acceptedResult.decision !== 'accepted' || acknowledgedRef.current) return;
-    acknowledgedRef.current = true;
-    successHaptic();
+    if (acceptedResult.decision !== 'accepted') return;
+    presentReviewedResult(acceptedResult);
+  }
+
+  function presentReviewedResult(reviewedResult: ProofFormResult) {
+    const transition = presentProofReviewResult({
+      draft: { note, timerMinutes, photos },
+      decision: result?.decision ?? null,
+      completionApplied: completionAppliedRef.current,
+    }, reviewedResult.decision);
+
+    if (transition.shouldApplyCompletion) {
+      let completionOutcome: ProofCompletionOutcome;
+      try {
+        completionOutcome = onSubmitted(reviewedResult) ?? { applied: true };
+      } catch (completionError) {
+        completionOutcome = {
+          applied: false,
+          error: completionError instanceof Error ? completionError.message : 'QUEST COMPLETION DENIED',
+        };
+      }
+      const completion = resolveProofCompletionResult(transition.state, completionOutcome);
+      completionAppliedRef.current = completion.state.completionApplied;
+
+      if (!completion.showResult) {
+        setResult(null);
+        setAppliedRewardLabel(undefined);
+        setError(completion.error ?? 'QUEST COMPLETION DENIED');
+        setPhase('idle');
+        submitInFlightRef.current = false;
+        warningHaptic();
+        return;
+      }
+
+      setAppliedRewardLabel(completion.rewardLabel);
+      setResult(reviewedResult);
+      setPhase('done');
+      submitInFlightRef.current = false;
+      successHaptic();
+      return;
+    }
+
+    completionAppliedRef.current = transition.state.completionApplied;
+    setAppliedRewardLabel(undefined);
+    setResult(reviewedResult);
+    setPhase('done');
     submitInFlightRef.current = false;
-    onSubmitted(acceptedResult);
+
+    if (reviewedResult.decision !== 'accepted') warningHaptic();
   }
 
   function handleClearWeak() {
@@ -379,15 +447,33 @@ export default function ProofForm({
     if (!result || acknowledgedRef.current) return;
     acknowledgedRef.current = true;
     setAcknowledged(true);
+
+    if (result.decision === 'accepted') {
+      if (onAcceptedContinue) onAcceptedContinue();
+      else onCancel();
+      return;
+    }
+
     onSubmitted(result);
   }
 
   function handleEditProof() {
     Keyboard.dismiss();
     tapHaptic();
+    const editingState = editProofAfterReview({
+      draft: { note, timerMinutes, photos },
+      decision: result?.decision ?? null,
+      completionApplied: completionAppliedRef.current,
+    });
+    if (editingState.decision !== null) return;
+
+    setNote(editingState.draft.note);
+    setTimerMinutes(editingState.draft.timerMinutes);
+    setPhotos(editingState.draft.photos);
     setResult(null);
     setError(null);
     setAcknowledged(false);
+    completionAppliedRef.current = editingState.completionApplied;
     acknowledgedRef.current = false;
     submitInFlightRef.current = false;
     setPhase('idle');
@@ -398,19 +484,34 @@ export default function ProofForm({
     onCancel();
   }
 
-  if (proofPolicy.mode === 'declaration') {
+  const reviewResultPanel = result ? (
+    <ProofReviewResultPanel
+      result={result}
+      rewardLabel={appliedRewardLabel}
+      acknowledged={acknowledged}
+      canClearWeak={proofPolicy.reviewMode !== 'strict' && formModel.canSubmit}
+      onEditProof={handleEditProof}
+      onClearWeak={handleClearWeak}
+      onAcknowledge={handleAcknowledge}
+    />
+  ) : null;
+
+  if (proofPolicy.mode === 'declaration' && !result) {
     return (
       <DeclarationProofForm
-        title={questTitle}
-        instruction={getPrimaryRequirement(proofRequirements, proofPolicy.mode)}
+        title={questTitle.toUpperCase()}
+        instruction={quest?.description?.trim() || getPrimaryRequirement(proofRequirements, proofPolicy.mode)}
         note={note}
         canSubmit={canSubmit}
         busy={phase !== 'idle'}
+        error={error}
         onNoteChange={setNote}
         onSubmit={handleSubmit}
       />
     );
   }
+
+  if (proofPolicy.mode === 'declaration') return reviewResultPanel;
 
   return (
     <View
@@ -453,16 +554,7 @@ export default function ProofForm({
       {phase === 'uploading' ? <Text style={styles.statusText}>SAVING PROOF...</Text> : null}
       {phase === 'submitting' ? <Text style={styles.statusText}>CHECKING PROOF...</Text> : null}
 
-      {result ? (
-        <ProofReviewResultPanel
-          result={result}
-          acknowledged={acknowledged}
-          canClearWeak={proofPolicy.reviewMode !== 'strict' && formModel.canSubmit}
-          onEditProof={handleEditProof}
-          onClearWeak={handleClearWeak}
-          onAcknowledge={handleAcknowledge}
-        />
-      ) : null}
+      {reviewResultPanel}
 
       {phase === 'idle' ? (
         <ProofActionRow

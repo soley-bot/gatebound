@@ -5,6 +5,7 @@ import type { ProofFormResult } from './types';
 
 type Props = {
   result: ProofFormResult;
+  rewardLabel?: string;
   acknowledged: boolean;
   canClearWeak?: boolean;
   onEditProof: () => void;
@@ -14,6 +15,7 @@ type Props = {
 
 export function ProofReviewResultPanel({
   result,
+  rewardLabel,
   acknowledged,
   canClearWeak = false,
   onEditProof,
@@ -22,20 +24,27 @@ export function ProofReviewResultPanel({
 }: Props) {
   const resultStatus = proofStatusMeta({ decision: result.decision, quality: result.quality });
   const resultBorderColor = getProofStatusColor(resultStatus.tone);
+  const accepted = result.decision === 'accepted';
 
   return (
     <View style={[styles.resultBlock, { borderColor: resultBorderColor }]}>
       <ProofStatusPill decision={result.decision} quality={result.quality} />
       <Text style={styles.resultReasoning}>{result.reasoning}</Text>
-      <Text style={styles.resultGuidance}>{resultStatus.guidance}</Text>
-      {result.suggested_next_proof ? (
+      {accepted && rewardLabel ? (
+        <View style={styles.rewardBox}>
+          <Text style={styles.rewardLabel}>REWARD APPLIED</Text>
+          <Text style={styles.rewardValue}>{rewardLabel}</Text>
+        </View>
+      ) : null}
+      {!accepted ? <Text style={styles.resultGuidance}>{resultStatus.guidance}</Text> : null}
+      {!accepted && result.suggested_next_proof ? (
         <View style={styles.nextProofBox}>
           <Text style={styles.nextProofLabel}>NEXT PROOF</Text>
           <Text style={styles.nextProofText}>{result.suggested_next_proof}</Text>
         </View>
       ) : null}
       <View style={styles.resultActions}>
-        {result.decision !== 'accepted' ? (
+        {!accepted ? (
           <Pressable
             onPress={onEditProof}
             style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
@@ -45,7 +54,7 @@ export function ProofReviewResultPanel({
             </Text>
           </Pressable>
         ) : null}
-        {result.decision !== 'accepted' && canClearWeak && onClearWeak ? (
+        {!accepted && canClearWeak && onClearWeak ? (
           <Pressable
             onPress={onClearWeak}
             accessibilityRole="button"
@@ -61,7 +70,7 @@ export function ProofReviewResultPanel({
           style={({ pressed }) => [styles.primaryButton, acknowledged && styles.primaryButtonDisabled, pressed && styles.pressed]}
         >
           <Text style={styles.primaryButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
-            {result.decision === 'accepted' ? 'CONTINUE' : 'CLOSE REVIEW'}
+            {accepted ? 'CONTINUE' : 'CLOSE REVIEW'}
           </Text>
         </Pressable>
       </View>
@@ -95,6 +104,23 @@ const styles = StyleSheet.create({
     fontFamily: 'JetBrainsMono_400Regular',
     fontSize: 11,
     lineHeight: 16,
+  },
+  rewardBox: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(91, 255, 160, 0.24)',
+    paddingTop: 8,
+    gap: 3,
+  },
+  rewardLabel: {
+    color: 'rgba(219, 243, 255, 0.62)',
+    fontFamily: 'JetBrainsMono_700Bold',
+    fontSize: 9,
+  },
+  rewardValue: {
+    color: '#5BFFA0',
+    fontFamily: 'ChakraPetch_700Bold',
+    fontSize: 18,
+    fontWeight: '900',
   },
   nextProofBox: {
     borderTopWidth: 1,

@@ -13,6 +13,64 @@ export type ProofReview = {
   error?: string;
 };
 
+export type ProofReviewPresentationDecision = Exclude<ProofDecision, 'not_submitted'>;
+
+export type ProofReviewPresentationState<TDraft> = {
+  draft: TDraft;
+  decision: ProofReviewPresentationDecision | null;
+  completionApplied: boolean;
+};
+
+export type ProofCompletionOutcome = {
+  applied: boolean;
+  rewardLabel?: string;
+  error?: string;
+};
+
+export function presentProofReviewResult<TDraft>(
+  state: ProofReviewPresentationState<TDraft>,
+  decision: ProofReviewPresentationDecision,
+) {
+  const shouldApplyCompletion = decision === 'accepted' && !state.completionApplied;
+
+  return {
+    state: {
+      ...state,
+      decision,
+      completionApplied: state.completionApplied || decision === 'accepted',
+    },
+    shouldApplyCompletion,
+  };
+}
+
+export function editProofAfterReview<TDraft>(
+  state: ProofReviewPresentationState<TDraft>,
+): ProofReviewPresentationState<TDraft> {
+  if (state.decision === 'accepted') return state;
+  return { ...state, decision: null };
+}
+
+export function resolveProofCompletionResult<TDraft>(
+  state: ProofReviewPresentationState<TDraft>,
+  outcome: ProofCompletionOutcome,
+) {
+  if (!outcome.applied) {
+    return {
+      state: { ...state, decision: null, completionApplied: false },
+      showResult: false,
+      rewardLabel: undefined,
+      error: outcome.error,
+    };
+  }
+
+  return {
+    state,
+    showResult: state.decision === 'accepted',
+    rewardLabel: outcome.rewardLabel,
+    error: undefined,
+  };
+}
+
 export function normalizeProofReview(input: Partial<ProofReview> | null | undefined): ProofReview {
   const decision = normalizeDecision(input?.decision);
   const fallbackQuality: ProofQuality = decision === 'accepted'

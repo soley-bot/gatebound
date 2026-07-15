@@ -2289,6 +2289,9 @@ export const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
+  modalTopRowCloseOnly: {
+    justifyContent: 'flex-end',
+  },
   closeButton: {
     minWidth: 44,
     minHeight: 44,

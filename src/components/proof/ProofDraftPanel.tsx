@@ -178,10 +178,10 @@ export function ProofDraftPanel({
         <Pressable
           onPress={onShowOptionalAttachments}
           accessibilityRole="button"
-          accessibilityLabel="Add optional screenshot or photo"
+          accessibilityLabel="Add optional photo or screenshot"
           style={({ pressed }) => [styles.optionalAction, pressed && styles.pressed]}
         >
-          <Text style={[styles.optionalActionText, { color: theme.textMuted }]}>+ ADD SCREENSHOT OR PHOTO</Text>
+          <Text style={[styles.optionalActionText, { color: theme.textMuted }]}>+ ADD PHOTO OR SCREENSHOT</Text>
         </Pressable>
       ) : null}
     </>

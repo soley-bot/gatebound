@@ -72,6 +72,7 @@ import { QuestDetailModal } from './src/components/modals/QuestDetailModal';
 import { PenaltyModal, SystemDirectiveModal } from './src/components/modals/SystemModals';
 import { ShareCardModal } from './src/components/share/ShareCardModal';
 import type { ProofFormResult } from './src/components/ProofForm';
+import type { ProofCompletionOutcome } from './src/proofReview';
 import SystemChat from './src/components/SystemChat';
 import {
   SystemIcon,
@@ -1203,10 +1204,11 @@ function MainApp({
     }
   }
 
-  function completeFromModal(quest: Quest, review?: ProofFormResult) {
+  function completeFromModal(quest: Quest, review?: ProofFormResult): ProofCompletionOutcome {
     try {
       const proof = toQuestCompletionProof(review);
       const projectedState = completeQuest(game, quest.id, proof);
+      const xpDelta = Math.max(0, projectedState.xp - game.xp);
       const allComplete = projectedState.quests.length > 0 && projectedState.quests.every((item) => item.status === 'complete');
       const bossClear = quest.difficulty === 'boss';
       const shareKind: ShareCardKind | null = bossClear
@@ -1230,10 +1232,9 @@ function MainApp({
           : allComplete
           ? `${quest.title} completed and the daily quest cycle is clear.`
           : `${quest.title} completed and accepted.`,
-        xpDelta: quest.xpReward,
+        xpDelta,
       }, shareKind ? buildShareCardData(projectedState, shareKind) : null);
-      setOpenQuest(null);
-      setFloatingText(`+${quest.xpReward} EXP`);
+      setFloatingText(`+${xpDelta} EXP`);
 
       if (calculateLevel(projectedState.xp) > game.level) {
         setTimeout(() => {
@@ -1249,9 +1250,12 @@ function MainApp({
       }
 
       setTimeout(() => setFloatingText(null), 1400);
+      return { applied: true, rewardLabel: `+${xpDelta} EXP` };
     } catch (error) {
-      setFloatingText(error instanceof Error ? error.message : 'QUEST COMPLETION DENIED');
+      const message = error instanceof Error ? error.message : 'QUEST COMPLETION DENIED';
+      setFloatingText(message);
       setTimeout(() => setFloatingText(null), 1800);
+      return { applied: false, error: message };
     }
   }
 
@@ -1427,7 +1431,7 @@ function MainApp({
           onVerify={(review) => completeFromModal(openQuest, review)}
         />
       ) : null}
-      {(levelUp || game.pendingAllocation) ? (
+      {!openQuest && (levelUp || game.pendingAllocation) ? (
         <LevelUpModal
           game={game}
           onAllocate={(allocation) => {
@@ -1456,7 +1460,7 @@ function MainApp({
           onConfirm={confirmPendingSkillActivation}
         />
       ) : null}
-      {directive && !levelUp && !penalty && !booting ? (
+      {directive && !openQuest && !levelUp && !penalty && !booting ? (
         <SystemDirectiveModal
           directive={directive}
           shareCard={directiveShareCard}
